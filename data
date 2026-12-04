@@ -1,0 +1,18 @@
+---
+class: standard
+created: 2026-12-04T12:05:21Z
+id: 351
+priority: medium
+status: backlog
+tags:
+- foundation
+- bug
+title: 'Runner: the post-EOF wait-loop timeout kills without a TIMEOUT line'
+updated: 2026-12-04T12:05:21Z
+---
+
+When a foundation agent closes its output but keeps running, the Runner wait loop after EOF kills it on timeout (the t/161 case), but it writes no TIMEOUT line to the log. The comment there says the path is identical to the SIGALRM one, which does write the line.
+
+The wall-clock deadline in the read loop had the same gap and is fixed now: it sets $timed_out (TIMEOUT line, group kill), and t/352 pins it.
+
+Done when every timeout path of the Runner logs TIMEOUT, with a test that is red against the current Runner.
