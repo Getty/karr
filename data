@@ -1,0 +1,18 @@
+---
+class: standard
+created: 2026-12-04T12:05:28Z
+id: 352
+priority: low
+status: backlog
+tags:
+- foundation
+- performance
+title: 'Grace loops always wait the full 2 s: kill 0 on an unreaped child'
+updated: 2026-12-04T12:05:28Z
+---
+
+The grace loops in the Runner timeout and in Foundation::_handle_shutdown_signal test kill(0, $pid) to see whether the child is gone. An unreaped child (zombie) still answers kill 0, so each loop runs the full 2 seconds even when the child exited at once.
+
+waitpid($pid, WNOHANG) would see the exit and end the loop early.
+
+Done when the loops reap with WNOHANG and a test shows that a child exiting at once does not cost the grace period.
