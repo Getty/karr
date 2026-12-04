@@ -156,6 +156,44 @@ INIT {
         if $ORIG_OPEN3 && defined &main::open3 && \&main::open3 == $ORIG_OPEN3;
 }
 
+# k358: the helpers under t/lib that start a shell of their own (TestDenied's
+# stand-in git, RaceBeforePush) ask here instead of looking for one themselves.
+# A POSIX shell is always there off Windows; on MSWin32 it is the sh.exe that
+# sh_path found, if any.
+sub have_sh {
+    return $^O eq 'MSWin32' ? ( sh_path() ? 1 : 0 ) : 1;
+}
+
+# Runs a command line written for sh and returns system()'s status: the sh of
+# the platform, the Git for Windows one on MSWin32 (through a script file, for
+# the reason _script_for gives). -1 when there is no shell to run it.
+sub sh_system {
+    my ($cmd) = @_;
+    return CORE::system( 'sh', '-c', $cmd ) unless $^O eq 'MSWin32';
+    return -1 unless sh_path();
+    return CORE::system( $SH, _script_for($cmd) );
+}
+
+# The first PATH entry holding PROGRAM, as a path; undef when none does. The
+# separator and the program's extension follow the platform: `;` and `.exe` on
+# MSWin32, `:` and the bare name elsewhere. PATH and the platform default to
+# the running ones; the tests of this lookup pass their own.
+sub find_exe {
+    my ( $program, $path, $os ) = @_;
+    $path //= $ENV{PATH} // '';
+    $os   //= $^O;
+    my $win = $os eq 'MSWin32';
+    my @names = $win ? ( "$program.exe", "$program.cmd", "$program.bat" ) : ($program);
+    for my $dir ( split $win ? qr/;/ : qr/:/, $path ) {
+        next unless length $dir;
+        for my $name (@names) {
+            my $file = "$dir/$name";
+            return $file if -f $file && ( $win || -x _ );
+        }
+    }
+    return;
+}
+
 sub install {
     return unless $^O eq 'MSWin32' && sh_path();
     _install_open3();

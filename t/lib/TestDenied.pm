@@ -17,15 +17,27 @@ use warnings;
 
 BEGIN { $ENV{KARR_TEST_SUBPROC} = 1 }
 
-use Exporter 'import';
+use Exporter ();
 use Cwd ();
 use File::Temp qw( tempdir );
 use JSON::PP ();
 use Path::Tiny qw( path );
 use TestKarr qw( run_karr );
+use TestShell ();
+use Config ();
+use Test::More ();
+
+# k358: the scenes are set up with sh command lines and a stand-in git; with no
+# POSIX shell on the machine (MSWin32 without Git for Windows' sh.exe) there is
+# nothing to run them with. Say so when a test file loads this module.
+sub import {
+    Test::More::plan( skip_all => 'needs a POSIX shell for the stand-in git' )
+        unless TestShell::have_sh();
+    goto &Exporter::import;
+}
 
 our @EXPORT_OK = qw(
-    new_scene run deny allow pushes reset_log refs_dump karr_config
+    write_git_shim new_scene run deny allow pushes reset_log refs_dump karr_config
     add_mirror origin_has_refs can_deny closed_port_url lines_matching
 );
 
@@ -47,20 +59,18 @@ sub new_scene {
     my $work = tempdir( CLEANUP => 1 );
     my $s    = { work => $work, origin => "$work/origin.git", clone => "$work/a" };
 
-    my ($real_git) = grep { -x $_ } map { "$_/git" } split /:/, $ENV{PATH};
+    my $real_git = TestShell::find_exe('git');
     die 'no git binary on PATH' unless $real_git;
     my $bin = path("$work/bin");
     $bin->mkpath;
     $s->{log} = path("$work/git-calls.log");
-    $bin->child('git')->spew(
-        "#!/bin/sh\necho \"\$*\" >> '$s->{log}'\nexec '$real_git' \"\$@\"\n");
-    chmod 0755, $bin->child('git')->stringify;
+    write_git_shim( $bin, $s->{log}, $real_git );
 
     # No HOME config of the developer, no prompt a credential helper could open.
     mkdir "$work/home";
     $ENV{HOME}                = "$work/home";
     $ENV{GIT_TERMINAL_PROMPT} = 0;
-    $ENV{PATH}                = "$bin:$ENV{PATH}";
+    $ENV{PATH}                = "$bin$Config::Config{path_sep}$ENV{PATH}";
 
     system( 'git', 'init', '-q', '--bare', $s->{origin} ) == 0 or die 'git init --bare';
     system("git clone -q '$s->{origin}' '$s->{clone}' 2>/dev/null");
@@ -77,6 +87,25 @@ sub new_scene {
 
     push @SCENES, $s;
     return $s;
+}
+
+# The `git` that logs each invocation and passes it on to the real one. A
+# script with a #! line off Windows; a git.cmd there, which is what a PATH
+# lookup of `git` finds before the real git.exe.
+sub write_git_shim {
+    my ( $bin, $log, $real_git, $os ) = @_;
+    $os //= $^O;
+    if ( $os eq 'MSWin32' ) {
+        ( my $l = $log )      =~ s{/}{\\}g;
+        ( my $g = $real_git ) =~ s{/}{\\}g;
+        my $file = $bin->child('git.cmd');
+        $file->spew_raw( join "\r\n", '@echo off', qq{echo %* >> "$l"}, qq{"$g" %*}, 'exit /b %ERRORLEVEL%', '' );
+        return $file;
+    }
+    my $file = $bin->child('git');
+    $file->spew("#!/bin/sh\necho \"\$*\" >> '$log'\nexec '$real_git' \"\$@\"\n");
+    chmod 0755, $file->stringify;
+    return $file;
 }
 
 sub run {

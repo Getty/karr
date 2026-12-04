@@ -9,6 +9,7 @@ use warnings;
 # command's pull and its push in which another clone's push lands (k322).
 
 use App::karr::Git;
+use TestShell;
 
 my $orig = \&App::karr::Git::push;
 my $fired;
@@ -17,7 +18,7 @@ my $fired;
     no warnings 'redefine';
     *App::karr::Git::push = sub {
         if ( !$fired++ && defined $ENV{KARR_TEST_RACE} ) {
-            system( 'sh', '-c', $ENV{KARR_TEST_RACE} ) == 0
+            TestShell::sh_system( $ENV{KARR_TEST_RACE} ) == 0
                 or die "RaceBeforePush: the racing command failed\n";
         }
         goto &$orig;
