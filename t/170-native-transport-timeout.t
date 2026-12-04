@@ -2,6 +2,12 @@
 use strict;
 use warnings;
 use Test::More;
+use Config;
+# k358: every transport runs in a forked child; the Windows fork emulation ends the
+# run without TAP.
+BEGIN {
+    plan skip_all => 'fork is not available on this platform' unless $Config{d_fork};
+}
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();

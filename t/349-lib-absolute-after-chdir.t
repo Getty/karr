@@ -35,6 +35,13 @@ print "init=$i->{exit}\n";
 print "inc=", ( $INC{$class} // "" ), "\n";
 CHILD
 
+# k358: the program goes to the child as a file, never through -e. On MSWin32
+# perl joins a list-form pipe open into one command line for cmd.exe, which
+# drops what follows a newline and mangles the double quotes of a multi-line -e.
+my $code_file = File::Temp->new( SUFFIX => '.pl', TMPDIR => 1, UNLINK => 1 );
+print {$code_file} $code;
+close $code_file;
+
 for my $mode ( 0, 1 ) {
     subtest( ( $mode ? 'subprocess' : 'in-process' ) . ' mode' => sub {
         local $ENV{KARR_TEST_SUBPROC} = $mode;
@@ -44,7 +51,7 @@ for my $mode ( 0, 1 ) {
             grep { $_ ne $LIB } split /:/, $ENV{PERL5LIB} // '';
         my $repo = tempdir( CLEANUP => 1 );
         system( 'git', '-C', $repo, 'init', '-q' ) == 0 or BAIL_OUT('git init');
-        open my $fh, '-|', $^X, '-Ilib', '-It/lib', '-e', $code, $repo
+        open my $fh, '-|', $^X, '-Ilib', '-It/lib', $code_file->filename, $repo
             or die "spawn: $!";
         my %got = map { /\A(\w+)=(.*)\n?\z/ ? ( $1 => $2 ) : () } <$fh>;
         close $fh;
