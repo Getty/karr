@@ -1,3 +1,6 @@
+# Git::Libgit2 and Git::Native need 5.020; karr's own code needs nothing newer.
+requires 'perl', '5.020';
+
 # Not used directly -- Git::Libgit2 loads the C library through it. Pinned so
 # an install cannot land on libgit2 < 1.9.3, where the ssh transport loops
 # forever against a peer that accepts the connection and then stays silent:

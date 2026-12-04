@@ -907,20 +907,26 @@ C<karr get-refs> does not.
 
 # ----- Ref CRUD (the hotspot — was 4 fork/exec per write_ref) -----
 
-# How many times a contended ref write is re-attempted before karr gives up,
-# and the backoff between attempts. Contention here is measured in the time it
-# takes libgit2 to take refs/<name>.lock, write and rename -- microseconds --
-# so a few milliseconds of randomised sleep is enough to break up a pile-up.
-# The randomisation is the point: a fixed delay makes every loser wake up
-# together and collide again.
+# How long a contended ref write is re-attempted before karr gives up, and the
+# backoff between attempts. On a quiet host contention is measured in the time
+# it takes libgit2 to take refs/<name>.lock, write and rename -- microseconds.
+# On a loaded one a writer holding the lock, or sitting between read and swap,
+# can be descheduled for tens of milliseconds, so a budget counted in attempts
+# ran out in well under a second while the ref was never wedged (a dozen
+# writers on a host with a load average near 30 left ten of them dead).
 #
-# Bounded on purpose. karr is driven by unattended agents, and a write loop
-# that can spin forever on a genuinely wedged ref is worse than one that fails
-# with something the agent can report.
-use constant CAS_ATTEMPTS       => 32;
-use constant CAS_BACKOFF_STEP   => 0.001;   # seconds, times the attempt number
-use constant CAS_BACKOFF_CAP    => 0.010;   # ...but never longer than this
-use constant CAS_BACKOFF_JITTER => 0.005;
+# The budget is therefore time: attempts back off exponentially from 1 ms up
+# to 100 ms, with jitter -- the randomisation is the point, a fixed delay makes
+# every loser wake up together and collide again -- and the loop gives up once
+# $CAS_DEADLINE seconds have passed. Short sleeps early keep the quiet case
+# fast; the long cap stops a pile-up of losers from hammering the lock file.
+#
+# Still bounded on purpose. karr is driven by unattended agents, and a write
+# loop that can spin forever on a genuinely wedged ref is worse than one that
+# fails, in seconds, with something the agent can report.
+use constant CAS_BACKOFF_START  => 0.001;   # seconds, doubled every attempt
+use constant CAS_BACKOFF_CAP    => 0.100;   # ...but never longer than this
+our $CAS_DEADLINE = 5;                      # seconds; tests shorten it
 
 # Run $attempt until it commits to an answer, with backoff in between.
 #
@@ -933,13 +939,15 @@ use constant CAS_BACKOFF_JITTER => 0.005;
 # as contention live in exactly one place (see _is_contended_ref_error).
 sub retry_contended {
     my ( $self, $what, $attempt ) = @_;
-    for my $try ( 1 .. CAS_ATTEMPTS ) {
-        my @answer = $attempt->($try);
+    my $deadline = Time::HiRes::time() + $CAS_DEADLINE;
+    my $try      = 0;
+    while (1) {
+        my @answer = $attempt->( ++$try );
         return wantarray ? @answer : $answer[0] if @answer;
-        _cas_backoff($try);
+        last unless _cas_backoff( $try, $deadline );
     }
-    die "karr: gave up updating $what after " . CAS_ATTEMPTS
-      . " attempts -- too many agents are writing the board at once. "
+    die "karr: gave up updating $what after $try attempts over $CAS_DEADLINE"
+      . " seconds -- too many agents are writing the board at once. "
       . "Try again.\n";
 }
 
@@ -952,16 +960,19 @@ sub retry_contended {
         return $answer;  # committed -- stop retrying
     } );
 
-Runs C<$attempt> (called with the 1-based attempt number) up to 32 times, with
-randomised backoff in between, until it returns something other than the empty
+Runs C<$attempt> (called with the 1-based attempt number) with randomised
+exponential backoff in between (1 ms doubling to 100 ms), for at most five
+seconds, until it returns something other than the empty
 list. C<$attempt> returning C<()> means "another writer got there first, read
 again and retry"; any other return value is the final answer and comes back to
 the caller untouched (as a list, in list context). An exception from
 C<$attempt> propagates immediately without retrying -- only contention is
 retried, not a real failure. C<$what> names the thing being updated, for the
-message if every attempt is exhausted: this then dies with C<"karr: gave up
-updating $what after 32 attempts -- too many agents are writing the board at
-once. Try again.\n">.
+message if the time runs out: this then dies with C<"karr: gave up updating
+$what after N attempts over 5 seconds -- too many agents are writing the board
+at once. Try again.\n">. The budget is time, not a count, because a writer
+holding a ref's lock on a loaded host can be descheduled for tens of
+milliseconds; a ref that really is wedged still fails, in five seconds.
 
 Every compare-and-swap operation in this class -- L</write_ref_cas>,
 L</delete_ref_cas>, L</allocate_next_id_ref> -- runs its attempt through here,
@@ -976,12 +987,18 @@ counter left 4 processes dead and 4 increments missing; #85).
 
 =cut
 
+# Sleep before the next attempt; false, without sleeping, when the deadline
+# has passed. Half the step is fixed, half is random, and the sleep never runs
+# past the deadline.
 sub _cas_backoff {
-    my ($try) = @_;
-    my $step = CAS_BACKOFF_STEP * $try;
+    my ( $try, $deadline ) = @_;
+    my $left = $deadline - Time::HiRes::time();
+    return 0 if $left <= 0;
+    my $step = CAS_BACKOFF_START * 2**( $try > 7 ? 7 : $try - 1 );
     $step = CAS_BACKOFF_CAP if $step > CAS_BACKOFF_CAP;
-    Time::HiRes::sleep( $step + rand CAS_BACKOFF_JITTER );
-    return;
+    $step = $step / 2 + rand( $step / 2 );
+    Time::HiRes::sleep( $step > $left ? $left : $step );
+    return 1;
 }
 
 # A ref write fails for two very different reasons once more than one agent is
@@ -1061,7 +1078,7 @@ Force-writes C<$ref> to a new parentless commit wrapping C<$content> (a
 character string -- see L<App::karr::Encoding> for the octet boundary),
 last-writer-wins. Retries transparently through L</retry_contended> when
 another process holds the ref's lock, so an ordinary transient collision is
-invisible to the caller; it surfaces only as the "gave up after 32 attempts"
+invisible to the caller; it surfaces only as the "gave up after N attempts"
 exception when contention never clears, or as a C<karr: could not write ...>
 exception for anything else. Returns a true value on success, C<undef> when
 the repository can't be opened. Every non-CAS ref write in this class goes
@@ -3830,10 +3847,12 @@ sub _same_oid {
 # a boolean -- and it has to be checked, which is the other half of #154.
 sub _retry_untracked {
     my ( $self, $attempt ) = @_;
-    for my $try ( 1 .. CAS_ATTEMPTS ) {
+    my $deadline = Time::HiRes::time() + $CAS_DEADLINE;
+    my $try      = 0;
+    while (1) {
         my @answer = $attempt->();
         return $answer[0] if @answer;
-        _cas_backoff($try);
+        last unless _cas_backoff( ++$try, $deadline );
     }
     return 0;
 }
