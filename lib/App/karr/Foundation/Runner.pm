@@ -323,11 +323,17 @@ sub _run_command {
     my @ready = $sel->can_read( $max_runtime > 0 ? $max_runtime - ( time - $started ) : undef );
     last if $timed_out;
     unless (@ready) {
-      # Spurious wakeup (signal) or genuine deadline. SIGALRM would have set
-      # the flag, but the deadline could also be reached by wall clock if a
-      # signal reset the alarm — check both and end the loop either way.
+      # Spurious wakeup (signal) or genuine deadline. A deadline is a timeout
+      # whichever clock reaches it first, so it sets the flag SIGALRM would
+      # have set (k350): the can_read budget above is counted in whole
+      # seconds of time() and can run out up to a second before the alarm.
+      # Ending the loop without the flag sent the run to the reap below,
+      # which killed the agent without the TIMEOUT line.
       next unless $max_runtime > 0;
-      last if time - $started >= $max_runtime;
+      if ( time - $started >= $max_runtime ) {
+        $timed_out = 1;
+        last;
+      }
       next;
     }
     my $chunk;

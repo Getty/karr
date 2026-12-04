@@ -168,6 +168,9 @@
       shows the flag as true, on every perl: before perl 5.36, or with a
       YAML::XS older than perl's core booleans, it came out as `blocked: 1`,
       which kanban-md cannot read and skips the card for.
+    - karr-foundation writes "TIMEOUT after Ns" to .karr.log for every run
+      that reaches max_runtime, also when the wall clock gets there before
+      the alarm does.
 
 0.602     2026-09-30 05:24:57Z
 
