@@ -243,10 +243,14 @@ subtest 'end to end: a command that dies into a refused push says so' => sub {
     system( 'git', '-C', "$work/a", 'config', 'user.email', 'a@karr.test' );
     system( 'git', '-C', "$work/a", 'config', 'user.name',  'agent-a' );
 
-    is run_karr( "$work/a", 'init', '--name', 'Demo' )->{exit}, 0,
-        'setup: the board is created and pushed';
-    is run_karr( "$work/a", 'create', 'task one' )->{exit}, 0,
-        'setup: and carries a task';
+    # k358: a setup step that fails says what it saw -- the Windows smoke run
+    # reported only "got 1" here, with the command's own reason nowhere.
+    my $init = run_karr( "$work/a", 'init', '--name', 'Demo' );
+    is $init->{exit}, 0, 'setup: the board is created and pushed'
+        or diag "stdout: $init->{stdout}\nstderr: $init->{stderr}";
+    my $create = run_karr( "$work/a", 'create', 'task one' );
+    is $create->{exit}, 0, 'setup: and carries a task'
+        or diag "stdout: $create->{stdout}\nstderr: $create->{stderr}";
 
     # Only now does the server start refusing.
     my $hook = path("$work/origin.git/hooks/pre-receive");

@@ -70,6 +70,28 @@ sub _silent_port {
     return ( $server->sockport, $server );
 }
 
+# k358: what a slow run is made of -- each leg of the probe timed on its own, so
+# a failure of the bound above says whether libgit2 overran its share, the git
+# child was slow to start or slow to be taken down (the Windows smoke run took
+# 6.5s for a 3s budget, and nothing in its output said which part it was).
+sub _legs {
+    my ( $git, $budget ) = @_;
+    my %t;
+    my $t0 = Time::HiRes::time();
+    {
+        local $ENV{KARR_NO_CLI_FALLBACK} = 1;
+        $git->remote_has_board('silent');
+        $t{'native only (the whole budget)'} = Time::HiRes::time() - $t0;
+    }
+    $t0 = Time::HiRes::time();
+    $git->_run_git( { timeout => $budget / 2 }, 'ls-remote', '--quiet', 'silent' );
+    $t{'git ls-remote, cut off at half the budget'} = Time::HiRes::time() - $t0;
+    $t0 = Time::HiRes::time();
+    $git->_run_git( 'version' );
+    $t{'git version (process start)'} = Time::HiRes::time() - $t0;
+    return join '', map { sprintf "  %-45s %.2fs\n", $_, $t{$_} } sort keys %t;
+}
+
 subtest 'the native transport answers the probe on its own' => sub {
     my ( $work, $git ) = _fixture();
 
@@ -145,7 +167,8 @@ subtest 'the probe budget is split between the two attempts, not spent twice' =>
         $elapsed );
     cmp_ok( $elapsed, '<', 5.4, sprintf
         'and it waited for that deadline once (%.2fs), not once per transport',
-        $elapsed );
+        $elapsed )
+        or diag _legs( $git, 3 );
 };
 
 subtest 'the probe puts the transport budget back when it is done' => sub {
