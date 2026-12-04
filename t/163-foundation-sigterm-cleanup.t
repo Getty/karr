@@ -22,6 +22,12 @@ use warnings;
 #      the handler, and would still be running);
 #   2. .karr.lock is gone (the handler force-released it);
 #   3. a fresh foundation instance reports the lock free.
+#
+# The agent writes its own pid into the repo before it execs into the
+# sleep, and that is how the parent finds it. It used to scan /proc for a
+# child of the driver running "sleep 30", which only works on Linux's
+# /proc: on FreeBSD the directory is empty, and the BAIL_OUT that followed
+# stopped the whole suite and left the driver running (k350).
 
 use Test::More;
 # k328: karr-foundation refuses a drain on MSWin32 -- no fork, process groups or /bin/sh there.
@@ -42,13 +48,6 @@ sub reap_or_kill {
     kill 'KILL', $pid;
     waitpid( $pid, 0 );
     return 1;
-}
-
-sub cmdline_of {
-    my ($pid) = @_;
-    my $cmdline = path("/proc/$pid/cmdline")->slurp_utf8 // return '';
-    $cmdline =~ s/\0/ /g;
-    return $cmdline;
 }
 
 # A script the driver child runs. We write it to a tempdir and exec it
@@ -72,9 +71,10 @@ my \$f    = App::karr::Foundation->new( _config_data => {} );
 # foundation and gives the agent its own process group, which is the
 # invariant the handler relies on. We call it inline here, not from
 # _drain_repo, so the only thing that can stop this driver is SIGTERM.
+# The agent runs in the repo, so agent.pid lands there; exec keeps the pid.
 my \$start = time;
 my ( \$code, \$out ) = \$f->_run_command( \$repo, { max_runtime => 60 },
-    'sleep 30' );
+    'echo \$\$ > agent.pid; exec sleep 30' );
 my \$elapsed = time - \$start;
 # This line is only printed if SIGTERM did NOT fire -- if it did, the
 # handler's POSIX::_exit(143) replaces the run before we get here.
@@ -116,32 +116,27 @@ subtest 'SIGTERM to the foundation kills its agent and releases the lock' => sub
     }
     ok -e $sentinel, 'driver reached its post-import state';
 
-    # Find the agent: a child of the driver running "sleep 30".
+    # Find the agent: the pid it wrote into the repo the driver runs it
+    # in. The driver is a fresh perl that loads the whole foundation
+    # first, so this is the wait for the driver as well.
     my $agent_pid;
-    $deadline = time + 5;
+    my $pid_file = $repo->child('agent.pid');
+    $deadline = time + 15;
     while ( time < $deadline && !$agent_pid ) {
-        opendir my $d, '/proc' or die;
-        while ( my $entry = readdir($d) ) {
-            next unless $entry =~ /^\d+$/;
-            next if $entry == $$ || $entry == $driver_pid;
-            my $cmdline = path("/proc/$entry/cmdline")->slurp_utf8 // next;
-            $cmdline =~ s/\0/ /g;
-            my $status  = path("/proc/$entry/status")->slurp_utf8 // next;
-            my ($ppid) = $status =~ /^PPid:\s*(\d+)/m;
-            next unless defined $ppid && $ppid == $driver_pid;
-            if ( $cmdline =~ /sleep 30/ ) {
-                $agent_pid = $entry;
-                last;
-            }
-        }
-        closedir $d;
+        my $content = -e $pid_file ? eval { $pid_file->slurp_utf8 } : undef;
+        # Whole line only: the redirection creates the file before echo
+        # writes into it.
+        ($agent_pid) = ( $content // '' ) =~ /\A([0-9]+)\n\z/;
         select undef, undef, undef, 0.05 unless $agent_pid;
     }
 
+    # Without an agent there is no handler to exercise -- but the driver
+    # is still running and holds the lock, so it is stopped below all the
+    # same rather than left behind (a BAIL_OUT here used to orphan it).
     ok $agent_pid, 'found the agent process running under the driver'
-        or BAIL_OUT 'driver did not fork the agent -- cannot exercise handler';
+        or diag 'the driver never got its agent to write agent.pid';
 
-    ok kill( 0, $agent_pid ), 'agent is alive before SIGTERM';
+    ok $agent_pid && kill( 0, $agent_pid ), 'agent is alive before SIGTERM';
 
     # SIGTERM the driver -- the handler should run, kill the agent's
     # group, force-release the lock, and exit 143.
@@ -170,13 +165,13 @@ subtest 'SIGTERM to the foundation kills its agent and releases the lock' => sub
     # Give the kernel a moment to actually reap the agent.
     my $end = time + 3;
     my $still_alive = 0;
-    while ( time < $end ) {
+    while ( $agent_pid && time < $end ) {
         $still_alive = kill( 0, $agent_pid ) ? 1 : 0;
         last unless $still_alive;
         select undef, undef, undef, 0.05;
     }
-    ok !$still_alive, 'the agent was killed by the SIGTERM handler'
-        or diag "agent $agent_pid survived SIGTERM to the foundation";
+    ok $agent_pid && !$still_alive, 'the agent was killed by the SIGTERM handler'
+        or diag "agent @{[ $agent_pid // 'never found' ]} survived SIGTERM to the foundation";
 
     # And .karr.lock is gone -- the handler called _force_release_lock.
     ok !$repo->child('.karr.lock')->exists,
@@ -190,7 +185,7 @@ subtest 'SIGTERM to the foundation kills its agent and releases the lock' => sub
         'a fresh tick sees the lock free -- the next drain will run';
 
     # Cleanup in case the agent is still in the process of dying.
-    kill 'KILL', $agent_pid if kill( 0, $agent_pid );
+    kill 'KILL', $agent_pid if $agent_pid && kill( 0, $agent_pid );
 };
 
 done_testing;
