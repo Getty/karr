@@ -1,0 +1,28 @@
+---
+class: standard
+completed: 2026-12-04T19:20:02Z
+created: 2026-12-04T15:08:09Z
+id: 356
+priority: high
+started: 2026-12-04T19:20:02Z
+status: done
+tags:
+- test
+- cpantesters
+title: A password tail after a raw @ reaches stderr via old curl's 'Could not resolve
+  host'
+updated: 2026-12-04T19:20:02Z
+---
+
+Pre-release smoke on perl:5.22 and perl:5.24 (Debian stretch: git 2.11, an older libcurl): t/338-strip-userinfo.t and t/339-strip-userinfo-pull.t fail. The secret itself is stripped, but a tail of the password reaches stderr:
+
+    t/338 'password with a raw @ against the stand-in' / 'and no tail of the password either':
+      git push failed: fatal: unable to access 'http://127.0.0.1:42855/o/r.git/': Could not resolve host: x@127.0.0.1
+    (remote set-url --push origin "http://user:SECRET-TOKEN@x@127.0.0.1:$port/o/r.git")
+    t/339: 'unreachable/cli/create: no tail of the password on stderr', same line from git pull / git fetch (CLI fallback), 6 subtests.
+
+The older libcurl splits the authority at the first '@', not the last, so the host it reports is `x@127.0.0.1`: the part of the password after its raw '@'. karr strips userinfo from URLs in git's messages, but this host is not in URL form, so the fragment passes. On a host with such a curl, a user whose password holds a raw '@' gets part of it printed (and in any log that keeps karr's stderr).
+
+Done: no part of the userinfo of the remote URL karr used reaches stdout, stderr, the karr.* config or a later karr list, whatever form git or curl gives it back in. E.g. redact every fragment of the known userinfo (split at '@' and ':') from git's messages before they are shown, or strip `[^\s/@]+@` in front of a host in curl's "Could not resolve host:" / "Failed to connect to" lines, or both; decide and note it on the card. Prove it on Linux without the old curl: a test that feeds the message text above (and the pull/fetch variant) through the same path and shows no fragment survives; red against the current lib. If a perl:5.24 container is at hand, run t/338 and t/339 there too. Changes line for users.
+
+Commit 8ab07ac. Entscheidung: strip_userinfo (Error.pm) säubert zusätzlich den Host in curls 'Could not resolve host/proxy', 'Couldn't resolve host' und 'Failed to connect to' (alles bis zum letzten @ davor). Bewusst nicht: Fragment-Redaktion mit bekanntem Userinfo, weil kurze Teile wie 'x' sonst beliebigen Text zerstören würden. Test t/338 (Tabelle + last_error-Pfad für Pull/Fetch), rot gegen altes lib (3 Fehler), grün jetzt. In perl:5.24/git 2.11/curl 7.52 laufen t/338 und t/339 grün (mit libssh2-dev per apt, Git::Native 0.007 vom Host eingemountet, da nicht auf dem Mirror). Volle Suite grün: 280 Dateien, 2194 Tests.
