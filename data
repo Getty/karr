@@ -1,0 +1,28 @@
+---
+class: standard
+completed: 2026-12-04T19:19:47Z
+created: 2026-12-04T15:08:04Z
+id: 355
+priority: high
+started: 2026-12-04T19:19:47Z
+status: done
+tags:
+- test
+- cpantesters
+title: Tests and ex/setup.sh need a git newer than many hosts have (init -b, worktree
+  add -q)
+updated: 2026-12-04T19:19:47Z
+---
+
+Pre-release smoke on perl:5.22 and perl:5.24 (Debian stretch images, git 2.11): t/29-worktree.t, t/30-foundation.t and t/216-ex-sandbox.t fail because the test setup and ex/setup.sh use git options newer than that.
+
+    t/29:  git init -q -b main ...                      (-b arrived in git 2.28)
+           'git -C ... worktree add -b feature ...' got 32768, then "Not a git repository. karr requires Git."
+    t/30:  error: unknown switch `q'  (git worktree add -q), "worktree add failed at t/30-foundation.t line 182", "No tests run!"
+    t/216: 'a fresh ./setup.sh run exits 0' got 129, "error: unknown switch `b'" (ex/setup.sh line 47: git -C "$dir" init -q -b main), then every following check of the sandbox fails.
+
+CPAN smokers run on many hosts, some with an old git (CentOS 7 has 1.8.3, stretch 2.11).
+
+Done: find the oldest git karr itself works with (what lib/ and bin/ call: options, subcommands, -C, worktree, for-each-ref formats, update-ref --stdin, ...) and say it in the POD/README where requirements are listed. Tests and ex/setup.sh use only what that git has: `git init` plus `git symbolic-ref HEAD refs/heads/main` instead of `init -b`, `worktree add` without -q (silence it with output redirection), and so on. Where a test exercises a feature that needs a newer git than the floor (e.g. worktrees on a git that lacks them), it skips with a reason naming the version. Prove it in a perl:5.24 container (git 2.11): those three files pass there, and the full suite stays green on a current git. Changes line for users.
+
+Commit b43b6b1. Untergrenze 2.4 (git -C = 1.8.5, push --atomic = 2.4, worktree = 2.5); in README und App::karr-POD (GIT VERSION) genannt. Offene Einschränkung: eine git < 2.4 meldet 'unknown option atomic', das wird nicht wiederholt (nur 'does not support --atomic' vom Server); Floor deshalb 2.4, nicht 1.8.5. ex/setup.sh, t/29 init + symbolic-ref; t/30 worktree add ohne -q mit Umleitung; t/29 und t/30 überspringen unter git 2.5 (TestGit: git_at_least, require_git_worktree). In perl:5.24 (git 2.11): t/29, t/30, t/216, t/338, t/339 grün. Volle Suite grün auf git 2.47.
