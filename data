@@ -1,0 +1,63 @@
+---
+claimed_at: 2026-12-04T12:55:06Z
+claimed_by: ct-1204
+class: standard
+completed: 2026-12-04T12:55:06Z
+created: 2026-12-04T09:02:12Z
+id: 350
+priority: high
+started: 2026-12-04T12:55:06Z
+status: done
+tags:
+- cpantesters
+- tests
+title: '0.602 CPAN Testers: the FAIL reports of App-karr 0.602'
+updated: 2026-12-04T12:55:06Z
+---
+
+App-karr 0.602 on CPAN Testers (2026-12-04): 63 FAIL, 1 PASS. The causes below are grouped by the first failing file and its first message; they are leads, not findings.
+
+Groups (count, first failing file :: first message; perl/OS):
+ 28x t/100-batch-partial-failure.t :: at t/N-batch-partial-failure.t line N.
+     5.20.2/freebsd, 5.22.1/linux(3), 5.22.2/linux(6), 5.22.3/linux(6), 5.22.4/linux(5), 5.24.0/linux(3), 5.24.4/linux, 5.26.3/freebsd, 5.32.1/linux, 5.34.1/linux
+ 26x t/216-ex-sandbox.t :: at t/N-ex-sandbox.t line N.
+     5.36.0/linux, 5.36.3/linux, 5.38.2/linux, 5.38.4/linux, 5.38.5/linux(4), 5.40.0/linux(4), 5.40.1/linux(2), 5.40.2/linux(2), 5.40.3/linux(2), 5.40.5/linux, 5.42.0/linux(3), 5.42.2/linux, 5.42.3/linux, 5.44.0/linux(2)
+  7x t/148-foundation-runner-group-kill.t :: at t/N-foundation-runner-group-kill.t line N.
+     5.38.5/freebsd, 5.40.4/freebsd, 5.40.5/freebsd, 5.42.0/freebsd, 5.42.2/freebsd, 5.44.0/freebsd, 5.45.4/freebsd
+  1x t/148-foundation-runner-child-leak.t :: at t/N-foundation-runner-child-leak.t line N.
+     5.36.3/freebsd
+  1x t/94-write-path-validation.t :: at t/94-write-path-validation.t line N.
+     5.36.0/linux
+
+Coordinator's reading: t/100-batch-partial-failure.t on 5.20-5.34 (28x), t/216-ex-sandbox.t on 5.36+ (26x; k329 touched it), t/148-foundation-runner-group-kill.t on FreeBSD (7x), single ones in t/148-child-leak and t/94.
+
+Commits on main since 0.602 that touch a failing test file (may already cover a cause; confirm against the reports):
+t/216-ex-sandbox.t
+  a1517cd Ask check-ignore about the ex sandbox dirs with a trailing slash
+  7000df3 Run the ex/ sandbox with the perl named by PERL (k329)
+t/120-error-message-sweep.t
+  e164a34 k328: karr and its test suite on Windows
+t/182-init-remote-board.t
+  ed56794 Make a clone that cannot write the board read-only (k333, parts B-E)
+t/306-backlog-held-back.t
+  e164a34 k328: karr and its test suite on Windows
+t/148-foundation-runner-group-kill.t
+  e164a34 k328: karr and its test suite on Windows
+t/163-foundation-sigterm-cleanup.t
+  e164a34 k328: karr and its test suite on Windows
+t/148-foundation-runner-child-leak.t
+  e164a34 k328: karr and its test suite on Windows
+
+Done: every cause either fixed here (test red before, green after) or shown to be fixed on main already (name the commit) or a genuine platform limit (skip with reason, only there). Full suite green.
+
+WIP ct-1204: causes from the reports -- (1) 5.20-5.34: 'Subroutine CORE::GLOBAL::exit redefined' from t/lib/TestKarr.pm's local exit swap lands in every captured STDERR (t/100,120,126,130,182,189,247,256,...); (2) t/216 everywhere: setup.sh ran the PATH perl, not $^X -> fixed on main by 7000df3 (k329), to confirm; (3) perl<5.36 or YAML::XS<core-bool: Task writes 'blocked: 1' not 'blocked: true' (t/94,t/95) -> lib fix; (4) FreeBSD t/148-group-kill + t/163: tests scan Linux /proc -> portable tests (foundation worker); (5) FreeBSD t/148-child-leak: Runner wall-clock deadline skips the TIMEOUT line -> lib fix (foundation worker).
+
+WIP ct-1204: (2) t/216 confirmed fixed on main by 7000df3 (k329): the 0.602 tree run with a foreign 'perl' first in PATH fails exactly like the reports (19/23, 'a fresh ./setup.sh run exits 0'), HEAD passes the same run. All 52 t/216 reports show the PATH-perl symptom (Can't locate Moo/Git::Libgit2/FFI::Platypus/Module::Pluggable, ListUtil handshake mismatch). (1) TestKarr warning: red->green shown on perl:5.20/5.22 containers. (3) blocked: 1 reproduced on perl:5.22 + YAML::XS v0.910.0 (t/95 2-3 red, same as reports), green with the Task.pm fix; new t/351 pins it on any perl. Decision: only the flag value (!!1) becomes JSON::MaybeXS::true in to_frontmatter; a free-text value set directly on the attribute passes through as before (t/37 relies on it), to_json_hash unchanged.
+
+WIP ct-1204: committed 38d3baa (TestKarr exit swap quiet before 5.36, test-only) and b2ff0fd (blocked: true on every perl, t/351, Changes). Foundation causes (4) and (5) still in progress.
+
+WIP ct-1204: (4) t/148-group-kill + t/163 now find the agent by pid file (getpgrp(PID), kill 0), no /proc; red with /proc hidden (unshare+tmpfs), green after; no skips. t/163 no longer BAIL_OUTs and always stops its driver. (5) Runner: the read loop's wall-clock deadline now sets $timed_out (TIMEOUT line, group kill); new t/352 neutralises alarm via CORE::GLOBAL::alarm, red against main's Runner.pm, green now. Full suite run 1 (nice 19, load 20-50): 278/279 files, only t/186 subtest 8 (peak fast 1 vs 2: the two fast agents did not overlap in time) -- not reachable by the Runner change (max_runtime 1800), 5/5 green alone and 3/3 under prove -j4. Second full run in progress, commits after it.
+
+ct-1204 result, branch ct-1204 on main 4fdefe5. (1) 5.20-5.34 'CORE::GLOBAL::exit redefined' in captured STDERR: fixed 38d3baa (test-only). (2) t/216 PATH perl: already fixed on main by 7000df3 (k329). (3) blocked: 1 before 5.36 / old YAML::XS: fixed b2ff0fd (Task.pm, t/351, Changes). (4) FreeBSD t/148-group-kill + t/163 /proc scans: fixed 60fbf8f (test-only, pid files, no skip). (5) FreeBSD t/148-child-leak, wall-clock deadline without TIMEOUT line: fixed 266a23b (Runner.pm, t/352, Changes). New tests red against main's lib (t/351 2/3, t/352 1/1; t/148/t/163 with /proc hidden). Full suite green: prove -lr t/ Files=279 Tests=2178 PASS. No platform skips, no minimum-perl change (lib and tests compile and run on perl 5.20/5.22 containers).
+
+Also found: (a) t/193-foundation-on-drained.t scans /proc the same way and passes vacuously on FreeBSD. (b) Runner's post-EOF wait-loop timeout (t/161 case) also kills without a TIMEOUT line; its comment calls it identical to the SIGALRM path. (c) grace loops (Runner timeout, Foundation::_handle_shutdown_signal) test kill(0,pid) on an unreaped child, so they always wait the full 2s; waitpid WNOHANG would end them early. (d) t/163's sentinel wait never waits (file created before the fork). (e) t/161 subtest 2's comment is wrong: sleep keeps the pipe open, it takes the alarm path. (f) t/164 still BAIL_OUTs when its pid file never appears. (g) t/186 subtest 8 failed once in a full run at load 20-50 under nice 19 (fast peak 1 vs 2: the two 0.4s agents did not overlap); 5/5 alone and 3/3 under prove -j4 green -- a timing dependency, not this change. (h) for the coordinator: bin/smoke on 5.22/5.24 and FreeBSD -- what failed after t/163's BAIL_OUT on FreeBSD 5.20/5.26 (Files=71) was never visible in the reports.
