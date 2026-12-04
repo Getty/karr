@@ -10,8 +10,9 @@ use strict;
 use warnings;
 use Test::More;
 use lib 't/lib';
-use TestGit qw( require_git_c );
+use TestGit qw( require_git_c require_git_worktree );
 require_git_c();
+require_git_worktree();
 use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
 use YAML::XS qw( Load );
@@ -32,7 +33,8 @@ sub _run_karr { return run_karr(@_) }
 
 sub _setup_main_repo {
     my $repo = tempdir( CLEANUP => 1 );
-    _git_ok( 'git', 'init', '-q', '-b', 'main', $repo );
+    _git_ok( 'git', 'init', '-q', $repo );
+    _git_ok( 'git', '-C', $repo, 'symbolic-ref', 'HEAD', 'refs/heads/main' );
     _git_ok( 'git', '-C', $repo, 'config', 'user.email', 'test@example.com' );
     _git_ok( 'git', '-C', $repo, 'config', 'user.name',  'Test User' );
 

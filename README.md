@@ -977,6 +977,10 @@ setup.
 cpanm App::karr
 ```
 
+karr needs git 2.4 or newer on the `PATH`: the board itself runs through
+libgit2, the `git` command is called for remote transport (`git -C`,
+`push --atomic`). Linked work trees (`git worktree`) need git 2.5.
+
 ### Windows
 
 karr runs on Windows under [Strawberry Perl](https://strawberryperl.com/) with

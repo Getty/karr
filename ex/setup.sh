@@ -44,7 +44,8 @@ make_repo() {  # make_repo NAME
     return 0
   fi
   mkdir -p "$dir"
-  git -C "$dir" init -q -b main
+  git -C "$dir" init -q
+  git -C "$dir" symbolic-ref HEAD refs/heads/main
   git -C "$dir" config user.email demo@example.com
   git -C "$dir" config user.name "Demo"
   karr --dir "$dir" init --name "$name" >/dev/null

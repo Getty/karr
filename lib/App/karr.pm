@@ -165,6 +165,17 @@ exiting C<2>: C<dashboard> and C<skill>. Both are board-less, and neither one's
 target is the result of an upward search -- see
 L<App::karr::Cmd::Dashboard> and L<App::karr::Cmd::Skill> for the details.
 
+=head1 GIT VERSION
+
+Local board operations run natively through libgit2. The C<git> command line
+is called only for remote transport (the fallback that honours ssh config and
+C<ProxyCommand>), always as C<git -C DIR ...> (git 1.8.5) and, for the guarded board push, with
+C<--atomic> (git 2.4), so the oldest git karr works with is 2.4. A remote that
+does not know C<--atomic> is retried without it. Running karr inside a linked
+work tree (C<git worktree>) needs 2.5 or newer. The test suite and F<ex/setup.sh>
+use only what git 2.4 has (no C<init -b>, no C<worktree add -q>) and skip the
+work tree tests on a git older than 2.5.
+
 =head1 DEFAULT BEHAVIOUR
 
 Running C<karr> without a subcommand shows the board summary, which makes the

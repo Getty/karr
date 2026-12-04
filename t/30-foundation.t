@@ -6,6 +6,8 @@ use Test::More;
 BEGIN { plan skip_all => 'karr-foundation cannot run agents on MSWin32' if $^O eq 'MSWin32' }
 use Path::Tiny qw( path tempdir );
 use YAML::XS ();
+use lib "t/lib";
+use TestGit qw( git_at_least );
 
 use App::karr::Foundation;
 use App::karr::Git;
@@ -171,6 +173,7 @@ subtest '_discover_repos: scan finds a karr repo whose refs are packed (#16)' =>
 };
 
 subtest '_discover_repos: scan finds a karr board inside a git worktree (#16)' => sub {
+  plan skip_all => "git worktree needs git 2.5" unless git_at_least( 2, 5 );
   my $main = make_git_repo();
   # Worktrees need a commit to branch from.
   $main->child('README')->spew_utf8("x\n");
@@ -179,7 +182,7 @@ subtest '_discover_repos: scan finds a karr board inside a git worktree (#16)' =
 
   my $parent = tempdir( CLEANUP => 1 );
   my $wt     = $parent->child('wt');
-  system( 'git', '-C', "$main", 'worktree', 'add', '-q', '-b', 'feature', "$wt" ) == 0
+  system( "git -C '$main' worktree add -b feature '$wt' >/dev/null 2>&1" ) == 0
     or die "worktree add failed";
   ok -f "$wt/.git", '.git in worktree is a file, not a directory';
 
