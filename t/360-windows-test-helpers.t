@@ -48,4 +48,15 @@ subtest 'the stand-in git' => sub {
     like( $f->slurp, qr{\A#!/bin/sh}, 'for sh' );
 };
 
+subtest 'capture_stdout, in memory and through a file' => sub {
+    require TestCapture;
+    for my $how ( 'memory', 'file' ) {
+        my $f = $how eq 'file';
+        TestCapture::capture_stdout( sub { print "hello\n"; system( $^X, '-e', 'print qq(child\n)' ) }, \my $out, $f );
+        like( $out, qr/\Ahello\n/, "$how: what the code printed is captured" );
+        eval { TestCapture::capture_stdout( sub { print "x"; die "boom\n" }, \my $o2, $f ) };
+        is( $@, "boom\n", "$how: a death is rethrown" );
+    }
+};
+
 done_testing;

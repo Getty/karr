@@ -3,6 +3,7 @@ use strict;
 use warnings;
 use Test::More;
 use lib 't/lib';
+use TestCapture qw( capture_stdout );
 use TestGit qw( require_git_c );
 require_git_c();
 use File::Temp qw( tempdir );
@@ -59,11 +60,7 @@ sub run_execute {
     my $out = '';
     my $err = do {
         local $@;
-        eval {
-            local *STDOUT;
-            open STDOUT, '>', \$out or die $!;
-            $cmd->execute( \@args, [] );
-        };
+        eval { capture_stdout( sub { $cmd->execute( \@args, [] ) }, \$out ) };
         $@;
     };
     return ( $err, $out );
