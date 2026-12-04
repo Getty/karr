@@ -1,0 +1,22 @@
+---
+class: standard
+created: 2026-12-04T12:05:34Z
+id: 353
+priority: low
+status: backlog
+tags:
+- tests
+- foundation
+title: 'Foundation tests: vacuous checks, wrong comments, BAIL_OUT, timing'
+updated: 2026-12-04T12:05:34Z
+---
+
+Found while fixing the CPAN Testers failures on FreeBSD:
+
+- t/193-foundation-on-drained.t scans /proc the way t/148 and t/163 did, so on FreeBSD it passes without checking anything. t/148 and t/163 now find the agents by pid file (getpgrp, kill 0); t/193 should do the same.
+- t/163: the sentinel wait never waits, because the file is created before the fork.
+- t/161 subtest 2: the comment is wrong. sleep keeps the pipe open, so the test takes the alarm path.
+- t/164 still BAIL_OUTs when its pid file never appears; t/163 no longer does.
+- t/186 subtest 8 failed once in a full run at load 20-50 under nice 19 (fast peak 1 vs 2: the two 0.4 s agents did not overlap). It passed 5/5 alone and 3/3 under prove -j4, so it is a timing dependency.
+
+Done when each point is fixed or the test states its limit.
