@@ -6,6 +6,7 @@ use Test::More;
 BEGIN { plan skip_all => 'karr-foundation cannot run agents on MSWin32' if $^O eq 'MSWin32' }
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestProc qw( proc_running );
 require_git_c();
 use Path::Tiny qw( tempdir );
 use POSIX ();
@@ -384,7 +385,7 @@ subtest 'a signal to the foundation takes every running agent with it' => sub {
     fail 'both boards started an agent with a backgrounded grandchild';
     return;
   }
-  is scalar( grep { kill 0, $_ } @pids ), 4,
+  is scalar( grep { proc_running($_) } @pids ), 4,
     'two boards, each with a live agent and a live grandchild';
 
   kill 'TERM', $driver;
@@ -394,7 +395,7 @@ subtest 'a signal to the foundation takes every running agent with it' => sub {
   my @alive = @pids;
   my $end   = time + 10;
   while ( time < $end ) {
-    @alive = grep { kill 0, $_ } @pids;
+    @alive = grep { proc_running($_) } @pids;
     last unless @alive;
     select undef, undef, undef, 0.05;
   }

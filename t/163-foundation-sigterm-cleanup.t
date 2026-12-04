@@ -35,6 +35,8 @@ BEGIN { plan skip_all => 'karr-foundation cannot run agents on MSWin32' if $^O e
 use POSIX qw( WNOHANG SIGTERM );
 use File::Temp qw( tempdir );
 use Path::Tiny qw( path );
+use lib "t/lib";
+use TestProc qw( proc_running );
 
 sub reap_or_kill {
     my ($pid) = @_;
@@ -166,7 +168,7 @@ subtest 'SIGTERM to the foundation kills its agent and releases the lock' => sub
     my $end = time + 3;
     my $still_alive = 0;
     while ( $agent_pid && time < $end ) {
-        $still_alive = kill( 0, $agent_pid ) ? 1 : 0;
+        $still_alive = proc_running($agent_pid) ? 1 : 0;
         last unless $still_alive;
         select undef, undef, undef, 0.05;
     }

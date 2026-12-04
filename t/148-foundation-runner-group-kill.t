@@ -38,6 +38,8 @@ BEGIN { plan skip_all => 'karr-foundation cannot run agents on MSWin32' if $^O e
 use POSIX qw( WNOHANG );
 use File::Temp qw( tempdir );
 use Path::Tiny qw( path );
+use lib "t/lib";
+use TestProc qw( proc_running );
 
 use App::karr::Foundation;
 
@@ -68,7 +70,7 @@ sub gone_within {
     my ( $pid, $max ) = @_;
     my $end = time + $max;
     while ( time < $end ) {
-        return 1 unless kill 0, $pid;
+        return 1 unless proc_running($pid);
         select undef, undef, undef, 0.05;
     }
     return 0;

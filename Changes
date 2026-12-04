@@ -1,5 +1,9 @@
 {{$NEXT}}
 
+    - The test suite passes in a container whose PID 1 is no init (docker
+      run without --init, CI runners, containerised CPAN smokers): the
+      foundation tests count a killed but never reaped process as gone.
+
     - No part of a remote URL's userinfo reaches the output any more, even
       with an older libcurl: it cuts the URL at the first "@" and names the
       tail of a password with a raw "@" as the host ("Could not resolve
