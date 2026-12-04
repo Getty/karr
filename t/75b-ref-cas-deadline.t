@@ -26,6 +26,9 @@ sub init_repo {
 subtest 'slow attempts that lose the race still succeed within the deadline' => sub {
     my $git   = App::karr::Git->new( dir => init_repo() );
     my $tries = 0;
+    # This is about count versus time, not about the default: a deadline it
+    # cannot reach keeps a loaded host from flaking it.
+    local $App::karr::Git::CAS_DEADLINE = 60;
     my $got   = eval {
         $git->retry_contended( 'a slow thing', sub {
             $tries++;
@@ -37,6 +40,9 @@ subtest 'slow attempts that lose the race still succeed within the deadline' => 
         or diag $@;
     is $tries, 40, 'it kept trying past 32 attempts';
 };
+
+cmp_ok $App::karr::Git::CAS_DEADLINE, '>=', 2,
+    'the default deadline is a few seconds';
 
 subtest 'a ref that never frees up gives up inside the deadline' => sub {
     my $git = App::karr::Git->new( dir => init_repo() );

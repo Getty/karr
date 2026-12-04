@@ -5,8 +5,8 @@
       exponentially and keep trying for five seconds instead of a fixed
       number of short attempts, so a host with a high load average,
       where a writer can be descheduled for tens of milliseconds while
-      holding a ref, no longer fails twelve agents out of twelve. A ref
-      that is really wedged still gives up, after those five seconds.
+      holding a ref, no longer makes agents give up. A ref that is
+      really wedged still gives up, after those five seconds.
 
     - The minimum perl is now declared as 5.020, what Git::Libgit2 and
       Git::Native need, so an older perl no longer starts an install
