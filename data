@@ -1,0 +1,28 @@
+---
+class: standard
+completed: 2026-12-04T19:19:32Z
+created: 2026-12-04T15:07:57Z
+id: 354
+priority: high
+started: 2026-12-04T19:19:32Z
+status: done
+tags:
+- test
+- cpantesters
+title: t/148 and t/186 count zombies as live processes when PID 1 does not reap
+updated: 2026-12-04T19:19:32Z
+---
+
+Pre-release smoke (docker perl:5.22, 5.24 and 5.40, cpanm --test-only), now that Alien-Libgit2 installs on hosts without libssh2: t/148-foundation-runner-group-kill.t and t/186-foundation-concurrency.t fail on every perl.
+
+    t/148: Failed test 'the backgrounded sleep (10663) did not outlive the run'
+           'backgrounded sleep is killed by the timeout, not reparented to init'
+    t/186: 'one signal to karr-foundation took every agent and every grandchild of every board with it'  got: '2'  expected: '0'
+
+Reproduced without docker: `unshare -Urpf --mount-proc prove -l t/148-foundation-runner-group-kill.t t/186-foundation-concurrency.t` fails the same two subtests on current main.
+
+Cause (coordinator's reading, same as p5-mcp-run's t/10 this round): in the smoke container cpanm or perl is PID 1 (bash 5.2 execs the last command of `bash -c "a && b"`), and a perl that is PID 1 never reaps orphans. Killed grandchildren are re-parented to PID 1 and stay zombies; `kill 0` on a zombie, or on a process group that only holds zombies, returns true. So the checks wait for processes that are dead and only not yet reaped. Any container whose PID 1 is not an init sees the same (docker run without --init, CI runners, containerised CPAN smokers).
+
+Done: the liveness checks in these tests (and any other kill 0 / process-group check in t/) count a zombie as gone: read the state from /proc/<pid>/stat or `ps -o stat=`, and keep plain kill 0 where neither tells it. A process that really keeps running still fails the assertion: show it with a small self-test of the helper, free of races. If lib leaves zombies of its own children that it should reap, that is a lib bug: fix it with a test. Suite green in a normal run and under the unshare command above. Changes line for users.
+
+Commit 33be82a. Neuer Helfer t/lib/TestProc.pm (proc_state/proc_running: /proc/PID/stat, dann ps, dann kill 0; Zombie = weg), Selbsttest t/353 (killt ein Kind ohne waitpid, wartet auf Z, kein Raten). t/148-group-kill, t/163, t/186 nutzen ihn. Mit den alten Tests schlagen 148 und 186 unter 'unshare -Urpf --mount-proc' fehl, mit den neuen laufen 148/163/186 dort grün. Kein Lib-Fehler: Runner.pm/Foundation.pm rufen kill 0 nur auf direkte Kinder (die werden mit waitpid geerntet). Volle Suite grün (280 Dateien, 2194 Tests). Also found: -
