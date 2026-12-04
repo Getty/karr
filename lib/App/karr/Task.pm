@@ -610,7 +610,14 @@ sub to_frontmatter {
   $fm{depends_on}   = $self->depends_on   if @{$self->depends_on};
   $fm{claimed_by}   = $self->claimed_by   if $self->has_claimed_by;
   $fm{claimed_at}   = $self->claimed_at   if $self->has_claimed_at;
-  $fm{blocked}      = $self->blocked      if $self->has_blocked;
+  if ( $self->has_blocked ) {
+    # The flag block() and the read-time migration leave here is Perl's !!1:
+    # before perl 5.36 a plain 1, which YAML::XS writes as `blocked: 1` --
+    # go-yaml will not read that into kanban-md's bool and skips the file --
+    # and JSON::PP as the string "1". A boolean object is `true` in both.
+    my $blocked = $self->blocked;
+    $fm{blocked} = $blocked eq '1' ? JSON::MaybeXS::true() : $blocked;
+  }
   $fm{block_reason} = $self->block_reason if $self->has_block_reason;
   $fm{started}      = $self->started      if $self->has_started;
   $fm{completed}    = $self->completed    if $self->has_completed;
@@ -631,7 +638,10 @@ This is the one place karr and kanban-md agree on what a frontmatter document
 looks like. C<to_markdown> feeds the result straight to L<YAML::XS> for the
 on-disk and ref form; L</to_json_hash> layers a C<body> key and a real JSON
 boolean for C<blocked> on top of it for C<--json> output; C<karr board --json>
-uses it directly, which is why a board column carries no card bodies.
+uses it directly, which is why a board column carries no card bodies. The
+C<blocked> flag is a boolean object (C<JSON::MaybeXS::true>) rather than Perl's
+C<!!1>, so it is C<true> in YAML and JSON alike on every perl -- before 5.36,
+C<!!1> is a plain C<1>.
 
 A modelled field always wins the slot it owns, and a field that has since
 been cleared cannot be resurrected by a stale copy in C<extra> either --
@@ -671,7 +681,12 @@ sub to_json_hash {
 
 sub to_markdown {
   my ($self) = @_;
-  my $yaml = yaml_dump($self->to_frontmatter);
+  my $yaml = do {
+    # JSON::PP is YAML::XS's mode name for "dump JSON::PP::Boolean as a real
+    # YAML boolean": the blocked flag to_frontmatter hands over is one.
+    local $YAML::XS::Boolean = 'JSON::PP';
+    yaml_dump( $self->to_frontmatter );
+  };
   $yaml =~ s/\A---\n//;
   my $md = "---\n${yaml}---\n";
   my $body = $self->body;
