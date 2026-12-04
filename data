@@ -1,0 +1,32 @@
+---
+class: standard
+completed: 2026-12-04T23:10:43Z
+created: 2026-12-04T21:02:42Z
+id: 357
+priority: high
+started: 2026-12-04T23:10:43Z
+status: done
+tags:
+- bug
+- concurrency
+- smoke
+title: 'Ref CAS gives up after ~0.4 s: 32 short attempts are too few on a loaded host'
+updated: 2026-12-04T23:10:43Z
+---
+
+Pre-release smoke (bin/smoke --recommends, perl 5.40, on a loaded VM host: load average around 30) fails t/75-ref-cas-contention.t. Of 12 parallel allocate_next_id calls, 10 die with:
+
+    karr: gave up updating the next-id counter after 32 attempts -- too many agents are writing the board at once. Try again.
+
+The same file passes on the same perl when the host is quiet. retry_contended (lib/App/karr/Git.pm) bounds the loop by count: CAS_ATTEMPTS 32, with a backoff of 1 ms per attempt capped at 10 ms plus up to 5 ms of jitter. That gives a total budget of roughly 0.3 to 0.5 s. The comment assumes contention lasts microseconds (libgit2 taking refs/<name>.lock, writing, renaming). On a loaded host, a writer that holds the lock or sits between read and swap can be descheduled for tens of milliseconds. Twelve writers then exhaust 32 short attempts without the ref ever being wedged. Agents on a busy machine (the setting karr is built for: many agents writing one board) get "gave up" where waiting a little longer would have succeeded. CPAN smokers run on loaded hosts too.
+
+Done when:
+- The retry budget is bounded by time, not only by count. For example, keep retrying with exponential backoff and jitter (cap in the tens to low hundreds of ms) until a deadline of a few seconds, then give up with the same kind of message. Keep it bounded: a ref that is really wedged still fails, in seconds, not forever. Note the numbers and why on the card.
+- A test shows the budget holds under load without depending on the host being loaded. For example, slow every attempt artificially (a hook or a subclass that sleeps inside the attempt), so 32 quick attempts would fail but the time budget succeeds. That test is red against the current lib. t/75 keeps passing, and still passes when run beside busy loops on every core.
+- A wedged ref (a lock file that never goes away) still gives up within the deadline. Test that too.
+- Side item: karr declares no minimum perl, so a smoker on perl 5.8 tries to install it. Its git dependencies (Git::Libgit2, Git::Native) require perl 5.020. Declare `requires 'perl', '5.020'` in the cpanfile, unless karr's own code needs more. The hub smokes 5.20.
+- Changes: lines under {{$NEXT}} for users (a busy board no longer gives up after a fraction of a second; the minimum perl), with no card number.
+
+Commit 27e9766 on branch worktree-ct-1204j. Budget: deadline 5 s (our $CAS_DEADLINE), backoff 1 ms doubling to a 100 ms cap, half fixed / half random jitter, last sleep clipped to the deadline; the same budget covers _retry_untracked. 5 s: long enough for descheduling of tens of ms across 12+ writers (old budget ~0.35 s), short enough that a wedged lock fails in seconds. Message now: 'gave up updating X after N attempts over 5 seconds'. Tests t/75b (red on old lib: 32 attempts, 0.35 s). cpanfile: perl 5.020 (own code needs nothing newer). Full suite green offline (281 files). Not run: t/75 beside busy loops on every core (brief forbids artificial load).
+
+Follow-up commit 8a96fbf: t/75b slow subtest has its own 60 s deadline, default pinned >= 2 s; Changes drops the run-count clause. t/75b and t/75 pass (load avg ~14 on the host); not run beside extra busy loops (standing brief forbids artificial load).
