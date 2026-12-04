@@ -166,7 +166,11 @@ sub _run_inprocess {
         my $in = ( defined $stdin_ref && defined $$stdin_ref ) ? $$stdin_ref : '';
         open( STDIN, '<', \$in ) or die "feed STDIN: $!";
 
-        # Swap the delegating override for a throwing one, only here.
+        # Swap the delegating override for a throwing one, only here. Perl
+        # before 5.36 warns "Subroutine CORE::GLOBAL::exit redefined" for this
+        # swap, into the STDERR captured above -- and every test that expects
+        # a clean or exact STDERR fails on it.
+        no warnings 'redefine';
         local *CORE::GLOBAL::exit
             = sub { die TestKarr::Exit->new( defined $_[0] ? $_[0] : 0 ) };
 
