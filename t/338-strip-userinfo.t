@@ -45,6 +45,28 @@ is App::karr::Error::strip_userinfo(undef), undef, 'strip_userinfo: undef stays 
 is App::karr::Git::without_userinfo(undef), undef, 'without_userinfo: undef stays undef';
 is( App::karr::Git->without_userinfo('https://u:p@ss@h/x'), 'https://h/x', 'without_userinfo is callable as a class method' );
 
+# --- a libcurl that splits the authority at the FIRST "@" (k356) ----------
+# Debian stretch's curl reports the part of the password after its raw "@" as
+# the host: not in URL form, so the "scheme://" rule cannot see it.
+my @curl = (
+    [ "fatal: unable to access 'http://127.0.0.1:42855/o/r.git/': Could not resolve host: x\@127.0.0.1"
+        => "fatal: unable to access 'http://127.0.0.1:42855/o/r.git/': Could not resolve host: 127.0.0.1", 'Could not resolve host' ],
+    [ "fatal: unable to access 'http://h/r.git/': Couldn't resolve host 'x\@p\@127.0.0.1'"
+        => "fatal: unable to access 'http://h/r.git/': Couldn't resolve host '127.0.0.1'", "Couldn't resolve host, quoted, two @" ],
+    [ "fatal: unable to access 'http://h/r.git/': Failed to connect to x\@127.0.0.1 port 9: Connection refused"
+        => "fatal: unable to access 'http://h/r.git/': Failed to connect to 127.0.0.1 port 9: Connection refused", 'Failed to connect to' ],
+    [ 'Could not resolve host: example.org'
+        => 'Could not resolve host: example.org', 'a host without userinfo is untouched' ],
+);
+for my $t (@curl) {
+    my ( $in, $out, $label ) = @$t;
+    is App::karr::Error::strip_userinfo($in), $out, "strip_userinfo, curl host line: $label";
+    # the pull/fetch path: what a failed fetch printed is handed out via last_error
+    my $g = App::karr::Git->new( dir => '.' );
+    $g->{_last_error} = $in;
+    is $g->last_error, $out, "last_error (pull/fetch), curl host line: $label";
+}
+
 # --- the board's own clone state -----------------------------------------
 subtest 'CloneState stores a reason stripped, and prints a raw one stripped' => sub {
     my $s = new_scene( seed => 1 );

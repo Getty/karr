@@ -1,5 +1,11 @@
 {{$NEXT}}
 
+    - No part of a remote URL's userinfo reaches the output any more, even
+      with an older libcurl: it cuts the URL at the first "@" and names the
+      tail of a password with a raw "@" as the host ("Could not resolve
+      host: x@127.0.0.1"). The host in curl's "Could not resolve host" and
+      "Failed to connect to" lines is now cleaned like any URL.
+
     - A push the remote refuses for lack of write access (no credentials
       for an HTTPS remote, no SSH key the remote accepts, a read-only key
       or token, a local remote this user cannot write) is no longer retried

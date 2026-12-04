@@ -200,6 +200,10 @@ sub strip_userinfo {
   my ($text) = @_;
   return $text unless defined $text;
   $text =~ s{([A-Za-z][A-Za-z0-9+.\-]*://)[^/\s'"<>]*\@}{$1}g;
+  # An older libcurl cuts the authority at the FIRST "@" and names the rest of
+  # a raw-@ password as the host ("Could not resolve host: x@127.0.0.1", k356):
+  # no "scheme://" there, so the host of curl's own messages is cleaned too.
+  $text =~ s{((?:Could\ not\ resolve\ (?:host|proxy):|Couldn't\ resolve\ (?:host|proxy)|Failed\ to\ connect\ to)\s*['"]?)[^/\s'"<>]*\@}{$1}g;
   return $text;
 }
 
@@ -211,7 +215,10 @@ sub strip_userinfo {
 C<$text> with the userinfo taken out of every C<scheme://user:password@host>
 URL in it, wherever in the text it stands -- C<https://user:p@ss@host/x>
 becomes C<https://host/x>, the userinfo running to the last C<@> before the
-host. An scp-style C<user@host:path> is left as it is. Every push reason
+host. An scp-style C<user@host:path> is left as it is. The host named in
+curl's own C<Could not resolve host:> and C<Failed to connect to> lines is
+cleaned the same way: an older libcurl cuts the URL at the first C<@> and
+reports the tail of a raw-C<@> password there. Every push reason
 karr records and every pull, fetch or push error it prints passes through
 here (L<App::karr::Git/push_failure>, L<App::karr::Git/last_error>,
 L<App::karr::CloneState>), and so does L<App::karr::Git/without_userinfo>.
