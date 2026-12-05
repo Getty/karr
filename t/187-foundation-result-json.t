@@ -417,7 +417,9 @@ subtest 'the last run report is kept in .karr.state, and dropped again' => sub {
   is $kept->{ended},    'success', 'how the run ended';
   is $kept->{turns},    7,         'how many turns it took';
   is $kept->{duration}, 1490,      'how long it ran';
-  cmp_ok $kept->{cost_usd}, '==', 0.04704, 'and what it cost';
+  # k359: a JSON-decoded float can sit 1 ULP off the literal on old perls;
+  # a wrong cost is still off by far more than 1e-9.
+  cmp_ok abs( $kept->{cost_usd} - 0.04704 ), '<', 1e-9, 'and what it cost';
 
   {
     local $ENV{KARR_FAKE_MOVE}   = 1;
