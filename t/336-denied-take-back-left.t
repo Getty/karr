@@ -22,7 +22,7 @@ use App::karr::CloneState;
 # names. Everything else is the real bin/karr against a bare origin made
 # unwritable with chmod.
 
-plan skip_all => 'running as root: it ignores the read-only mode of the bare repository'
+plan skip_all => 'running as root or on MSWin32: the bare repository cannot be made read-only'
     unless can_deny();
 
 my $LIB = Cwd::abs_path('lib');

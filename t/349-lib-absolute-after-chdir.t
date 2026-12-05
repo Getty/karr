@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use Cwd ();
 use File::Spec;
+use Config ();
 # The tree under test, taken before any chdir.
 my $LIB = Cwd::abs_path('lib');
 use lib 't/lib';
@@ -25,14 +26,16 @@ use File::Temp qw( tempdir );
 # `init` and `set-refs --help` (set-refs is not loaded by TestKarr itself) and
 # report where the lazily loaded class came from.
 my $code = <<'CHILD';
+use File::Spec;
 use TestKarr qw(run_karr);
 my $class = "App/karr/Cmd/SetRefs.pm";
 print "preloaded=", ( $INC{$class} ? 1 : 0 ), "\n";
-print "relative=", join( ",", grep { !ref $_ && $_ !~ m{^/} } @INC ), "\n";
+print "relative=", join( ",", grep { !ref $_ && !File::Spec->file_name_is_absolute($_) } @INC ), "\n";
 my $i = run_karr( $ARGV[0], "init" );
 my $r = run_karr( $ARGV[0], "set-refs", "--help" );
 print "init=$i->{exit}\n";
-print "inc=", ( $INC{$class} // "" ), "\n";
+( my $inc = $INC{$class} // "" ) =~ tr{\\\\}{/};
+print "inc=", $inc, "\n";
 CHILD
 
 # k358: the program goes to the child as a file, never through -e. On MSWin32
@@ -47,8 +50,8 @@ for my $mode ( 0, 1 ) {
         local $ENV{KARR_TEST_SUBPROC} = $mode;
         # prove -l also exports the absolute lib in PERL5LIB, which would
         # mask the bug in the child: drop this tree from it.
-        local $ENV{PERL5LIB} = join ':',
-            grep { $_ ne $LIB } split /:/, $ENV{PERL5LIB} // '';
+        local $ENV{PERL5LIB} = join $Config::Config{path_sep},
+            grep { $_ ne $LIB } split /\Q$Config::Config{path_sep}\E/, $ENV{PERL5LIB} // '';
         my $repo = tempdir( CLEANUP => 1 );
         system( 'git', '-C', $repo, 'init', '-q' ) == 0 or BAIL_OUT('git init');
         open my $fh, '-|', $^X, '-Ilib', '-It/lib', $code_file->filename, $repo
@@ -64,7 +67,8 @@ for my $mode ( 0, 1 ) {
         }
         else {
             is( $got{preloaded}, 0, 'set-refs is not loaded before the first run' );
-            like( $got{inc}, qr/\A\Q$LIB\E\//,
+            ( my $lib_fwd = $LIB ) =~ tr{\\\\}{/};
+            like( $got{inc}, qr/\A\Q$lib_fwd\E\//,
                 'set-refs, loaded after the chdir, came from this tree' );
         }
     } );

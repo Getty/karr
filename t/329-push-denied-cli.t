@@ -22,7 +22,7 @@ use Path::Tiny qw( path );
 # count of `git push` runs, not a guess from banners or timing.
 
 SKIP: {
-    skip 'running as root: it ignores the read-only mode of the bare repository', 1
+    skip 'running as root or on MSWin32: the bare repository cannot be made read-only', 1
         if $> == 0;
 
     my ($real_git) = grep { -x $_ } map { "$_/git" } split /:/, $ENV{PATH};

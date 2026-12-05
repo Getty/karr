@@ -21,7 +21,7 @@ use App::karr::Lock;
 # that one may be covered by "Nothing was changed" and must not be called
 # broken. Exit stays 1 (ADR 0002).
 
-plan skip_all => 'running as root: it ignores the read-only mode of the bare repository'
+plan skip_all => 'running as root or on MSWin32: the bare repository cannot be made read-only'
     unless can_deny();
 
 sub lock_ref { "refs/karr-local/tasks/$_[0]/lock" }

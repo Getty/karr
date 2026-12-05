@@ -164,7 +164,7 @@ subtest 'before any push there is no failure' => sub {
 };
 
 SKIP: {
-    skip 'running as root: it ignores the read-only mode of the bare repository', 4
+    skip 'running as root or on MSWin32: the bare repository cannot be made read-only', 4
         if $> == 0;
 
     for my $route ( [ cli => 0 ], [ native => 1 ] ) {

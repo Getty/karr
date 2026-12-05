@@ -128,7 +128,7 @@ subtest 'unreachable: edit, move and delete print their line with the note' => s
 };
 
 SKIP: {
-    skip 'running as root: it ignores the read-only mode of the bare repository', 1 unless can_deny();
+    skip 'running as root or on MSWin32: the bare repository cannot be made read-only', 1 unless can_deny();
 
     subtest 'denied: edit, move and delete print no success line, and the change is gone' => sub {
         my $s = new_scene( seed => 3 );

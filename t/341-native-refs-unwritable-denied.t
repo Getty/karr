@@ -24,7 +24,7 @@ use TestDenied qw( new_scene run allow karr_config can_deny );
 #   mkdir  - refs/ is unwritable and refs/karr/ does not exist (directory)
 # plus the objects/-unwritable remote, pinned on both routes.
 
-plan skip_all => 'running as root: it ignores the read-only mode of the bare repository'
+plan skip_all => 'running as root or on MSWin32: the bare repository cannot be made read-only'
     unless can_deny();
 
 my $DENIED = qr/^karr: write access to the remote 'origin' \(.*\) was denied: /m;

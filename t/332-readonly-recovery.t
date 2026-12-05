@@ -19,7 +19,7 @@ use JSON::PP ();
 # dropped, a sync that cannot clear the state or clears it although the push
 # was denied, or an `on` clone that pushes on sync.
 
-plan skip_all => 'running as root: it ignores the read-only mode of the bare repository'
+plan skip_all => 'running as root or on MSWin32: the bare repository cannot be made read-only'
     unless can_deny();
 
 my $json = JSON::PP->new;

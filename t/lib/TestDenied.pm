@@ -19,6 +19,7 @@ BEGIN { $ENV{KARR_TEST_SUBPROC} = 1 }
 
 use Exporter ();
 use Cwd ();
+use File::Find ();
 use File::Temp qw( tempdir );
 use JSON::PP ();
 use Path::Tiny qw( path );
@@ -48,8 +49,9 @@ my @SCENES;
 END { allow($_) for @SCENES }
 
 # Whether a bare repository can be made unwritable for this user: not as root,
-# which ignores the mode bits.
-sub can_deny { return $> != 0 }
+# which ignores the mode bits, and not on MSWin32, where the read-only
+# attribute does not stop git from creating and renaming files in a directory.
+sub can_deny { return $^O ne 'MSWin32' && $> != 0 }
 
 # new_scene( seed => N ): origin.git (bare), clone a/ with a board that is on
 # the origin, N seed cards (default 0) published too. The shim is first on PATH
@@ -113,11 +115,25 @@ sub run {
     return run_karr( $s->{clone}, @argv );
 }
 
-sub deny  { my ($s) = @_; system( 'chmod', '-R', 'a-w', $s->{origin} ); return }
+# chmod -R a-w / u+w, without a chmod program (there is none on MSWin32).
+sub _chmod_tree {
+    my ( $dir, $clear, $set ) = @_;
+    File::Find::finddepth(
+        { no_chdir => 1, wanted => sub {
+            my $mode = ( stat $File::Find::name )[2];
+            return unless defined $mode;
+            chmod( ( ( $mode & 07777 ) & ~$clear ) | $set, $File::Find::name );
+        } },
+        $dir,
+    );
+    return;
+}
+
+sub deny { my ($s) = @_; _chmod_tree( $s->{origin}, 0222, 0 ); return }
 sub allow {
     my ($s) = @_;
     for my $dir ( grep { defined && -d } $s->{origin}, $s->{mirror} ) {
-        system( 'chmod', '-R', 'u+w', $dir );
+        _chmod_tree( $dir, 0, 0200 );
     }
     return;
 }

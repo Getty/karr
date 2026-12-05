@@ -26,6 +26,8 @@ subtest 'find_exe on a Windows PATH' => sub {
 };
 
 subtest 'find_exe on a POSIX PATH' => sub {
+    plan skip_all => '-x is false for a file without .exe/.cmd/.bat on MSWin32: the POSIX lookup cannot be simulated there'
+        if $^O eq 'MSWin32';
     my $d = tempdir( CLEANUP => 1 );
     path("$d/git")->spew('#!/bin/sh');
     chmod 0644, "$d/git";

@@ -108,7 +108,7 @@ subtest 'karr readonly: usage errors exit 2 and print no lasting warning' => sub
 
 # -------- denied ----------
 SKIP: {
-    skip 'running as root: it ignores the read-only mode of the bare repository', 4 unless can_deny();
+    skip 'running as root or on MSWin32: the bare repository cannot be made read-only', 4 unless can_deny();
 
     my $d = new_scene( seed => 1 );
     my $dclone = $d->{clone};

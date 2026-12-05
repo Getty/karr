@@ -213,7 +213,7 @@ subtest 'SyncGuard: a git without push_failure behaves as before' => sub {
 # The CLI route is t/329-push-denied-cli.t: its git child needs a real STDERR.
 # ---------------------------------------------------------------------
 SKIP: {
-    skip 'running as root: it ignores the read-only mode of the bare repository', 1
+    skip 'running as root or on MSWin32: the bare repository cannot be made read-only', 1
         if $> == 0;
 
     subtest 'karr create against a read-only origin, native transport' => sub {

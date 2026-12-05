@@ -20,7 +20,7 @@ use TestDenied qw( new_scene run deny pushes reset_log refs_dump karr_config can
 # write pushes again instead of being refused), a retry (pushes > 1), or a
 # success line above the denial.
 
-plan skip_all => 'running as root: it ignores the read-only mode of the bare repository'
+plan skip_all => 'running as root or on MSWin32: the bare repository cannot be made read-only'
     unless can_deny();
 
 my $s      = new_scene( seed => 1 );

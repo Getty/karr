@@ -2,6 +2,13 @@
 use strict;
 use warnings;
 use Test::More;
+
+# k358: git-daemon under Git for Windows does not take the push ("unable to set
+# SO_KEEPALIVE on socket", then the push times out); a limit of the daemon
+# there, not something karr does.
+BEGIN {
+    plan skip_all => 'git daemon does not accept pushes on MSWin32' if $^O eq 'MSWin32';
+}
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();

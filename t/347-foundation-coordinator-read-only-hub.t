@@ -131,7 +131,7 @@ for my $branch (qw( overview drain )) {
 }
 
 SKIP: {
-    skip 'running as root: it ignores the read-only mode of the bare repository', 2 unless can_deny();
+    skip 'running as root or on MSWin32: the bare repository cannot be made read-only', 2 unless can_deny();
 
     for my $branch (qw( overview drain )) {
         subtest "denied ($branch): the coordination agent is not started" => sub {
