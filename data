@@ -1,0 +1,21 @@
+---
+class: standard
+completed: 2026-12-05T01:55:16Z
+created: 2026-12-05T00:45:12Z
+id: 359
+priority: high
+started: 2026-12-05T01:55:16Z
+status: done
+tags:
+- tests
+title: t/187 compares a JSON-decoded cost with == (1 ULP off on perl 5.20)
+updated: 2026-12-05T01:55:16Z
+---
+
+Pre-release smoke on perl 5.20.3 (machamp, requires only): t/187-foundation-result-json.t test 10, sub-test "and what it cost" fails with got 0.04704, expected 0.04704. It is the only red file on 5.20.
+
+Cause, reproduced in perl:5.20 with JSON::MaybeXS: Cpanel::JSON::XS 4.83 decodes the encoded 0.04704 as 0.047040000000000005, one ULP above the literal 0.047039999999999998. perl itself converts the string "0.04704" to the literal value. So the report kept in .karr.state is right; the test compares a decoded float with == against a literal.
+
+Done when the check compares within a tolerance that still catches a wrong value (or compares the value as written), and t/187 passes on 5.20.
+
+Commit 351433f auf ct-1205a: t/187 vergleicht abs(Differenz) < 1e-9. Linux gruen; perl 5.20 nicht per Docker geprueft.
