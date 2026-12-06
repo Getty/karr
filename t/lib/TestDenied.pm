@@ -136,7 +136,8 @@ sub closed_port_url { return 'http://127.0.0.1:1/x.git' }
 
 # Number of `git push` invocations since reset_log: the trace names every
 # built-in git command it starts ("trace: built-in: git push --porcelain ..."),
-# global options such as -C already stripped. The receive-pack a local push
+# global options such as -C already stripped; git before the trace format change
+# (2.11 and older) quotes each argument: "git 'push' '--porcelain' ...". The receive-pack a local push
 # starts is another command and does not match.
 sub pushes {
     my ($s) = @_;
@@ -145,7 +146,7 @@ sub pushes {
 sub pushes_in {
     my ($log) = @_;
     return 0 unless $log->exists;
-    return scalar grep { /\btrace: built-in: git push(?:\s|$)/ } $log->lines_raw;
+    return scalar grep { /\btrace: built-in: git '?push'?(?:\s|$)/ } $log->lines_raw;
 }
 sub reset_log { $_[0]{log}->remove; return }
 

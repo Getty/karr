@@ -57,6 +57,16 @@ subtest 'counting pushes from a GIT_TRACE file' => sub {
     is( TestDenied::pushes_in($log), 3, 'the git push commands, with CRLF line ends, and nothing else' );
     $log->spew_raw( join "\n", @trace, '' );
     is( TestDenied::pushes_in($log), 3, 'and with LF' );
+
+    # git before the trace format change (2.11, 2.1) quotes every argument.
+    my @old = (
+        "12:00:00.100000 git.c:348               trace: built-in: git 'push' '--porcelain' 'origin' 'x'",
+        "12:00:00.200000 git.c:348               trace: built-in: git 'receive-pack' '/o.git'",
+        "12:00:00.300000 git.c:348               trace: built-in: git 'push'",
+        "12:00:00.400000 git.c:348               trace: built-in: git 'pushy'",
+    );
+    $log->spew_raw( join "\n", @old, '' );
+    is( TestDenied::pushes_in($log), 2, 'the quoted form of older git counts too' );
 };
 
 subtest 'a real push is seen by the trace' => sub {
