@@ -36,18 +36,40 @@ subtest 'find_exe on a POSIX PATH' => sub {
     is( TestShell::find_exe( 'git', "/no/such:$d", 'linux' ), "$d/git", 'executable: found, `:` splits' );
 };
 
-subtest 'the stand-in git' => sub {
+# k361: pushes are counted from git's own GIT_TRACE file, not from a git shim on
+# PATH, which Perl's Win32 spawn never starts. The trace lines are what git
+# prints on every platform; Windows writes them with CRLF.
+subtest 'counting pushes from a GIT_TRACE file' => sub {
     require TestDenied;
-    my $bin = path( tempdir( CLEANUP => 1 ) );
-    my $f = TestDenied::write_git_shim( $bin, '/tmp/x/calls.log', '/usr/bin/git', 'MSWin32' );
-    is( $f->basename, 'git.cmd', 'a git.cmd on Windows: what a PATH lookup of git finds' );
-    my $text = $f->slurp_raw;
-    like( $text, qr/\r\n/, 'with the line ends cmd.exe wants' );
-    like( $text, qr/%\*/, 'passing its arguments on' );
-    unlike( $text, qr{#!/bin/sh}, 'and no sh script' );
-    $f = TestDenied::write_git_shim( $bin, '/tmp/x/calls.log', '/usr/bin/git', 'linux' );
-    is( $f->basename, 'git', 'a script named git elsewhere' );
-    like( $f->slurp, qr{\A#!/bin/sh}, 'for sh' );
+    my $dir = path( tempdir( CLEANUP => 1 ) );
+    my $log = $dir->child('calls.log');
+    is( TestDenied::pushes_in($log), 0, 'no file: no pushes' );
+    my @trace = (
+        '12:00:00.100000 git.c:479               trace: built-in: git push --porcelain origin HEAD:refs/x',
+        '12:00:00.200000 run-command.c:666       trace: run_command: unset GIT_PREFIX; \'git-receive-pack \'\'/o.git\'\'\'',
+        '12:00:00.300000 git.c:479               trace: built-in: git receive-pack /o.git',
+        '12:00:00.400000 git.c:479               trace: built-in: git push --dry-run origin HEAD:refs/y',
+        '12:00:00.500000 git.c:479               trace: built-in: git remote set-url --push origin push',
+        '12:00:00.600000 git.c:479               trace: built-in: git push',
+        '12:00:00.700000 git.c:479               trace: built-in: git pushy',
+    );
+    $log->spew_raw( join "\r\n", @trace, '' );
+    is( TestDenied::pushes_in($log), 3, 'the git push commands, with CRLF line ends, and nothing else' );
+    $log->spew_raw( join "\n", @trace, '' );
+    is( TestDenied::pushes_in($log), 3, 'and with LF' );
+};
+
+subtest 'a real push is seen by the trace' => sub {
+    require TestDenied;
+    my $git = TestShell::find_exe('git') or plan skip_all => 'no git on PATH';
+    my $dir = path( tempdir( CLEANUP => 1 ) );
+    my $log = $dir->child('calls.log');
+    local $ENV{GIT_TRACE} = $log->stringify;
+    system( 'git', 'init', '-q', '--bare', "$dir/o.git" ) == 0 or die;
+    system( 'git', 'init', '-q', "$dir/c" ) == 0 or die;
+    system( 'git', '-C', "$dir/c", '-c', 'user.name=a', '-c', 'user.email=a@b', 'commit', '-q', '--allow-empty', '-m', 'x' ) == 0 or die;
+    system( 'git', '-C', "$dir/c", 'push', '-q', "$dir/o.git", 'HEAD:refs/heads/x' ) == 0 or die;
+    is( TestDenied::pushes_in($log), 1, 'one push, though -C comes before it' );
 };
 
 subtest 'capture_stdout, in memory and through a file' => sub {

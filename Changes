@@ -17,6 +17,10 @@
       ex/setup.sh use only what that git has, and skip the work tree tests
       on an older one, so they pass on hosts such as Debian stretch.
 
+    - The test suite passes on Windows: the read-only clone tests count the
+      pushes karr makes from git's own trace file instead of a git stand-in
+      on PATH, which Perl does not start there.
+
     - The test suite passes in a container whose PID 1 is no init (docker
       run without --init, CI runners, containerised CPAN smokers): the
       foundation tests count a killed but never reaped process as gone.

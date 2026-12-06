@@ -5,8 +5,8 @@ use warnings;
 # Scenes for the read-only-clone tests (k333, parts B, C and E): a bare
 # origin, one clone with an initialised and published board, and the knobs to
 # make the origin refuse writes (chmod) or the push URL unreachable (a closed
-# local port), plus a `git` shim that logs every invocation so "no push was
-# attempted" is a count, not a guess.
+# local port), plus a GIT_TRACE file that logs every git command so "no push
+# was attempted" is a count, not a guess.
 #
 # Everything lives in temporary directories, HOME included; nothing here
 # touches the developer's board or configuration.
@@ -25,20 +25,19 @@ use JSON::PP ();
 use Path::Tiny qw( path );
 use TestKarr qw( run_karr );
 use TestShell ();
-use Config ();
 use Test::More ();
 
-# k358: the scenes are set up with sh command lines and a stand-in git; with no
-# POSIX shell on the machine (MSWin32 without Git for Windows' sh.exe) there is
-# nothing to run them with. Say so when a test file loads this module.
+# k358: the scenes are set up with sh command lines; with no POSIX shell on the
+# machine (MSWin32 without Git for Windows' sh.exe) there is nothing to run
+# them with. Say so when a test file loads this module.
 sub import {
-    Test::More::plan( skip_all => 'needs a POSIX shell for the stand-in git' )
+    Test::More::plan( skip_all => 'needs a POSIX shell for the scene setup' )
         unless TestShell::have_sh();
     goto &Exporter::import;
 }
 
 our @EXPORT_OK = qw(
-    write_git_shim new_scene run deny allow pushes reset_log refs_dump karr_config
+    new_scene run deny allow pushes pushes_in reset_log refs_dump karr_config
     add_mirror origin_has_refs can_deny closed_port_url lines_matching
 );
 
@@ -54,25 +53,26 @@ END { allow($_) for @SCENES }
 sub can_deny { return $^O ne 'MSWin32' && $> != 0 }
 
 # new_scene( seed => N ): origin.git (bare), clone a/ with a board that is on
-# the origin, N seed cards (default 0) published too. The shim is first on PATH
-# from here on, for this process and every karr child.
+# the origin, N seed cards (default 0) published too. GIT_TRACE points at the
+# scene's log from here on, for this process and every karr child.
+#
+# The log is git's own trace, not a stand-in `git` first on PATH (k361): Perl's
+# Win32 spawn looks for a git.exe on PATH and does not start a git.cmd lying in
+# front of it, so a shim there saw no call at all; GIT_TRACE is read by the
+# real git on every platform, whichever way karr started it.
 sub new_scene {
     my (%opt) = @_;
     my $work = tempdir( CLEANUP => 1 );
     my $s    = { work => $work, origin => "$work/origin.git", clone => "$work/a" };
 
-    my $real_git = TestShell::find_exe('git');
-    die 'no git binary on PATH' unless $real_git;
-    my $bin = path("$work/bin");
-    $bin->mkpath;
+    die 'no git binary on PATH' unless TestShell::find_exe('git');
     $s->{log} = path("$work/git-calls.log");
-    write_git_shim( $bin, $s->{log}, $real_git );
 
     # No HOME config of the developer, no prompt a credential helper could open.
     mkdir "$work/home";
     $ENV{HOME}                = "$work/home";
     $ENV{GIT_TERMINAL_PROMPT} = 0;
-    $ENV{PATH}                = "$bin$Config::Config{path_sep}$ENV{PATH}";
+    $ENV{GIT_TRACE}           = $s->{log}->stringify;
 
     system( 'git', 'init', '-q', '--bare', $s->{origin} ) == 0 or die 'git init --bare';
     system("git clone -q '$s->{origin}' '$s->{clone}' 2>/dev/null");
@@ -89,25 +89,6 @@ sub new_scene {
 
     push @SCENES, $s;
     return $s;
-}
-
-# The `git` that logs each invocation and passes it on to the real one. A
-# script with a #! line off Windows; a git.cmd there, which is what a PATH
-# lookup of `git` finds before the real git.exe.
-sub write_git_shim {
-    my ( $bin, $log, $real_git, $os ) = @_;
-    $os //= $^O;
-    if ( $os eq 'MSWin32' ) {
-        ( my $l = $log )      =~ s{/}{\\}g;
-        ( my $g = $real_git ) =~ s{/}{\\}g;
-        my $file = $bin->child('git.cmd');
-        $file->spew_raw( join "\r\n", '@echo off', qq{echo %* >> "$l"}, qq{"$g" %*}, 'exit /b %ERRORLEVEL%', '' );
-        return $file;
-    }
-    my $file = $bin->child('git');
-    $file->spew("#!/bin/sh\necho \"\$*\" >> '$log'\nexec '$real_git' \"\$@\"\n");
-    chmod 0755, $file->stringify;
-    return $file;
 }
 
 sub run {
@@ -153,11 +134,18 @@ sub add_mirror {
 # is refused with a connection error.
 sub closed_port_url { return 'http://127.0.0.1:1/x.git' }
 
-# Number of `git push` invocations since reset_log.
+# Number of `git push` invocations since reset_log: the trace names every
+# built-in git command it starts ("trace: built-in: git push --porcelain ..."),
+# global options such as -C already stripped. The receive-pack a local push
+# starts is another command and does not match.
 sub pushes {
     my ($s) = @_;
-    return 0 unless $s->{log}->exists;
-    return scalar grep { /(?:^|\s)push(?:\s|$)/ } $s->{log}->lines;
+    return pushes_in( $s->{log} );
+}
+sub pushes_in {
+    my ($log) = @_;
+    return 0 unless $log->exists;
+    return scalar grep { /\btrace: built-in: git push(?:\s|$)/ } $log->lines_raw;
 }
 sub reset_log { $_[0]{log}->remove; return }
 
