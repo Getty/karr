@@ -38,6 +38,7 @@ requires 'Time::HiRes';
 requires 'Time::Piece';
 requires 'Try::Tiny';
 requires 'YAML::XS';
+suggests 'Term::Size::Any';
 
 on test => sub {
     requires 'File::Temp';

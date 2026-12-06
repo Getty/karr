@@ -1,5 +1,7 @@
 {{$NEXT}}
 
+    - Suggests Term::Size::Any: with it installed, the long help fits its
+      columns to the terminal.
     - A busy board no longer gives up on a write after a fraction of a
       second. Contended ref writes (ids, locks, log entries) back off
       exponentially and keep trying for five seconds instead of a fixed
