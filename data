@@ -1,0 +1,34 @@
+---
+class: standard
+completed: 2026-12-06T08:56:21Z
+created: 2026-12-06T07:35:58Z
+id: 361
+priority: high
+started: 2026-12-06T08:56:21Z
+status: done
+tags:
+- windows
+- tests
+- smoke
+title: 'Windows 5.42: t/331 and t/333 count 0 pushes, the git.cmd shim never sees
+  karr''s git calls'
+updated: 2026-12-06T08:56:21Z
+---
+
+Pre-release smoke on Windows (Strawberry 5.42.3.1, tarball with the Windows fixes for the helpers): the suite is down to two red files.
+
+- t/331-readonly-command.t line 93, "it pushed": got 0, expected 1 (subtest "karr readonly on: reads are silent, writes are refused with the one line, off pushes again").
+- t/333-unpublished-changes-and-outcome.t line 38, "three push attempts": got 0, expected 3 (subtest "unreachable: ...").
+
+Everything else in both files passes, so karr does push and retry; only the count is 0. TestDenied::pushes() counts "push" lines in the log the git shim writes. On MSWin32 the shim is a git.cmd first on PATH. karr runs git through IPC::Open3 with the bare name "git"; the Win32 spawn path most likely resolves that to git.exe further down PATH and never runs a .cmd, so the shim never logs anything (to check: does any karr git call land in the log on Windows at all?).
+
+Steps:
+- Find out which git karr actually starts on MSWin32 and whether the shim sees any call.
+- Count pushes in a way that works on Windows as well, e.g. GIT_TRACE to a file (the trace names every built-in git command, push included) instead of a PATH shim, or whatever the cleanest equivalent is; keep the Linux behaviour of the tests the same.
+- If karr does push through something the CLI trace cannot see on some platform, say so on the card and count at that layer instead.
+
+Done: both tests count the pushes on Linux as before; with the counting mechanism simulated the Windows way (or $^O = MSWin32 where it applies) they count correctly; the suite stays green. Windows log of the failing run is in the hub (smoke-windows-2026-12-06).
+
+bd58978 (Branch ct-1206d). Ursache: karr startet git per IPC::Open3 mit dem nackten Namen 'git' (Git.pm _run_git); Perls Win32-Spawn sucht auf PATH eine git.exe und startet keine davor liegende git.cmd (Annahme, nicht auf Windows verifizierbar), der Shim sah keinen Aufruf. Fix: TestDenied setzt GIT_TRACE auf eine Logdatei, pushes() zaehlt 'trace: built-in: git push'; Shim entfernt; t/360 prueft das Zaehlen an CRLF/LF-Text und einem echten Push. Linux: volle Suite gruen (282 Dateien, 2203 Tests). Windows-Gegenlauf: Hub. Also found: t/329-push-denied-cli.t hat noch einen eigenen PATH-Shim und zaehlt auf Windows genauso 0.
+
+Nachtrag: git <=2.11 quotet im GIT_TRACE jedes Argument (built-in: git 'push' ...). pushes_in() zaehlt jetzt beide Formen; t/360 mit beiden Zeilenformen, die alte Form war vorher rot (got 0, expected 2). Linux (aktuelles git): t/331, t/333, t/360 gruen. NICHT in einem perl:5.24/git-2.11-Container gefahren (braucht Dependency-Install mit Netz): geprueft sind nur die Zeilenformen.
