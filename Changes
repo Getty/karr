@@ -194,7 +194,7 @@
       commands of the tests to Git's sh and works around three limits of
       perl's process handling there, and the tests that need a drain, a POSIX
       shell or a symlink skip.
-    - Requires Git::Native 0.007, Git::Libgit2 0.008 and Alien::Libgit2 0.003.
+    - Requires Git::Native 0.007, Git::Libgit2 0.009 and Alien::Libgit2 0.004.
     - A blocked card is stored as `blocked: true`, and `karr board --json`
       shows the flag as true, on every perl: before perl 5.36, or with a
       YAML::XS older than perl's core booleans, it came out as `blocked: 1`,

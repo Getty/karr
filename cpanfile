@@ -8,7 +8,7 @@ requires 'perl', '5.020';
 # so KARR_TRANSPORT_TIMEOUT cannot bound it either (#174, fixed upstream by
 # libgit2 PR #7165). Since 0.002 the pkg-config floor is 1.9.3, so a
 # distribution lib below the fix falls through to the bundled source build.
-requires 'Alien::Libgit2', '0.003';
+requires 'Alien::Libgit2', '0.004';
 requires 'Carp';
 requires 'Digest::MD5';
 requires 'Encode';
@@ -16,7 +16,7 @@ requires 'Errno';
 requires 'Exporter';
 requires 'Fcntl';
 requires 'File::ShareDir';
-requires 'Git::Libgit2', '0.008';
+requires 'Git::Libgit2', '0.009';
 requires 'Git::Native', '0.007';
 requires 'IO::Handle';
 requires 'IO::Select';
