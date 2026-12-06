@@ -1,0 +1,24 @@
+---
+class: standard
+created: 2026-12-06T03:02:35Z
+id: 360
+priority: low
+status: backlog
+tags:
+- tests
+- git
+title: t/171 needs git 2.6 (cat-file --batch-all-objects), the stated floor is 2.4;
+  below 2.4 the suite fails instead of skipping
+updated: 2026-12-06T03:02:35Z
+---
+
+Found by the pre-release smoke on a Debian jessie image (git 2.1.4, perl 5.20, with and without --recommends).
+
+1. t/171-activity-log-segments.t measures blob sizes with `git cat-file --batch-all-objects --batch-check`, which git has since 2.6. karr states 2.4 as its floor (lib/App/karr.pm, README), so on git 2.4 and 2.5 the test bails out: "git cat-file --batch-all-objects produced nothing".
+2. On a git below the floor (2.1.4 here) the suite fails in many files (t/104, t/130, t/149, t/15, t/168 ...) instead of skipping. A CPAN smoker with such a git reports FAIL.
+
+Steps:
+- t/171: skip below 2.6 via `git_at_least` from t/lib/TestGit.pm, or measure without --batch-all-objects (e.g. walk `git rev-list --objects --all` into `cat-file --batch-check`, which 2.4 has).
+- Decide how the suite treats a git below 2.4: skip_all in the git-using tests (one helper in TestGit.pm), or Makefile.PL says "OS unsupported" so smokers grade NA.
+
+Proof: the suite passes or skips cleanly on git 2.4 (and on a git below the floor), checked in a container with that git.
