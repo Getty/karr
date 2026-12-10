@@ -1,0 +1,11 @@
+---
+class: standard
+created: 2026-12-10T04:17:31Z
+id: 362
+priority: low
+status: backlog
+title: 'Skills: handoff to review — how the next agent takes the card'
+updated: 2026-12-10T04:17:31Z
+---
+
+From agent-developer (Getty/skills aceedc2, Codex cross-check): kanban-issues-karr-ticket shows 'karr handoff ID --note ... -t' to review, but the claim stays with the implementer, so the reviewer or committer cannot write the card under its own name. Getty/skills rules/board-karr.md now says: the one handing on uses 'handoff --release', the next claims under its own name. Please say the same in share/kanban-issues-karr-ticket and references/claims.md (or document the intended flow if it differs), keep .claude/skills copies byte-identical (t/62-skill-doc-sync.t).
