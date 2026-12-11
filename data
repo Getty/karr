@@ -1,0 +1,13 @@
+---
+class: standard
+created: 2026-12-11T04:37:02Z
+id: 363
+priority: low
+status: backlog
+tags:
+- windows
+title: 'Windows binary and installer: choose packer and delivery'
+updated: 2026-12-11T04:37:02Z
+---
+
+Moved here from the windows-developer board (k17), owner 2026-12-11: karr questions belong on karr's own board. Draft and findings: windows-developer docs/karr-windows.md, section 'Vorschlag: Windows-Binary und Installer'. Open: packer (PAR::Packer, or a portable Strawberry directory with a starter), delivery (zip on the release, installer, winget/scoop), build on GitHub Actions windows-latest. Owner requirement for anything that starts from an agent hook on Windows: no console window pops up. Prerequisites listed there (HOME, CLI fallback, test suite at t/113) were k325-k328, all done.
