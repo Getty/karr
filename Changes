@@ -114,8 +114,9 @@
       tags, and `--local-only` is only for an unreachable configured remote
       (`karr sync` catches up). A failed push goes at the top of the
       report. `references/storage.md` documents `--local-only` under `sync`.
-      The ticket skill says the worker's notes and handoff push the board
-      on purpose.
+      The ticket skill says workers' notes and handoffs push the board on
+      purpose, and tells them to hand off with `--release` so the next agent
+      claims the card under its own name.
 
     - karr-foundation no longer starts the coordination agent when the hub
       clone is read-only for its board: nothing it planned could be
