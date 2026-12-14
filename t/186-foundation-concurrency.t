@@ -288,7 +288,8 @@ subtest 'concurrent: N runs N boards at once, and never more' => sub {
     boards     => [ map { { name => "b$_" } } 1 .. 4 ],
     concurrent => 2 );
 
-  my ( $exit, $warned ) = run_fleet( $cfg, $counter );
+  # Two agents wait for each other, so the overlap is a meeting, not a timing.
+  my ( $exit, $warned ) = run_fleet( $cfg, $counter, meet => 'any=2' );
   is $exit, 0, 'the run finished';
   is peak( $counter, 'TOTAL' ), 2,
     'two agents were live together (the runner is concurrent) and never a '
