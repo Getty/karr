@@ -1,0 +1,20 @@
+---
+class: standard
+completed: 2026-12-14T05:25:14Z
+created: 2026-12-12T23:24:08Z
+id: 365
+priority: medium
+started: 2026-12-14T05:04:12Z
+status: done
+tags:
+- docs
+- claims
+title: 'Docs: release Claim when handing work to review'
+updated: 2026-12-14T05:25:21Z
+---
+
+Update the README quick-start and multi-agent handoff examples, App::karr::Cmd::AgentName POD, App::karr::Cmd::Handoff POD, and CONTEXT.md: implementation-complete handoffs to review must use --release, so the reviewer can claim the card under its own name. Distinguish intentional retained-claim handoffs from the normal review flow. Leave dated design records untouched.
+
+Docs reviewed: README, CONTEXT.md, Handoff/AgentName POD use --release for the review handoff; podchecker + scripts/podcheck.pl OK, t/62 t/215 t/276 pass.
+
+2026-12-14 05:25 Committed as cf97373.
