@@ -16,12 +16,12 @@ use warnings;
 # clock and escalates to the SIGTERM/SIGKILL pair once max_runtime has
 # elapsed. The post-EOF reap is what closes the gap the bug describes.
 #
-# Two subtests below pin the gap:
-#   1. _run_command with max_runtime=1 and the EOF-before-deadline command
-#      must come back inside max_runtime, not at the agent's natural end.
-#   2. the post-EOF reap's exit code must be the SIGTERM one (128+15=143),
-#      so a stalled agent still surfaces as a failure rather than a
-#      successful run.
+# The first subtest pins the gap: _run_command with max_runtime=1 and the
+# EOF-before-deadline command must come back inside max_runtime, not at the
+# agent's natural end, and with the SIGTERM exit code (128+15=143), so a
+# stalled agent still surfaces as a failure rather than a successful run.
+# The second holds the pipe open instead -- the alarm path, for contrast --
+# and the third is the control: an EOF agent that ends on its own is clean.
 
 use Test::More;
 # k328: karr-foundation refuses a drain on MSWin32 -- no fork, process groups or /bin/sh there.
@@ -34,8 +34,8 @@ use App::karr::Foundation;
 subtest 'deadline is enforced after EOF -- the run returns inside max_runtime' => sub {
     # Exact command from the ticket body: it closes stdout and stderr so
     # the parent's read loop hits EOF, then keeps sleeping past max_runtime.
-    # Old code returned at t+20 with exit=0; new code returns at t+~3 with
-    # exit=143 (128+SIGTERM, the timeout-path exit code).
+    # Old code returned at t+20 with exit=0; new code returns shortly after
+    # t+1 with exit=143 (128+SIGTERM, the timeout-path exit code).
     my $repo = path( tempdir( CLEANUP => 1 ) );
     my $f    = App::karr::Foundation->new( _config_data => {} );
 
@@ -51,13 +51,24 @@ subtest 'deadline is enforced after EOF -- the run returns inside max_runtime' =
     isnt $code, 0, "an agent that exceeded max_runtime is not booked as exit 0"
         or diag "exit code is 0 -- the deadline path never ran, this is the ticket #164 shape";
     is $code, 143, 'the run is reported as 128+SIGTERM, the timeout-path convention';
+
+    my @timeouts = map { /\A\[[^]]+\] \d+: (TIMEOUT.*)\z/ ? $1 : () }
+        split /\n/, $repo->child('.karr.log')->slurp_utf8;
+    is scalar @timeouts, 1, 'the post-EOF timeout writes exactly one TIMEOUT line';
+    like $timeouts[0] // '',
+        qr/\ATIMEOUT after \d+s -- sending SIGTERM to (\d+) \(group -\1\)\z/,
+        'the post-EOF TIMEOUT line has the standard timeout wording';
 };
 
-subtest 'EOF before any output is also reaped at the deadline' => sub {
-    # Degenerate form of the bug: an agent that execs and writes nothing
-    # at all. The read loop gets EOF on the first can_read, the loop ends,
-    # and the reap path has to enforce the deadline. Without the fix the
-    # bare waitpid holds .karr.lock for the agent's full sleep.
+subtest 'a silent agent that holds the pipe open is stopped at the deadline' => sub {
+    # The counterpart to the first subtest, and NOT an EOF case: exec keeps
+    # the shell's stdout, so sleep holds the write end of the pipe for its
+    # whole life. The read loop never sees EOF; it waits on can_read until
+    # SIGALRM (or its own wall clock) ends it, and the timeout path stops
+    # the agent. What is pinned is that output is not what keeps the
+    # deadline alive -- an agent that writes nothing at all is stopped all
+    # the same. (This comment used to call it the EOF-before-output case,
+    # which the first subtest's command is; k353.)
     my $repo = path( tempdir( CLEANUP => 1 ) );
     my $f    = App::karr::Foundation->new( _config_data => {} );
 
@@ -68,10 +79,10 @@ subtest 'EOF before any output is also reaped at the deadline' => sub {
     my $elapsed = time - $start;
 
     ok $elapsed < 10, "exec-and-sleep agent is reaped at the deadline (took ${elapsed}s)"
-        or diag "the runner waited for the agent -- EOF before any output lost the deadline";
+        or diag "the runner waited for the agent -- a silent agent lost the deadline";
 
     is $code, 143, 'still reported as 128+SIGTERM';
-    ok !length $out, 'no output was ever produced -- EOF on the read pipe was immediate';
+    ok !length $out, 'no output was ever produced';
 };
 
 # A control: an EOF agent that finishes on its own well inside max_runtime

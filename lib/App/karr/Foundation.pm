@@ -229,7 +229,7 @@ sub _build_config_data {
 has _runner => (
   is      => 'lazy',
   handles => [qw(
-    _run_command _error_patterns _match_error
+    _run_command _stop_agent _error_patterns _match_error
     _run_result _result_error _result_summary _result_line
   )],
 );
@@ -1786,18 +1786,9 @@ sub _handle_shutdown_signal {
     # pgid is the agent's own pid because Runner calls setpgrp(0,0) in the
     # child right after fork, so kill 'TERM', -$pgid signals the whole group
     # — including any grandchildren the agent itself forked (#148).
-    kill 'TERM', -$agent->{pgid};
-    # Give the group a moment to die. SIGTERM is catchable; a hung child
-    # needs SIGKILL. Two seconds matches the timeout path in Runner.
-    my $end = time + 2;
-    while ( time < $end ) {
-      last if kill( 0, $agent->{pid} ) == 0;
-      select undef, undef, undef, 0.05;
-    }
-    kill 'KILL', -$agent->{pgid};
-    # Reap without blocking — the SIGKILL will deliver but the actual wait
-    # is best-effort because we are already on the way out.
-    waitpid $agent->{pid}, 0 if $agent->{pid};
+    # SIGTERM first, SIGKILL after a grace that ends as soon as the group is
+    # gone, the agent reaped: the same stop as Runner's timeout path (k352).
+    $self->_stop_agent( $agent->{pid}, $agent->{pgid} );
   }
   if ( $agent && $agent->{repo} ) {
     # Force-release the lock: we may have lost the fd through a process

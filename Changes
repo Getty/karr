@@ -133,6 +133,13 @@
       published. It says so in one line on STDERR, naming the agent and
       the hub; the exit code is unchanged.
 
+    - karr-foundation writes the TIMEOUT line to the log also when an agent
+      that closed its output is stopped at max_runtime.
+
+    - karr-foundation no longer waits the full two-second grace when stopping
+      an agent that exits promptly on SIGTERM (max_runtime timeout, shutdown
+      signal).
+
     - `ex/setup.sh` and the demo agents under `ex/bin/` run the checkout with
       the perl named by the `PERL` environment variable (default: the first
       `perl` on `PATH`), and the sandbox test passes the perl that runs it,
