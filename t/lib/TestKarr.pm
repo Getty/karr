@@ -51,7 +51,7 @@ BEGIN {
     sub __karr_dispatch_exit { 1 }
 }
 
-# Runs a callback when it goes out of scope; puts the real STDERR back.
+# Runs a callback when it goes out of scope; restores a standard handle.
 BEGIN {
     package TestKarr::Restore;
     sub new     { my ( $class, $cb ) = @_; bless { cb => $cb }, $class }
@@ -126,33 +126,31 @@ sub _run_inprocess {
     } @argv;
 
     my ( $out, $err ) = ( '', '' );
-    my @files;
     my $exit;
     {
-        local *STDOUT;
-        # STDERR is captured in a file on every platform, and descriptor 2
-        # itself is pointed at it (k335). A git child spawned by karr (the
-        # CLI transport route) inherits descriptor 2, not the Perl handle: an
-        # in-memory STDERR, or a `local *STDERR` reopened onto a file, gets
-        # some other descriptor, and git's message went to the real stderr --
-        # invisible to the test, and to whatever classifies it. Reopening the
-        # real STDERR glob (no `local`) keeps descriptor 2; the original is
-        # dup'ed first and put back by the guard, even if the run dies.
+        # STDOUT and STDERR are captured in files on every platform, and their
+        # descriptors themselves are pointed at those files (k335, k349). A git
+        # child spawned by karr's CLI transport inherits descriptors 1 and 2,
+        # not Perl handles: an in-memory capture, or a `local *STDOUT`/STDERR
+        # reopened onto a file, gets another descriptor, leaving git to write
+        # to TAP or the real stderr. Reopening the real globs (no `local`) keeps
+        # the descriptors; their originals are dup'ed first and restored by
+        # guards, even if the run dies.
+        my $out_file = File::Temp->new;
+        open( my $saved_out, '>&', \*STDOUT ) or die "save STDOUT: $!";
+        my $restore_out = TestKarr::Restore->new( sub {
+            open( STDOUT, ">&", $saved_out ) or die "restore STDOUT: $!";
+        } );
+        open( STDOUT, '>', $out_file->filename ) or die "capture STDOUT: $!";
+        binmode STDOUT;
+
         my $err_file = File::Temp->new;
         open( my $saved_err, '>&', \*STDERR ) or die "save STDERR: $!";
-        my $restore = TestKarr::Restore->new( sub {
+        my $restore_err = TestKarr::Restore->new( sub {
             open( STDERR, ">&", $saved_err ) or die "restore STDERR: $!";
         } );
         open( STDERR, '>', $err_file->filename ) or die "capture STDERR: $!";
         binmode STDERR;
-
-        # STDOUT stays in memory except on MSWin32 (k328): karr runs git
-        # through IPC::Open3, which there saves and restores the standard
-        # handles by descriptor. An in-memory handle has none.
-        @files = ( File::Temp->new ) if $^O eq 'MSWin32';
-        open( STDOUT, '>', @files ? $files[0]->filename : \$out )
-            or die "capture STDOUT: $!";
-        binmode STDOUT if @files;
 
         # Opened even when nothing was asked to be fed in: open3's parent
         # closes an unused stdin pipe without writing to it, so the child sees
@@ -202,6 +200,13 @@ sub _run_inprocess {
         # after the flush (k333). dispatch() resets what they depend on per run.
         App::karr::Dispatch::lasting_warnings($exit);
 
+        STDOUT->flush;   # not closed: reopening a closed STDOUT would not land on descriptor 1
+        $out = do {
+            open my $fh, '<:raw', $out_file->filename or die "read capture: $!";
+            local $/;
+            my $text = <$fh>;
+            defined $text ? $text : '';
+        };
         STDERR->flush;   # not closed: reopening a closed STDERR would not land on descriptor 2
         $err = do {
             open my $fh, '<:raw', $err_file->filename or die "read capture: $!";
@@ -209,15 +214,6 @@ sub _run_inprocess {
             my $text = <$fh>;
             defined $text ? $text : '';
         };
-        if (@files) {
-            close STDOUT;
-            $out = do {
-                open my $fh, '<:raw', $files[0]->filename or die "read capture: $!";
-                local $/;
-                my $text = <$fh>;
-                defined $text ? $text : '';
-            };
-        }
     }
 
     chdir $old or die "chdir $old: $!";

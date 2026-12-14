@@ -5,11 +5,6 @@ use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();
-# The runner must spawn bin/karr: the CLI route runs a git child whose stderr
-# is the evidence (the denial is classified from it), and the in-process
-# runner's captured STDERR has no file descriptor for that child to inherit,
-# so there git's message would reach the terminal and karr would see none.
-BEGIN { $ENV{KARR_TEST_SUBPROC} = 1 }
 use TestKarr qw( run_karr run_karr_stdin );
 use File::Temp qw( tempdir );
 use Path::Tiny qw( path );
