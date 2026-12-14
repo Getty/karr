@@ -1,0 +1,20 @@
+---
+class: standard
+completed: 2026-12-14T23:54:41Z
+created: 2026-12-14T03:32:06Z
+id: 368
+priority: low
+started: 2026-12-14T23:38:10Z
+status: done
+tags:
+- tests
+- foundation
+title: 't/186 subtest 7: peak-exactly-2 check depends on timing'
+updated: 2026-12-14T23:54:52Z
+---
+
+Found by karr-foundation-worker on k353. t/186 subtest 7 ("N runs N boards at once", peak exactly 2) has the same latent timing dependency k353 fixed in subtest 8: under load two 0.4 s agents may not overlap. The fake agent supports KARR_CONC_MEET=bucket=N since k353; subtest 7 could meet the same way. Done when subtest 7 no longer depends on the two runs overlapping by timing, and still fails when the concurrency cap is broken.
+
+Subtest 7 meets via KARR_CONC_MEET any=2; passes 3/3 under nice-19 load (24 burners/16 cores), fails with concurrent=>1. Diff reviewed.
+
+2026-12-14 23:54 Committed as 9757def
