@@ -72,6 +72,8 @@ subtest 'counting pushes from a GIT_TRACE file' => sub {
 subtest 'a real push is seen by the trace' => sub {
     require TestDenied;
     my $git = TestShell::find_exe('git') or plan skip_all => 'no git on PATH';
+    require TestGit;
+    plan skip_all => q{git older than 2.4} unless TestGit::git_at_least( 2, 4 );
     my $dir = path( tempdir( CLEANUP => 1 ) );
     my $log = $dir->child('calls.log');
     local $ENV{GIT_TRACE} = $log->stringify;

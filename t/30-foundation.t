@@ -7,7 +7,8 @@ BEGIN { plan skip_all => 'karr-foundation cannot run agents on MSWin32' if $^O e
 use Path::Tiny qw( path tempdir );
 use YAML::XS ();
 use lib "t/lib";
-use TestGit qw( git_at_least );
+use TestGit qw( git_at_least require_git_c );
+require_git_c();
 
 use App::karr::Foundation;
 use App::karr::Git;
