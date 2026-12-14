@@ -155,6 +155,21 @@ sub reap_wait {
     return -1;
 }
 
+# No agent pid means no agent to kill, and nothing below can be checked --
+# but the driver is still running its _run_command, so it is stopped here
+# rather than left behind. This used to BAIL_OUT, which ended the whole
+# suite and orphaned the driver (k353, the way t/163 already did it); the
+# second subtest went on with an undefined pid instead, and kill with an
+# undefined pid is kill 0 -- this test's own process group.
+sub no_agent {
+    my ($dpid) = @_;
+    diag 'no agent pid recorded -- the runner did not fork, or the driver '
+       . 'did not get that far';
+    kill 'KILL', $dpid;
+    waitpid( $dpid, 0 );
+    return;
+}
+
 sub wait_for_pid_file {
     my ( $pid_file, $timeout ) = @_;
     my $pid;
@@ -186,9 +201,9 @@ subtest 'agent killed by SIGKILL is reported as 128+SIGKILL, not exit 0' => sub 
         exec( $^X, "$driver" ) or die;
     }
 
-    my $agent_pid = wait_for_pid_file( $pid_file, 5 );
+    my $agent_pid = wait_for_pid_file( $pid_file, 15 );
     ok $agent_pid, 'agent was forked (pid file populated)'
-        or BAIL_OUT 'no agent pid recorded -- the runner did not fork';
+        or return no_agent($dpid);
 
     select undef, undef, undef, 0.1;
     ok kill( 0, $agent_pid ), 'agent is alive in /proc before the kill';
@@ -232,8 +247,9 @@ subtest 'agent killed by external SIGTERM+SIGKILL is reported as 128+SIGKILL' =>
         exec( $^X, "$driver" ) or die;
     }
 
-    my $agent_pid = wait_for_pid_file( $pid_file, 5 );
-    ok $agent_pid, 'agent was forked';
+    my $agent_pid = wait_for_pid_file( $pid_file, 15 );
+    ok $agent_pid, 'agent was forked'
+        or return no_agent($dpid);
 
     select undef, undef, undef, 0.1;
     kill 'TERM', $agent_pid;

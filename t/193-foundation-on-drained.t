@@ -4,6 +4,10 @@ use warnings;
 use Test::More;
 # k328: karr-foundation refuses a drain on MSWin32 -- no fork, process groups or /bin/sh there.
 BEGIN { plan skip_all => 'karr-foundation cannot run agents on MSWin32' if $^O eq 'MSWin32' }
+use lib 't/lib';
+use TestGit qw( require_git_c );
+use TestProc qw( proc_running );
+require_git_c();
 use Path::Tiny qw( path tempdir );
 use Time::Piece;
 use YAML::XS ();
@@ -427,9 +431,13 @@ subtest 'a hook that hangs is killed with its whole process group' => sub {
   # process-group kill exists to prevent.
   # Kept as the Path::Tiny::Temp object it is: wrapping it in path() would drop
   # the guard and delete the directory before the hook ever ran in it.
-  my $repo   = tempdir( CLEANUP => 1 );
-  my $marker = "45.$$";
-  my $cmd    = "sleep $marker & exec sleep $marker";
+  my $repo = tempdir( CLEANUP => 1 );
+  # The hook writes down its own pid ($$, which exec keeps) and the
+  # backgrounded sleep's ($!) in the directory it runs in, and the test asks
+  # about exactly those two. It used to scan /proc for a "sleep" with a marker
+  # argument, which on FreeBSD -- /proc there and empty -- found nothing and
+  # passed without looking (k353), the way t/148 and t/163 once did.
+  my $cmd = 'sleep 45 & echo $! > bg.pid; echo $$ > hook.pid; exec sleep 45';
 
   my $f = App::karr::Foundation->new( _config_data => {} );
   my $start = time;
@@ -442,19 +450,22 @@ subtest 'a hook that hangs is killed with its whole process group' => sub {
     or diag 'the hook waited out the sleep -- it is not going through the '
           . 'runner, or it inherited no timeout';
 
-  my @survivors;
-  opendir my $d, '/proc' or die "opendir /proc: $!";
-  while ( my $entry = readdir($d) ) {
-    next unless $entry =~ /\A[0-9]+\z/;
-    next if $entry == $$;
-    my $cmdline = eval { path("/proc/$entry/cmdline")->slurp_raw } // next;
-    $cmdline =~ s/\0/ /g;
-    $cmdline =~ s/\s+\z//;
-    push @survivors, $entry if $cmdline eq "sleep $marker";
+  my @pids = map {
+    my $file = $repo->child($_);
+    ( $file->exists ? $file->slurp_utf8 : '' ) =~ /\A([0-9]+)\n\z/ ? $1 : ();
+  } qw( hook.pid bg.pid );
+  is scalar @pids, 2, 'the hook wrote down its own pid and its sleep\'s'
+    or diag 'without them there is nothing to look for';
+
+  # A killed process stays visible until whoever inherited it reaps it.
+  my @survivors = @pids;
+  my $end = time + 5;
+  while ( @survivors && time < $end ) {
+    @survivors = grep { proc_running($_) } @survivors;
+    select undef, undef, undef, 0.05 if @survivors;
   }
-  closedir $d;
-  ok !@survivors, "no orphan sleep $marker left behind"
-    or diag "survivors: @survivors";
+  ok !@survivors, 'neither the hook nor the sleep it backgrounded outlived it'
+    or do { diag "survivors: @survivors"; kill 'KILL', @survivors };
 
   like log_of( $repo ), qr/TIMEOUT after/,
     'and the log says the same thing it says for an agent that hung';

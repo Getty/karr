@@ -92,38 +92,25 @@ subtest 'SIGTERM to the foundation kills its agent and releases the lock' => sub
 
     my $script = write_driver_script( $scratch, "$repo" );
 
-    # The driver reads from /tmp/sentinel so the parent can know when it
-    # has reached the agent-running state.
-    my $sentinel = $scratch->child('sentinel');
     my $driver_out = $scratch->child('driver.out');
-    open( my $sentinel_fh, '>', "$sentinel" ) or die "open sentinel: $!";
 
     my $driver_pid = fork // die "fork driver: $!";
     if ( $driver_pid == 0 ) {
         # child driver
         open( STDOUT, '>', "$driver_out" ) or die "open stdout: $!";
         $| = 1;
-        # Touch the sentinel so the parent knows we are past module
-        # import. The parent polls the sentinel's existence + mtime.
-        close $sentinel_fh;
         exec { $^X } ( $^X, "$script" ) or die "exec: $!";
     }
-    close $sentinel_fh;
-
-    # Wait for the driver to actually be running the agent.
-    my $deadline = time + 15;
-    while ( time < $deadline ) {
-        last if -e $sentinel && -M $sentinel < -M $script;
-        select undef, undef, undef, 0.05;
-    }
-    ok -e $sentinel, 'driver reached its post-import state';
 
     # Find the agent: the pid it wrote into the repo the driver runs it
     # in. The driver is a fresh perl that loads the whole foundation
-    # first, so this is the wait for the driver as well.
+    # first, so this is the wait for the driver as well -- the only one.
+    # A sentinel file used to stand in front of it, created by this
+    # process before the fork and therefore always there already: the
+    # wait for it never waited and its check could not fail (k353).
     my $agent_pid;
     my $pid_file = $repo->child('agent.pid');
-    $deadline = time + 15;
+    my $deadline = time + 15;
     while ( time < $deadline && !$agent_pid ) {
         my $content = -e $pid_file ? eval { $pid_file->slurp_utf8 } : undef;
         # Whole line only: the redirection creates the file before echo

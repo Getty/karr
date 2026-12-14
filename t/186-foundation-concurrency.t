@@ -58,6 +58,14 @@ sub limits_with {
 # invocation bumps a counter under its own flock, holds for a moment, and bumps
 # it back down, keeping the running maximum per bucket. Serial execution can
 # never push a maximum above 1; that is the whole proof.
+#
+# A hold is a time, so "these two ran together" is only as sure as the machine
+# is quick: at a load of 20-50 two 0.4 s agents once missed each other (k353).
+# KARR_CONC_MEET=bucket=N makes an agent of that bucket wait, after it counted
+# itself in, until N of its bucket are live -- a meeting, not a time. A runner
+# that cannot start them together still fails, only slower: each one gives up
+# after 15 s and the peak stays below N. A cap (peak 1, never a third) needs no
+# meeting; the hold only gives a runner that breaks it the chance to show it.
 sub write_counting_agent {
   my ( $dir ) = @_;
   my $script = $dir->child('counting-agent.pl');
@@ -69,8 +77,13 @@ use Fcntl qw( :flock );
 my $file   = $ENV{KARR_CONC_FILE} or die "no KARR_CONC_FILE\n";
 my $bucket = shift @ARGV // 'any';
 my $hold   = $ENV{KARR_CONC_HOLD} // 0.4;
+my ( $meet_bucket, $meet ) = split /=/, $ENV{KARR_CONC_MEET} // '';
 
 bump( $_, 1 )  for ( $bucket, 'TOTAL' );
+if ( $meet && $meet_bucket eq $bucket ) {
+  my $give_up = time + 15;
+  select undef, undef, undef, 0.05 while bump( $bucket, 0 ) < $meet && time < $give_up;
+}
 select undef, undef, undef, $hold;
 bump( $_, -1 ) for ( $bucket, 'TOTAL' );
 exit 0;
@@ -96,6 +109,7 @@ sub bump {
   print {$w} "$_ $n{$_}[0] $n{$_}[1]\n" for sort keys %n;
   close $w;
   close $lk;
+  return $rec->[0];
 }
 PERL
   return $script;
@@ -154,6 +168,7 @@ sub run_fleet {
   my ( $cfg, $counter, %opt ) = @_;
   local $ENV{KARR_CONC_FILE} = "$counter";
   local $ENV{KARR_CONC_HOLD} = $opt{hold} // 0.4;
+  local $ENV{KARR_CONC_MEET} = $opt{meet} // '';
   my @warned;
   my $exit = do {
     local $SIG{__WARN__} = sub { push @warned, $_[0] };
@@ -291,7 +306,8 @@ subtest 'a per-agent limit caps one agent without idling the others' => sub {
     agents     => { slow => 1, fast => 0 },
   );
 
-  my ( $exit, $warned ) = run_fleet( $cfg, $counter );
+  # The two fast agents wait for each other; the slow ones only hold.
+  my ( $exit, $warned ) = run_fleet( $cfg, $counter, meet => 'fast=2' );
   is $exit, 0, 'the run finished';
   is peak( $counter, 'slow' ), 1, 'the per-agent estimate for slow held'
     or diag "warnings: @$warned";
