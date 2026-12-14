@@ -1,0 +1,22 @@
+---
+class: standard
+completed: 2026-12-14T23:55:01Z
+created: 2026-12-14T05:24:54Z
+id: 371
+priority: low
+started: 2026-12-14T23:38:03Z
+status: done
+tags:
+- claims
+- activity-log
+- bug
+title: 'edit on an expired claim: warns ''overriding'', but logs and keeps the old
+  claimant'
+updated: 2026-12-14T23:55:09Z
+---
+
+Seen 2026-12-14 on k363 (in-progress, claim of campaign-k347-k363-x16 expired). `karr edit 363 -t -a '...'` and `karr edit 363 --block '...'`, run without --claim and with KARR_CLAIM unset (agent-name 'karr'), each printed 'Warning: task 363: overriding the expired claim held by campaign-k347-k363-x16', yet the activity log records both edits under actor campaign-k347-k363-x16, and claimed_by/claimed_at stay the old values. Either the warning is wrong (nothing was overridden) or the override does not happen; and an edit must not be logged under a name that did not make it. Done looks like: decide what edit does with an expired claim when no claimant is named (keep it silently, or take it over under the acting name), make the warning, the claim and the log actor agree, pinned by a test.
+
+Log actor is the caller (resolved_claim / claim / git identity), never claimed_by; expired-claim warning adds '; the claim stays on the card' and --json kept. t/371 red-first (4/5), 37 related files green. Drift filed separately.
+
+2026-12-14 23:55 Committed as 58cafba
