@@ -83,12 +83,22 @@ use App::karr::SyncGuard;
 use App::karr::Encoding qw( to_octets );
 use App::karr::Error qw( is_usage_error );
 
+# k369: refuse to open the repository the test run started in -- the
+# distribution's own checkout and its real board. Loaded after App::karr, under
+# the exit override above; see TestSandbox for what it guards and how.
+use TestSandbox;
+
 # For the subprocess fallback only.
 use IPC::Open3 qw( open3 );
 use File::Temp ();
 use Symbol qw( gensym );
+use File::Basename qw( dirname );
 
-my $ROOT = abs_path('.');
+# The distribution root, from this file's own place (t/lib/TestKarr.pm) rather
+# than the working directory, which is the same in every ordinary run but not
+# in a helper process started inside a scratch repository (k369's test).
+my $TLIB = dirname( abs_path(__FILE__) );
+my $ROOT = abs_path("$TLIB/../..");
 my $BIN  = "$ROOT/bin/karr";
 
 sub run_karr {
@@ -232,7 +242,9 @@ sub _run_subproc {
         ( defined $stdin_ref ? $in : undef ),
         my $stdout_fh,
         $stderr,
-        $^X, "-I$ROOT/lib", $BIN, @argv,
+        # TestSandbox guards the child too; the protected set reaches it
+        # through the environment, not from its working directory.
+        $^X, "-I$ROOT/lib", "-I$TLIB", '-MTestSandbox', $BIN, @argv,
     );
     if ( defined $stdin_ref ) {
         print {$in} ( defined $$stdin_ref ? $$stdin_ref : '' );

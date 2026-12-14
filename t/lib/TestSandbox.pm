@@ -1,0 +1,112 @@
+package TestSandbox;
+use strict;
+use warnings;
+
+# k369: no test may run karr against the repository the test run started in --
+# the distribution's own checkout, whose refs/karr/* is the developer's real
+# board. On 2026-12-12 a karr run with a temporary HOME but the checkout's
+# worktree as its working directory created card k364 ('probe', actor
+# 'unknown') on karr's own board and pushed it. That run was a hand-written
+# repro that forgot to point karr at its scratch clone, not a test file, but a
+# test makes the same mistake with one wrong argument: run_karr('.', ...), a
+# relative or not-yet-created directory, a scratch directory that is not a
+# repository and so lets discovery walk up into the checkout.
+#
+# Loading this module wraps App::karr::Git::_repo -- the one place karr opens a
+# repository through libgit2, and the CLI transport only ever runs in the root
+# that open found -- so that opening any repository whose git common directory
+# is a protected one dies before a single ref is read or written. The common
+# directory, not the work tree: a linked worktree has its own work tree but
+# shares refs/ with the main checkout, which is how the incident reached the
+# real board.
+#
+# Protected are the repositories enclosing the working directory the test
+# process started in and enclosing this file (the two differ only for a test
+# that starts a helper process in a scratch "checkout"). They are passed on to
+# child processes in KARR_TEST_PROTECTED_GITDIRS, so a bin/karr child started
+# from TestKarr's subprocess path guards the same set rather than its own
+# working directory, which is the repository it is meant to work on.
+
+use Cwd qw( abs_path getcwd );
+use File::Basename qw( dirname );
+use File::Spec;
+use Git::Native;
+use App::karr::Git;
+
+our $ENV_KEY = 'KARR_TEST_PROTECTED_GITDIRS';
+
+our @PROTECTED;
+
+# The git common directory of the repository $dir is in (walking up, the same
+# discovery karr does), absolute and resolved; undef when there is none.
+sub common_dir {
+    my ($dir) = @_;
+    my $gitdir = eval { Git::Native->open_ext($dir)->gitdir };
+    return undef unless defined $gitdir && length $gitdir;
+    $gitdir =~ s{/+\z}{};
+    # A linked worktree's gitdir (.git/worktrees/NAME) names the shared one in
+    # its commondir file, relative to itself.
+    my $file = "$gitdir/commondir";
+    if ( -f $file && open my $fh, '<', $file ) {
+        my $common = <$fh>;
+        close $fh;
+        if ( defined $common ) {
+            $common =~ s/\s+\z//;
+            $gitdir = File::Spec->rel2abs( $common, $gitdir ) if length $common;
+        }
+    }
+    return abs_path($gitdir);
+}
+
+sub _protect {
+    my (@gitdirs) = @_;
+    for my $g ( grep { defined && length } @gitdirs ) {
+        push @PROTECTED, $g unless grep { $_ eq $g } @PROTECTED;
+    }
+    $ENV{$ENV_KEY} = join "\n", @PROTECTED;
+    return;
+}
+
+# The protected set: inherited from a parent test process when it set one,
+# else computed here, at load time, before anything has chdir'ed.
+if ( exists $ENV{$ENV_KEY} ) {
+    _protect( split /\n/, $ENV{$ENV_KEY} );
+}
+else {
+    _protect(
+        common_dir( getcwd() ),
+        common_dir( dirname( abs_path(__FILE__) ) ),
+    );
+}
+
+sub protected { return @PROTECTED }
+
+# The message names the start directory karr was handed and the protected
+# repository, so the test author sees which run_karr argument was wrong.
+sub check_dir {
+    my ($dir) = @_;
+    return unless @PROTECTED;
+    my $common = common_dir($dir);
+    return unless defined $common;
+    return unless grep { $_ eq $common } @PROTECTED;
+    die "TestSandbox (k369): refusing to open the repository at '$dir': it is "
+      . "the repository this test run started in ($common), whose refs/karr/* "
+      . "is the developer's own board. Point karr at the test's own scratch "
+      . "repository.\n";
+}
+
+{
+    my $orig = \&App::karr::Git::_repo;
+    no warnings 'redefine';
+    *App::karr::Git::_repo = sub {
+        my ($self) = @_;
+        # Once open, the object is already past the check; during global
+        # destruction _repo refuses on its own, and libgit2 must not be
+        # re-entered from here either.
+        check_dir( $self->dir->stringify )
+            unless $self->{_repo} || ${^GLOBAL_PHASE} eq 'DESTRUCT';
+        goto &$orig;
+    };
+}
+
+1;

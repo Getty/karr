@@ -44,6 +44,15 @@ and `edit` take it only when the card ends up in a `require_claim` column (`in-p
 it. Full command surface (pick / context / set-refs / multi-agent): skill
 `kanban-issues-karr-coordination`.
 
+## Ad-hoc karr runs never touch this board
+
+A repro or experiment outside `t/` runs karr only against its own scratch clone:
+`--dir "$work/a"` on every call, never a bare `bin/karr` from this checkout or
+one of its worktrees — a worktree shares `refs/karr/*` with the real board, and
+a temporary `HOME` does not change that (k369: a repro created card k364 here
+and pushed it). Safer still, load the test guard, which refuses this checkout's
+repository: `perl -Ilib -It/lib -MTestSandbox bin/karr --dir "$work/a" …`.
+
 ## Release
 
 After a release the `$VERSION` bump is a separate, deliberate commit, and it touches every file
