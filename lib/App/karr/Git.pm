@@ -2774,6 +2774,9 @@ left. Empty when C<$remote> (default C<origin>) is not configured.
 sub _accept_push_result {
     my ( $self, $remote, $result ) = @_;
     return 1 unless $result;                    # CLI fallback ran instead
+    # The refs the remote reported as written, by their remote-side names:
+    # a partly refused native push needs them (_push_guarded_native).
+    $self->{_push_updated} = [ map { $_->{ref} } @{ $result->updated || [] } ];
     my $rejected = $result->rejected;
     return 1 unless $rejected && @$rejected;
     my $accepted = scalar @{ $result->updated };
@@ -2915,6 +2918,7 @@ sub _push_refspecs {
     my ( $self, $remote, $refspecs, %opt ) = @_;
     my $repo = $self->_repo or return 0;
     $self->{_push_rejections} = [];
+    $self->{_push_updated}    = [];
     my $fallback = sub {
         return 0 if $opt{native_only};
         return $self->_cli_transport( 'push', $remote, $refspecs );
@@ -3127,15 +3131,34 @@ sub _push_board_guarded {
         return 1;
     }
 
-    return 0 unless $self->_push_guarded( $remote, \%send, \%expect );
+    unless ( $self->_push_guarded( $remote, \%send, \%expect ) ) {
+        # Whatever part of it landed is on the remote all the same (the native
+        # route is not atomic, k348): the mirror follows that part, so the
+        # report names only the refused refs as not on the remote, and the
+        # next push does not send the landed ones again under an expectation
+        # the remote no longer meets.
+        my @deletes = $self->_mirror_sent( $remote, \%send, $self->{_push_landed} );
+        $self->_clear_pending_deletes( $tombstones, \@deletes ) if @deletes;
+        return 0;
+    }
     $self->{_push_sent} = scalar keys %send;
 
-    my @deletes = grep { !defined $send{$_} } sort keys %send;
-    $self->_mirror_local_state( $remote,
-        { map { $_ => $send{$_} } grep { defined $send{$_} } keys %send },
-        \@deletes );
+    my @deletes = $self->_mirror_sent( $remote, \%send, [ keys %send ] );
     $self->_clear_pending_deletes( $tombstones, [ @deletes, @unseen ] );
     return 1;
+}
+
+# Move the mirror to what a guarded push put on the remote: @$landed, the refs
+# of %$send that landed, at the value sent, and the deletions among them off
+# it. Returns those deletions, whose tombstones the caller clears.
+sub _mirror_sent {
+    my ( $self, $remote, $send, $landed ) = @_;
+    return unless $landed && @$landed;
+    my @deletes = grep { !defined $send->{$_} } sort @$landed;
+    $self->_mirror_local_state( $remote,
+        { map { $_ => $send->{$_} } grep { defined $send->{$_} } @$landed },
+        \@deletes );
+    return @deletes;
 }
 
 # Send %$send (ref => oid, undef = delete), each only while the remote holds
@@ -3151,8 +3174,14 @@ sub _push_board_guarded {
 # (p5-git-native k34). So the native transport is the fallback here, the
 # reverse of every other transport call in this class, and only where the CLI
 # cannot run at all or KARR_NO_CLI_FALLBACK forbids it.
+#
+# A failed push can still have landed part of %$send: the native route is not
+# atomic. Those refs, the ones the remote reported as written, are left in
+# push_landed for the caller to mirror; it is empty after a push that landed
+# nothing or did not say.
 sub _push_guarded {
     my ( $self, $remote, $send, $expect ) = @_;
+    $self->{_push_landed} = [];
     unless ( $ENV{KARR_NO_CLI_FALLBACK} ) {
         my $done = $self->_push_guarded_cli( $remote, $send, $expect );
         return $done unless $done eq 'unavailable';
@@ -3267,7 +3296,14 @@ sub _push_guarded_native {
 
     my $rejected = $self->push_rejections;
     return 0 unless @$rejected;
-    # libgit2 pushes ref by ref: whatever it did not reject landed.
+    # libgit2 pushes ref by ref, with no --atomic to ask for: the refs it did
+    # not reject are on the remote now (k348). Taking them back is no option
+    # -- that would be a second, unguarded push over refs another clone may
+    # already have pulled, against the remote that just refused part of the
+    # first -- so the push is reported as what it was, partly landed, and the
+    # caller mirrors what the remote said it wrote.
+    my %updated = map { $_ => 1 } @{ $self->{_push_updated} || [] };
+    $self->{_push_landed} = [ grep { $updated{$_} } sort keys %$send ];
     return $self->_settle_guarded_rejections( $remote, $rejected,
         scalar( keys %$send ) - @$rejected );
 }

@@ -106,6 +106,10 @@
       three retries, git's message reaches the user, and the clone is not
       made read-only.
 
+    - A board push over the native transport that the remote refuses in part
+      no longer reports the refs that did land (the id counter, the activity
+      log) as saved only in this clone.
+
     - Passwords and tokens in a remote URL are no longer shown in push
       failure reasons, nor stored in them or in the `karr.readonly*` git
       config. Pull and fetch failures (`karr sync`, `karr create` and
