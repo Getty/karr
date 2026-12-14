@@ -1,0 +1,22 @@
+---
+class: standard
+completed: 2026-12-14T05:25:27Z
+created: 2026-12-14T05:00:08Z
+id: 369
+priority: medium
+started: 2026-12-14T05:04:05Z
+status: done
+tags:
+- tests
+- bug
+title: A test wrote a card onto the real karr board (k364 'probe', body 'x')
+updated: 2026-12-14T05:25:33Z
+---
+
+On 2026-12-12 22:06 (during the k347-k363 campaign) card k364 'probe' with body 'x' appeared on this repo's own board, actor 'unknown'. t/349-inprocess-git-stdout.t creates exactly that (run_karr ... 'create', 'probe', '--body', 'x'), and t/337's k347 subtest creates 'probe' too, so most likely a development version of one of them ran karr against the checkout it was started in. Actor 'unknown' fits a run with the test HOME (no global git identity) but the real repository as cwd. Deleted by maintainer's word 2026-12-14. Done looks like: find the path by which a test run can reach the enclosing repository's board (in-process runner chdir/cleanup order, a run_karr with an unset or relative dir, GIT_DIR/GIT_WORK_TREE leaking, discovery walking up from a temp dir inside the worktree), close it — e.g. TestKarr refuses to run when the target dir resolves into the distribution's own repo — and pin it with a test.
+
+2026-12-14 05:16 Cause: not a t/ file. The k347 ref-worker's hand repro ran bin/karr init/create without --dir in the campaign worktree, which shares refs/karr/* with the real board (temp HOME -> actor unknown, pushed). Fix: t/lib/TestSandbox.pm wraps App::karr::Git::_repo and refuses the run's own checkout (common gitdir, worktrees included), loaded by TestKarr in-process and in the subprocess child; t/369-testkarr-sandbox.t red without the guard. Rule added to .claude/rules/karr-rules.md: ad-hoc runs always --dir their scratch clone. Left: ~71 test files that start bin/karr themselves are not covered by the guard.
+
+Reviewed guard and test; full suite next.
+
+2026-12-14 05:25 Committed as f87e68a.
