@@ -204,7 +204,7 @@ sub _report_handoff {
   # erases whoever held the card before -- and the one #176's agent, having lost
   # its own claim name, reaches for. If check_claim above only let it through
   # because the claim had expired, this is where that is said (#177).
-  my %expired = $self->expired_claim_report( $task->id );
+  my %expired = $self->expired_claim_report( $task->id, $task );
 
   # The handoff target is a working column, so apply_status_change above will
   # have recorded any unsatisfied dependencies; this emits them (ticket #123).

@@ -131,7 +131,7 @@ sub execute {
     # leaves it the same way. On STDERR the report follows the outcome line,
     # once the push is through (k333).
     my $tid     = $task->id;
-    my $reports = sub { $self->expired_claim_report($tid) };
+    my $reports = sub { $self->expired_claim_report( $tid, $task ) };
     push @said, [ "Archived task $tid", ': ' . $task->title, $reports ]
       unless $self->json;
     return {

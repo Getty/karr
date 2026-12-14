@@ -26,6 +26,10 @@ use App::karr::Config;
 # this role. The refusal message is built with command_hint and original_argv,
 # both called qualified below.
 use App::karr::Error ();
+# Without importing, for the same reason: the `kept` flag of the
+# expired_claim pair is a JSON boolean, and an imported true/false would turn
+# into methods on every consumer.
+use JSON::MaybeXS ();
 
 # What this role calls on its consumer, said out loud (ticket #144; the rule is
 # ticket #128's, and this is the last of the three mutation-path roles to get
@@ -497,28 +501,59 @@ against a stale read can pass or fail against bytes that are no longer there.
 # The pair is a structure rather than the sentence DependencyCheck ships,
 # because the caller this exists for is karr-foundation, which attributes stalls
 # per claim name and must not have to parse that name out of English.
+#
+# Stepping over an expired claim and taking it over are two outcomes, and the
+# line used to call both a takeover (k371). The claim changes hands only when
+# the command writes a name of its own -- handoff always, move/edit with
+# --claim or a KARR_CLAIM the column takes. Without one, nothing replaces the
+# expired claim: `edit -a note`, `move ID done` and `archive` leave it on the
+# card, and so does an edit under KARR_CLAIM in a column that takes no claim
+# from the environment (ADR 0005). The sentence stays the one sentence #177
+# settled on, so whatever greps for it still finds it; what follows it says
+# which outcome this was. The card written is what answers that, so the caller
+# passes it; delete has none left to pass and keeps the bare sentence.
 sub expired_claim_report {
-    my ( $self, $id ) = @_;
+    my ( $self, $id, $task ) = @_;
 
     my $expired = $self->_expired_claims->{$id};
     return () unless $expired;
 
+    my $kept = $task
+      ? ( $task->has_claimed_by && $task->claimed_by eq $expired->{held_by} )
+      : undef;
+
     printf STDERR
-      "Warning: task %s: overriding the expired claim held by %s (claimed %s)\n",
-      $id, $expired->{held_by}, $expired->{claimed_at}
+      "Warning: task %s: overriding the expired claim held by %s (claimed %s)%s\n",
+      $id, $expired->{held_by}, $expired->{claimed_at},
+      ( $kept ? '; the claim stays on the card' : '' )
       unless $self->json || $self->quiet;
 
-    return ( expired_claim => $expired );
+    return ( expired_claim => {
+      %$expired,
+      ( defined $kept
+        ? ( kept => $kept ? JSON::MaybeXS::true() : JSON::MaybeXS::false() )
+        : () ),
+    } );
 }
 
 =method expired_claim_report
 
-    return { id => $task->id, ..., $self->expired_claim_report( $task->id ) };
+    return { id => $task->id, ...,
+             $self->expired_claim_report( $task->id, $task ) };
 
 Emits whatever L</check_claim> recorded about an expired claim it let the caller
 step over, and returns it as the C<< expired_claim => { held_by => ...,
 claimed_at => ... } >> pair for the command's C<--json> payload -- or the empty
 list when no claim was overridden, so the key is absent rather than null.
+
+C<$task> is the card as written. When it is passed, the line says whether the
+claim changed hands: a card that still carries the expired holder's name gets
+C<; the claim stays on the card> after the sentence, and the pair gains
+C<kept>, true or false. The claim changes hands only when the command writes a
+claim name of its own; a step-over without one -- C<edit -a note> or C<move ID
+done> with no C<--claim> and no applicable C<KARR_CLAIM>, C<archive> -- leaves
+the expired claim where it was (ticket k371). Without C<$task> (C<delete>,
+whose card is gone) the sentence stands alone and C<kept> is absent.
 
 The takeover itself is allowed and stays allowed: an expired claim not blocking
 anybody is what C<claim_timeout> is for. What this adds is the trace it left

@@ -321,7 +321,8 @@ sub execute {
     # On STDERR both follow the outcome line, once the push is through (k333).
     my $tid     = $task->id;
     my $reports = sub {
-      ( $self->expired_claim_report($tid), $self->dependency_report($tid) ) };
+      ( $self->expired_claim_report( $tid, $task ),
+        $self->dependency_report($tid) ) };
     push @said, [ "Moved task $tid", ": $old_status -> " . $task->status, $reports ]
       unless $self->json;
     return { id => $tid, title => $task->title, old_status => $old_status,

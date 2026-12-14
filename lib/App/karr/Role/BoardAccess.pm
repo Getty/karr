@@ -35,7 +35,8 @@ it to L<App::karr::BoardStore/save_task_cas>, so there is no second write path
 to keep in step.
 
 The action name comes from the command class (L</log_action>) and the actor
-from its C<--claim>, the task's holder, or the Git identity (L</log_agent>).
+from its claim name or the Git identity, never the task's holder
+(L</log_agent>).
 Bulk paths that deliberately reinstate state verbatim -- C<import>, C<restore>,
 C<repair> -- reach L<App::karr::BoardStore> directly and stay unlogged.
 
@@ -294,18 +295,30 @@ sub log_action {
 
 =method log_agent
 
-Who a log entry is attributed to: this command's C<--claim> if it takes one,
-else whoever holds the task, else the Git identity behind the board.
+Who a log entry is attributed to: the caller. That is the command's claim name
+-- C<--claim>, else C<KARR_CLAIM> on the commands that read it
+(L<App::karr::Role::ClaimDefault/resolved_claim>) -- else the Git identity
+behind the board. Never the name on the card: whoever holds a task is not
+whoever wrote to it.
 
 =cut
 
+# The card's claimed_by used to stand between the claim name and the Git
+# identity here, from before KARR_CLAIM existed (#64). It was a stand-in for
+# the name the command had just stamped -- `move 1 in-progress` under
+# KARR_CLAIM stamps that name, and this never read the environment -- but it
+# answered for every other case too: an edit stepping over an expired claim,
+# a note on a finished card, a `needs --resolve`, all of them logged under the
+# holder, a name that made none of those writes (k371). resolved_claim is
+# exactly the name such a command stamps, so the stand-in is not needed.
+# Commands with their own `option claim` but without ClaimDefault (archive,
+# delete) read only the flag, as their claim check does.
 sub log_agent {
-    my ($self, $task) = @_;
-    if ($self->can('claim')) {
-        my $claim = $self->claim;
-        return $claim if defined $claim && length $claim;
-    }
-    return $task->claimed_by if $task && $task->has_claimed_by;
+    my ($self) = @_;
+    my $claim = $self->can('resolved_claim') ? $self->resolved_claim
+              : $self->can('claim')          ? $self->claim
+              :                                undef;
+    return $claim if defined $claim && length $claim;
     my $git = $self->git;
     return $git->git_user_name || $git->git_user_email || 'unknown';
 }
@@ -324,7 +337,7 @@ sub log_task_write {
     my $action = $self->log_action;
     return 0 if $self->_logged_writes->{"$action:$task_id"}++;
     return $self->activity_log->log_entry(
-        agent   => $self->log_agent($task),
+        agent   => $self->log_agent,
         action  => $action,
         task_id => $task_id + 0,
         ( defined $detail ? ( detail => $detail ) : () ),

@@ -1,5 +1,10 @@
 {{$NEXT}}
 
+    - The activity log records who made a write (--claim, KARR_CLAIM, else
+      the git identity), never the card's current claimant. A write that
+      steps over an expired claim without taking it over now says "the
+      claim stays on the card", and --json's expired_claim carries kept.
+
     - The handoff examples in the README, the POD of karr handoff and karr
       agent-name, and CONTEXT.md use --release for the handoff of finished
       work to review, so the reviewer claims the card under their own name.
