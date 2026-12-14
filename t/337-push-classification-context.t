@@ -158,4 +158,30 @@ for my $stub ( [ 429, 'Too Many Requests' ], [ 403, 'You have exceeded a seconda
     };
 }
 
+# Ticket k347: Git's CLI does not attach errno to this server-side failure. It
+# can mean EACCES, EROFS or ENOSPC, so it proves neither a stale board nor that
+# this clone has been denied access. The porcelain calls every ref collateral
+# ("atomic transaction failed"), and must not hide the diagnostic by treating
+# it as stale and reapplying create three times.
+subtest 'a remote that cannot create a board-ref directory is other, not stale or denied' => sub {
+    plan skip_all => 'the bare repository cannot be made read-only' unless can_deny();
+
+    my $s = new_scene();
+    my $dir = path( "$s->{origin}/refs/karr" );
+    my $mode = ( stat $dir )[2] & 07777;
+    chmod $mode & ~0222, $dir->stringify;
+    my $r = run( $s, 'create', 'probe' );
+    chmod $mode, $dir->stringify;
+
+    is $r->{exit}, 1, 'exit 1';
+    like $r->{stderr}, qr/unable to create directory for \.\/refs\/karr\//,
+        'the CLI directory-create diagnostic reaches the user';
+    unlike $r->{stderr}, qr/changed on the remote while this command ran|board kept changing/i,
+        'the remote is not misreported as a stale board';
+    unlike $r->{stderr}, qr/was denied|read-only for the board/, 'the clone remains writable';
+    my $c = karr_config($s);
+    ok !exists $c->{'karr.readonly'}, 'git config has no karr.readonly';
+    is $c->{'karr.lastpushfailure'}, 'other', 'the failure class is other';
+};
+
 done_testing;

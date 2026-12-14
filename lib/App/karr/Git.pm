@@ -2354,6 +2354,18 @@ sub _push_reason_is_collateral {
         ? 1 : 0;
 }
 
+# The CLI's porcelain gives a failed transaction the same "atomic transaction
+# failed" reason whether a guarded lease went stale or the remote's ref store
+# could not make a parent directory. The latter's sideband diagnostic carries
+# no errno: EACCES, EROFS, ENOSPC and a file where a directory belongs look the
+# same. It is therefore an 'other' failure, neither stale nor denied.
+sub _is_remote_ref_directory_create_failure {
+    my ($detail) = @_;
+    return 0 unless defined $detail && length $detail;
+    return $detail =~ /^remote:\s+error:\s+cannot lock ref\b.*unable to create directory for (?:\.\/)?refs\//im
+        ? 1 : 0;
+}
+
 # A per-ref reason that is a file permission error about the remote's own
 # files, the way libgit2's local transport words a ref it could not write
 # (k343): "failed to create locked file '<remote>/refs/karr/x.lock':
@@ -3200,6 +3212,18 @@ sub _push_guarded_cli {
     my ( $class, $reason ) = _classify_push_error( $detail,
         $self->_push_context( $remote, rejected => $rejected ) );
     if ( $class eq 'denied' ) {
+        $self->{_last_error} = "git push failed: $detail";
+        $self->_note_push_failure( $remote, $class, $reason );
+        return 0;
+    }
+
+    # The summary makes every ref collateral, but the remote's diagnostic says
+    # its ref store could not create a directory. That is not a stale lease:
+    # it can be EACCES, EROFS, ENOSPC or a directory/file conflict, none of
+    # which says the clone lacks write access either. Keep the diagnostic and
+    # the existing 'other' verdict instead of letting the collateral path turn
+    # it into stale and make create reapply itself (k347).
+    if ( $class eq 'other' && _is_remote_ref_directory_create_failure($detail) ) {
         $self->{_last_error} = "git push failed: $detail";
         $self->_note_push_failure( $remote, $class, $reason );
         return 0;

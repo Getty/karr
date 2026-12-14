@@ -100,6 +100,12 @@
       "Push rejected by the remote". A push of which some refs landed is
       still reported as rejected.
 
+    - A push over the git CLI that the remote refuses because its ref store
+      cannot create a directory ("unable to create directory for refs/...")
+      is no longer taken for a board that changed under the command: no
+      three retries, git's message reaches the user, and the clone is not
+      made read-only.
+
     - Passwords and tokens in a remote URL are no longer shown in push
       failure reasons, nor stored in them or in the `karr.readonly*` git
       config. Pull and fetch failures (`karr sync`, `karr create` and
