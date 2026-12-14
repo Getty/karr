@@ -20,6 +20,10 @@ has `claimed_by`/`claimed_at` cleared, unless the reopening command names a
 claimant itself (`move ID todo --claim NAME`, `handoff`), in which case that
 agent holds it. `done` → `archived` keeps the name — archiving does not resume
 anything. A Task in **Backlog** holds no Claim: moving one there releases it.
+A handoff to review that finishes the work uses `handoff --release`, so the
+card sits in review unclaimed and the reviewer claims it under their own name;
+`handoff` without `--release` refreshes the handing-off agent's Claim and keeps
+the card theirs, which is for the deliberate case of staying its holder.
 _Avoid_: owner, lock (the advisory ref lock is a separate mechanism).
 
 **Backlog**:

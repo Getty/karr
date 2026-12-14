@@ -45,7 +45,7 @@ Claim and progress work:
 export KARR_CLAIM=$(karr agent-name)     # name yourself once; pick and handoff default to it
 karr move 1 todo                         # promote: a new card waits in backlog, held back
 karr pick --move in-progress
-karr handoff 1 --note "Ready for review" --timestamp
+karr handoff 1 --note "Ready for review" --timestamp --release   # to review; the reviewer claims it under their own name
 ```
 
 Protect yourself before destructive operations:
@@ -1223,7 +1223,7 @@ tracker.
 | `karr dashboard` | multi-column, colour-coded overview of every karr board found by recursively searching a directory tree — configuration-free, unlike `karr-foundation --status` (`--depth`, `--hide-no-board` / `--show-no-board`) |
 | `karr pick` | atomic next-task selection with claim |
 | `karr unlock` | show or break pick locks left behind by a crashed agent |
-| `karr handoff` | move into review and append a note |
+| `karr handoff` | move into review and append a note; `--release` frees the claim so the reviewer can claim the card under their own name |
 | `karr needs` | report or resolve cross-board dependencies (`BOARD#ID` in another repository) |
 | `karr context` | generate agent-facing board summary |
 | `karr log` | inspect per-agent or per-task activity |
@@ -1284,8 +1284,8 @@ karr pick --status todo --move in-progress
 karr board
 karr list --claimed-by "$KARR_CLAIM"
 
-# hand off to review
-karr handoff 1 --note "Implementation complete" --timestamp
+# hand off to review, releasing the claim for the reviewer
+karr handoff 1 --note "Implementation complete" --timestamp --release
 
 # inspect activity trail
 karr log --agent "$KARR_CLAIM"
@@ -1304,6 +1304,12 @@ at all. It is carried per process, not stored, so
 concurrent agents never share one — run several on a board by giving each its own
 worktree (their `agent-name`s differ), or `karr agent-name --unique` for several
 in one directory. `karr agent-name` is the checkout's own directory name.
+
+An implementation-complete handoff to review uses `--release`: the card lands in
+review unclaimed and the reviewer claims it under their own name. Without
+`--release` the handoff refreshes your claim and keeps the card yours, which is
+right only when you mean to stay its holder (say, handing it to a reviewer who
+works under your name).
 
 `backlog` is held back: a card filed there waits until the maintainer promotes
 it (`karr move ID todo`), and `todo` is the pool agents pick from. `pick` and

@@ -26,7 +26,7 @@ with 'App::karr::Role::Output';
     # Export it once; every nested karr call in the session claims as it:
     export KARR_CLAIM=$(karr agent-name)
     karr pick --move in-progress
-    karr handoff 7 --note "Implementation complete"
+    karr handoff 7 --note "Implementation complete" --release
 
     # Several agents in ONE directory: a random suffix keeps them apart.
     export KARR_CLAIM=$(karr agent-name --unique)   # -> karr-8fa

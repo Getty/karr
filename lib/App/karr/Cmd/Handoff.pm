@@ -25,16 +25,22 @@ with 'App::karr::Role::BoardAccess', 'App::karr::Role::Output',
 =head1 SYNOPSIS
 
     karr handoff 7 --claim agent-fox
-    karr handoff 7 --claim agent-fox --note "Implementation complete" --timestamp
+    karr handoff 7 --claim agent-fox --note "Implementation complete" --timestamp --release
     karr handoff 7 --claim agent-fox --block "waiting for QA" --release
 
 =head1 DESCRIPTION
 
 Moves a task into the board's review column -- C<review> where the board
 configures one, the last non-terminal column where it does not
-(L<App::karr::Config/handoff_status>) -- and refreshes its claim so the next
-stage of work can see who handed it off. The command can append a note, add a
-blocker, and optionally release the claim after the handoff.
+(L<App::karr::Config/handoff_status>). The command can append a note, add a
+blocker, and release the claim after the handoff.
+
+The normal handoff of finished work to review uses C<--release>: the card lands
+in review unclaimed, so the reviewer can claim it under their own name. Without
+C<--release> the handoff refreshes the claim for the agent handing off, who then
+still holds the card and keeps the reviewer from claiming it -- right only for
+the deliberate case of staying the holder, for instance when the reviewer works
+under the same claim name.
 
 =head1 OPTIONS
 
@@ -54,9 +60,15 @@ the existing body by a blank line -- an empty body gains no separator --
 optionally prefixed with the current UTC timestamp. C<karr edit --append-body>
 appends by the same rule, in the same form.
 
-=item * C<--block>, C<--release>
+=item * C<--block>
 
-Record a blocking reason and/or clear the claim immediately after the handoff.
+Record a blocking reason on the card as part of the handoff.
+
+=item * C<--release>
+
+Clear the claim immediately after the handoff, so the next person claims the
+card under their own name. Use it for every implementation-complete handoff to
+review.
 
 =back
 
