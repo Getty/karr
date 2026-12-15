@@ -1,5 +1,10 @@
 {{$NEXT}}
 
+    - Without the git CLI (or with KARR_NO_CLI_FALLBACK), a board push
+      checks what the remote holds during the push itself, so a card
+      another clone changed in the meantime is refused as stale instead
+      of being overwritten.
+
     - The activity log records who made a write (--claim, KARR_CLAIM, else
       the git identity), never the card's current claimant. A write that
       steps over an expired claim without taking it over now says "the

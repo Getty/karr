@@ -25,9 +25,13 @@ remote, and a push that loses it is never sent again unchanged.
   expectation under its own ref lock, and `--atomic` keeps a card and the
   activity log entry about it together: both land or neither does. Where no
   git binary can be started (or `KARR_NO_CLI_FALLBACK` is set) the native
-  transport checks the expectations against a fetch taken immediately before
-  the push. That leaves one round trip open until Git::Native binds libgit2's
-  push negotiation callback (p5-git-native k34).
+  transport checks the expectations in libgit2's push negotiation callback,
+  against the remote's advertised values, and vetoes the whole push on one
+  mismatch. It is not atomic: once the negotiation passes, refs land one by
+  one, and a ref the remote refuses then leaves the others landed (k348). On a
+  file:// remote libgit2 does not re-check the old value when it writes the
+  ref, so a narrow window between the callback and the write stays open there;
+  over the smart protocol receive-pack checks it again.
 - **Stale.** A push whose expectations failed reports the refs in
   `push_stale`, separate from `push_rejections`. Contention ("cannot lock
   ref", "a reference with that name already exists") is retried as before;

@@ -2913,7 +2913,9 @@ sub _misdirected_local_push {
 # %opt: native_only => bool, for the guarded board push's native route
 # (_push_guarded_native), which only runs because the CLI cannot or may not:
 # no CLI fallback, and a misdirected push URL (#208) is the named refusal it is
-# under KARR_NO_CLI_FALLBACK.
+# under KARR_NO_CLI_FALLBACK. negotiation => coderef, handed to Git::Native's
+# push as is: it sees each update with the remote's current value and can
+# veto the whole push before anything is sent.
 sub _push_refspecs {
     my ( $self, $remote, $refspecs, %opt ) = @_;
     my $repo = $self->_repo or return 0;
@@ -2934,6 +2936,7 @@ sub _push_refspecs {
         $result = $r->push(
             refspecs    => $refspecs,
             credentials => _default_credentials_cb(),
+            ( $opt{negotiation} ? ( negotiation => $opt{negotiation} ) : () ),
         );
         1;
     } catch {
@@ -3169,11 +3172,11 @@ sub _mirror_sent {
 # The git CLI is the route: --force-with-lease is git's name for this exact
 # condition, checked against the remote's own advertisement and then held by
 # receive-pack's compare-and-swap on the update, so nothing can slip in
-# between. libgit2 has no such option, and the one place it could be built --
-# git_remote_callbacks.push_negotiation -- is not bound by Git::Native yet
-# (p5-git-native k34). So the native transport is the fallback here, the
-# reverse of every other transport call in this class, and only where the CLI
-# cannot run at all or KARR_NO_CLI_FALLBACK forbids it.
+# between, and --atomic lands all of it or none. libgit2 has no lease option;
+# the native route builds one from the push's negotiation callback (k366),
+# but it cannot push atomically (k348). So the native transport is the
+# fallback here, the reverse of every other transport call in this class, and
+# only where the CLI cannot run at all or KARR_NO_CLI_FALLBACK forbids it.
 #
 # A failed push can still have landed part of %$send: the native route is not
 # atomic. Those refs, the ones the remote reported as written, are left in
@@ -3271,28 +3274,30 @@ sub _push_guarded_cli {
         _count_push_porcelain_accepted( $run->{out} ) );
 }
 
-# Without the CLI there is no way to make the remote check the expectation
-# itself, so it is checked here, against a fetch taken immediately before the
-# push. That leaves the round trip between the two open -- far narrower than
-# the whole command it used to be, and closed once Git::Native binds
-# push_negotiation (p5-git-native k34). A new ref is still created
-# create-only: libgit2 refuses to create one that appeared in between.
+# Without the CLI the expectations are checked in the push's negotiation
+# callback (k366): libgit2 calls it once the remote has advertised its refs
+# and before anything is sent, with one update per ref and the remote's
+# current value of it as src (undef for a ref the remote does not have). One
+# expectation the remote no longer meets vetoes the whole push, so nothing
+# lands, and it is reported stale like the CLI's --force-with-lease refusal.
+# Over the smart protocol the update then carries that same old value, which
+# receive-pack checks once more as it writes.
 sub _push_guarded_native {
     my ( $self, $remote, $send, $expect ) = @_;
 
-    return 0 unless $self->_fetch_refspecs( $remote,
-        [ $self->_fetch_refspec($remote) ], prune => 1, native_only => 1 );
-    my $fetched = $self->_fetch_prefix($remote);
-    my $remote_now = $self->ref_oids($fetched) || {};
-
-    my @stale = grep {
-        !_same_oid( $remote_now->{ $fetched . substr( $_, length BOARD_ROOT ) },
-            $expect->{$_} )
-    } sort keys %$send;
-    return $self->_report_stale( $remote, \@stale ) if @stale;
+    my @stale;
+    my $lease = sub {
+        @stale = sort map { $_->{dst_refname} } grep {
+            exists $expect->{ $_->{dst_refname} }
+              && !_same_oid( $_->{src}, $expect->{ $_->{dst_refname} } )
+        } @_;
+        return !@stale;
+    };
 
     my @refspecs = map { defined $send->{$_} ? "+$_:$_" : ":$_" } sort keys %$send;
-    return 1 if $self->_push_refspecs( $remote, \@refspecs, native_only => 1 );
+    return 1 if $self->_push_refspecs( $remote, \@refspecs,
+        native_only => 1, negotiation => $lease );
+    return $self->_report_stale( $remote, \@stale ) if @stale;
 
     my $rejected = $self->push_rejections;
     return 0 unless @$rejected;
@@ -3419,9 +3424,11 @@ is not sent either, for the same reason.
 
 The guarded push goes through the git CLI (C<--force-with-lease>,
 C<--atomic>), the reverse of every other transport call here: libgit2 has no
-way to make the remote check the condition. Where the CLI cannot run, or
-C<KARR_NO_CLI_FALLBACK> is set, the native transport checks it against a fetch
-taken right before the push, which leaves that one round trip open.
+lease option and cannot push atomically. Where the CLI cannot run, or
+C<KARR_NO_CLI_FALLBACK> is set, the native transport checks the conditions in
+the push's negotiation callback, against the refs the remote advertises at
+that moment; one failed condition stops the whole push. Not being atomic, it
+can still land part of a push the remote refuses ref by ref.
 
 C<< force => 1 >> is the board push as it was before: every local board ref
 under the forced refspec C<+refs/karr/*:refs/karr/*>, whatever the remote
