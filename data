@@ -1,0 +1,21 @@
+---
+class: standard
+completed: 2026-12-15T00:59:35Z
+created: 2026-12-14T03:31:09Z
+id: 366
+priority: low
+started: 2026-12-15T00:33:11Z
+status: done
+tags:
+- sync
+- git
+title: 'Native guarded push: check expectations on the remote via Git::Native''s negotiation
+  option'
+updated: 2026-12-15T00:59:43Z
+---
+
+Found by karr-ref-worker on k348. Comments in lib/App/karr/Git.pm say Git::Native does not support libgit2's push-negotiation hook yet (p5-git-native k34), but Git::Native 0.007 (already the cpanfile minimum) documents a `negotiation` option. The native fallback could check its lease expectations on the remote side and close the race between its pre-push fetch and the push. Done looks like: _push_guarded_native passes the expectations through negotiation, the stale comment is gone, and a test shows a ref moved on the remote between fetch and push is refused as stale on the native route.
+
+Native push checks its lease in libgit2 push negotiation; pre-push fetch dropped; t/366 red-first, 21 push files green. ADR 0008 'How.' updated by main agent.
+
+2026-12-15 00:59 Committed as 4d159f4
