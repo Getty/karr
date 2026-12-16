@@ -1,5 +1,10 @@
 {{$NEXT}}
 
+    - An expired claim no longer counts as the owner a require_claim column
+      needs: "karr move ID review" (or edit --status) with no --claim and
+      no KARR_CLAIM is refused, naming the expired holder, instead of
+      landing the card under a lease that already ran out.
+
     - Without the git CLI (or with KARR_NO_CLI_FALLBACK), a board push
       checks what the remote holds during the push itself, so a card
       another clone changed in the meantime is refused as stale instead

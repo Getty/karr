@@ -300,10 +300,11 @@ has _expired_claims => (
 # Four deliberate differences from kanban-md:
 #
 #   * an expired claim is not cleared here. kanban-md's CheckClaim blanks
-#     ClaimedBy as a side effect of asking the question; in karr that would
-#     change what the require_claim check in
-#     L<App::karr::Role::TaskMutation/apply_status_change> sees a few lines
-#     later, turning an allowed move into a refused one. Expired claims are
+#     ClaimedBy as a side effect of asking the question; in karr the card
+#     keeps it until a command writes a name of its own (k371), and the
+#     require_claim check in L<App::karr::Role::TaskMutation/apply_status_change>
+#     asks claim_held itself rather than reading a cleared field, so an
+#     expired claim does not satisfy it either way (k372). Expired claims are
 #     reaped where they always were, by `karr pick`.
 #
 #   * the refusal names the way out, in the shape ticket k263 settled on: the

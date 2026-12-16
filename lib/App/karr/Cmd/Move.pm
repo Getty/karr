@@ -34,6 +34,9 @@ with 'App::karr::Role::BoardAccess', 'App::karr::Role::Output',
 Moves one or more tasks to a new status. The command understands explicit
 target statuses and relative movement via C<--next> or C<--prev>, and it
 enforces C<require_claim> when the destination status requires an owner.
+A claim on the card that has expired does not count as that owner: with no
+C<--claim> and no C<KARR_CLAIM> the move is refused (exit 1) with a message
+naming the expired holder, and a name of your own takes the claim over.
 
 Moving a finished task back into a working column releases the claim the card
 still carried, unless C<--claim> names the agent taking it up

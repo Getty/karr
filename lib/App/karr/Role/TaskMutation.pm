@@ -362,8 +362,9 @@ meanwhile is reported as not found. Returns the deleted task.
 # whole multi-agent coordination rests on -- was one flag away from being
 # optional (ticket #55).
 #
-# The require_claim condition is move's, unchanged: a claim passed on the
-# command line satisfies it, and so does a claim the task already carries.
+# The require_claim condition is move's: a claim passed on the command line
+# satisfies it, and so does a claim the task already carries -- as long as
+# that claim is still held, not expired (ticket k372).
 #
 # Being the one status-change path, this is also where the status *name* is
 # checked (ticket #54) and where the lifecycle stamps are maintained (ticket
@@ -477,12 +478,26 @@ sub apply_status_change {
     # under it is the whole invocation that would have worked, built from the id
     # and the status this call already has -- see claim_hint_tokens for why the
     # command name comes from the consumer.
-    App::karr::Error::user_error(
-        App::karr::Error::require_claim_message(
-            $new_status, $self->claim_hint_tokens( $task, $new_status ) ) )
-        if $self->store->status_requires_claim($new_status)
-        && !( defined $claimant && length $claimant )
-        && !$task->has_claimed_by;
+    #
+    # A claim the card carries satisfies it only while it is held: an expired
+    # one is nobody's lease, and letting it through landed the card in a column
+    # that needs an owner under a lease that had already run out (ticket k372).
+    # claim_held is the one claim test (App::karr::Role::ClaimTimeout), so this
+    # agrees with `pick` and `list --unclaimed` about who holds the card, the
+    # claim_timeout 0s board included. A caller with a name of its own takes
+    # the expired claim over instead, as before; staying in the column (a note,
+    # the same-status shortcut above) is not landing in it and stays allowed.
+    if ( $self->store->status_requires_claim($new_status)
+      && !( defined $claimant && length $claimant )
+      && !$self->claim_held($task) )
+    {
+        my @hint = $self->claim_hint_tokens( $task, $new_status );
+        App::karr::Error::user_error(
+            ( $task->has_claimed_by && length $task->claimed_by )
+            ? App::karr::Error::expired_require_claim_message(
+                $new_status, $task->claimed_by, $task->claimed_at, @hint )
+            : App::karr::Error::require_claim_message( $new_status, @hint ) );
+    }
 
     # Being the one status-change path is also what makes this the one place
     # `depends_on` has to be consulted: move, edit --status, handoff and archive
@@ -548,6 +563,13 @@ The release happens B<before> the C<require_claim> check, so a claim on its way
 off the card cannot satisfy it: reopening straight into a column the board says
 needs an owner asks for C<--claim> rather than handing that column to whoever
 had finished the work (the shape of ticket #150).
+
+An expired claim does not satisfy C<require_claim> either
+(L<App::karr::Role::ClaimTimeout/claim_held>): with no C<$claimant>, a move
+into such a column off a card whose claim has run out is refused with
+L<App::karr::Error/expired_require_claim_message>, which names the expired
+holder, rather than landing the card under a lease nobody holds (ticket k372).
+A C<$claimant> takes the expired claim over, as before.
 
 Moving a card into C<backlog> releases its claim the same way, whatever column
 it comes from: backlog is held back

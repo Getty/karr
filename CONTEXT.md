@@ -24,6 +24,9 @@ A handoff to review that finishes the work uses `handoff --release`, so the
 card sits in review unclaimed and the reviewer claims it under their own name;
 `handoff` without `--release` refreshes the handing-off agent's Claim and keeps
 the card theirs, which is for the deliberate case of staying its holder.
+An expired Claim stays on the card until someone names themselves, but it
+holds nothing: it does not satisfy a column's `require_claim`, so moving such a
+card into one needs `--claim` or `KARR_CLAIM`, which takes it over.
 _Avoid_: owner, lock (the advisory ref lock is a separate mechanism).
 
 **Backlog**:

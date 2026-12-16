@@ -8,7 +8,8 @@ use Scalar::Util qw( blessed );
 use Exporter qw( import );
 
 our @EXPORT_OK = qw( user_error clean_error is_usage_error command_hint
-  original_argv set_original_argv require_claim_message mandatory_claim_message
+  original_argv set_original_argv require_claim_message
+  expired_require_claim_message mandatory_claim_message
   held_back_claim_message strip_userinfo );
 
 =head1 SYNOPSIS
@@ -322,6 +323,35 @@ ways to claim -- the invocation with C<--claim>, and C<export KARR_CLAIM=$(karr
 agent-name)> -- and adds "and KARR_CLAIM is unset" to the first line only when
 that variable really is empty. The first line stays a self-contained sentence
 so the C<--json> C<error> field (one line, colon stripped) reads cleanly.
+
+=cut
+
+# The same refusal for a card that does carry a claim, but one that has run
+# out (ticket k372). An expired claim is nobody's lease, so it no more
+# satisfies require_claim than an empty field does; the first words stay
+# require_claim_message's, so whatever greps for that refusal still finds it,
+# and the holder and stamp are said in the words the expired-claim warning
+# uses (App::karr::Role::ClaimTimeout/expired_claim_report). The ways out are
+# the same two: claim under one's own name.
+sub expired_require_claim_message {
+  my ( $status, $holder, $claimed_at, @hint_tokens ) = @_;
+  return "Status '$status' requires a claim; the one held by $holder has expired"
+    . ( defined $claimed_at && length $claimed_at ? " (claimed $claimed_at)" : '' )
+    . _karr_claim_unset_clause() . ":\n"
+    . _claim_ways_out(@hint_tokens);
+}
+
+=method expired_require_claim_message
+
+    user_error( expired_require_claim_message( 'review', 'alice',
+        '2026-12-15T10:00:00Z', 'move', $id, 'review', '--claim', 'NAME' ) );
+
+The refusal a C<require_claim> column raises when the card's claim has expired
+and the caller supplied none (ticket k372). An expired claim does not satisfy
+C<require_claim>: the card would land in a column that needs an owner, held by
+a lease that already ran out. Starts with the words of
+L</require_claim_message>, names the expired holder and when it claimed, and
+ends in the same two ways to claim under one's own name. Exit 1.
 
 =cut
 
