@@ -1,5 +1,10 @@
 {{$NEXT}}
 
+    - karr archive and karr delete now default --claim to KARR_CLAIM like
+      move, edit and handoff, so a holder working under KARR_CLAIM no
+      longer has to name itself again, and their activity-log entries
+      carry the claim name instead of the git identity.
+
     - An expired claim no longer counts as the owner a require_claim column
       needs: "karr move ID review" (or edit --status) with no --claim and
       no KARR_CLAIM is refused, naming the expired holder, instead of

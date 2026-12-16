@@ -20,7 +20,8 @@ requires 'store';
 The one place the C<--claim> default is resolved. ADR 0005 carries the claim
 name per process in the C<KARR_CLAIM> environment variable: every command that
 takes C<--claim> (L<App::karr::Cmd::Move>, L<App::karr::Cmd::Handoff>,
-L<App::karr::Cmd::Pick>, L<App::karr::Cmd::Edit>, L<App::karr::Cmd::Create>) and
+L<App::karr::Cmd::Pick>, L<App::karr::Cmd::Edit>, L<App::karr::Cmd::Create>,
+L<App::karr::Cmd::Archive>, L<App::karr::Cmd::Delete>) and
 C<karr list --claimed-by> (L<App::karr::Cmd::List>) defaults to C<$KARR_CLAIM>
 when the flag is omitted. An explicit value on the command line always wins;
 there is no silent fallback to anything else.

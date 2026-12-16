@@ -12,10 +12,11 @@ use App::karr::CrossBoard;
 use App::karr::Role::BoardAccess;
 use App::karr::Role::Output;
 use App::karr::Role::TaskMutation;
+use App::karr::Role::ClaimDefault;
 use App::karr::Task;
 
 with 'App::karr::Role::BoardAccess', 'App::karr::Role::Output',
-     'App::karr::Role::TaskMutation';
+     'App::karr::Role::TaskMutation', 'App::karr::Role::ClaimDefault';
 
 =head1 SYNOPSIS
 
@@ -44,7 +45,8 @@ answer, the command refuses rather than guessing.
 
 Delete a task claimed by this agent. This is the key to the claim rule: a card
 held by C<NAME> is deleted when C<--claim NAME> is passed, and a card held by
-anybody else is still refused. The claim is not re-stamped -- the card is
+anybody else is still refused. Defaults to C<KARR_CLAIM> when omitted (ADR
+0005); an explicit C<--claim> wins. The claim is not re-stamped -- the card is
 being removed, so the name only unlocks the check.
 
 =back
@@ -62,7 +64,12 @@ or false -- under C<--json>.
 
 A task with a live claim is not deleted, whoever holds it -- unless C<--claim>
 names the holder, which is how the holder (or an agent acting for it) deletes
-its own card. Release the claim with C<< karr edit ID --release >> or wait for
+its own card. C<--claim> defaults to C<KARR_CLAIM>, as on every command that
+checks a claim, so a holder working under it deletes its card without naming
+itself again. The confirmation prompt (or C<--yes>) is what guards the
+destruction; the claim check only asks whether the caller is the holder, and
+the environment answers that question here as it does for C<move> and C<edit>.
+Release the claim with C<< karr edit ID --release >> or wait for
 C<claim_timeout> to expire it.
 
 =head1 DEPENDENTS
@@ -137,7 +144,7 @@ option yes => (
 option claim => (
   is => 'ro',
   format => 's',
-  doc => 'Delete a task claimed by this agent',
+  doc => 'Delete a task claimed by this agent (defaults to KARR_CLAIM)',
 );
 
 sub execute {
@@ -184,7 +191,10 @@ sub execute {
     # no --claim option; karr's delete takes one so the hint the claim check
     # prints is followable. Releasing the claim (or letting it expire) stays
     # the other way through, for the holder as much as for anybody else.
-    $self->check_claim($task, $self->claim);
+    # --claim falls back to KARR_CLAIM (k373), as in every other command that
+    # checks a claim: the check identifies the caller, and the environment is
+    # who the caller is (ADR 0005).
+    $self->check_claim($task, $self->resolved_claim);
 
     # Before the confirmation, never after it. The point of the warning is that
     # it can still change the answer, and the operator who reads it and types
@@ -311,7 +321,7 @@ sub execute {
       }
     }
 
-    $self->delete_task_guarded($task->id, $self->claim);
+    $self->delete_task_guarded($task->id, $self->resolved_claim);
     # Reported here and not before the prompt, because a card the operator
     # answered "n" for had its claim examined but not overridden. The two
     # check_claim calls on this path -- the one above and the one inside

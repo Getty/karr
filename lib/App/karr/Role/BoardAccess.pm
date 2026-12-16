@@ -311,8 +311,9 @@ whoever wrote to it.
 # a note on a finished card, a `needs --resolve`, all of them logged under the
 # holder, a name that made none of those writes (k371). resolved_claim is
 # exactly the name such a command stamps, so the stand-in is not needed.
-# Commands with their own `option claim` but without ClaimDefault (archive,
-# delete) read only the flag, as their claim check does.
+# A command with its own `option claim` but without ClaimDefault would read
+# only the flag here, as its claim check would; since k373 every command that
+# declares one composes ClaimDefault, archive and delete included.
 sub log_agent {
     my ($self) = @_;
     my $claim = $self->can('resolved_claim') ? $self->resolved_claim
