@@ -1,0 +1,23 @@
+---
+claimed_at: 2026-12-16T06:00:41Z
+claimed_by: karr
+class: standard
+completed: 2026-12-16T06:00:50Z
+created: 2026-12-14T23:45:45Z
+id: 372
+priority: low
+started: 2026-12-15T04:56:25Z
+status: done
+tags:
+- claims
+- bug
+title: 'An expired claim satisfies require_claim: move ID review with no name lands
+  under a dead lease'
+updated: 2026-12-16T06:00:50Z
+---
+
+Found by karr-board-worker on k371. On a default board, `karr move ID review` with neither --claim nor KARR_CLAIM lets the card's expired claim satisfy require_claim, so the card lands in a claim-required column held by a lease that already ran out. Done looks like: a decision whether an expired claim counts for require_claim (likely not: the move should be refused, naming the expired holder and how to claim), implemented and pinned by a test.
+
+Implemented and targeted tests green; main agent added the docs leftovers (ClaimDefault POD, CONTEXT.md). Full suite next.
+
+2026-12-16 06:00 Committed as e42268e
