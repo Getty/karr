@@ -2,6 +2,8 @@
 use strict;
 use warnings;
 use Test::More;
+use lib 't/lib';
+use TestEnv;    # k370: child karr processes load the test sandbox guard
 use File::Temp qw( tempdir );
 use Path::Tiny qw( path );
 use Carp qw( croak );

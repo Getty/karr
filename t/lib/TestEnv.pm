@@ -16,4 +16,18 @@ delete $ENV{KARR_CLAIM};
 # sh instead of cmd.exe. A no-op everywhere else.
 use TestShell;
 
+# k370: every test that loads this helper (TestGit and TestKarr do) also loads
+# the sandbox guard, in this process and, through PERL5OPT, in every perl it
+# starts: no karr run of a test may open the repository the test run started
+# in, however it is started. @INC is made absolute first, as TestKarr does
+# (k336), so loading App::karr::Git here cannot pin a relative `lib` that a
+# later chdir would resolve against another repository.
+BEGIN {
+    require File::Spec;
+    @INC = map {
+        ref $_ || File::Spec->file_name_is_absolute($_) ? $_ : File::Spec->rel2abs($_)
+    } @INC;
+}
+use TestSandbox;
+
 1;

@@ -668,7 +668,7 @@ PROBE
 
     # -I rather than PERL5LIB, which would replace the paths this perl was
     # started with rather than add to them.
-    local $ENV{PERL5OPT} = "-I$probe -MKarrWarnProbe";
+    local $ENV{PERL5OPT} = join ' ', grep { defined && length } $ENV{PERL5OPT}, "-I$probe -MKarrWarnProbe";
     my $rv = _run_karr( $repo, 'agent-name' );
 
     is( $rv->{exit}, 0, 'the run still succeeds' ) or diag $rv->{stderr};

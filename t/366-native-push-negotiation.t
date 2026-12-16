@@ -79,7 +79,7 @@ subtest 'karr edit on the native route: refused as stale, the remote keeps the o
         local $ENV{KARR_TEST_RACE}       = race_in($b);
         local $ENV{PERL5LIB} = join $Config::Config{path_sep}, $LIB, $TL,
             grep { defined && length } $ENV{PERL5LIB};
-        local $ENV{PERL5OPT} = '-MRaceInNativePush';
+        local $ENV{PERL5OPT} = join ' ', grep { defined && length } $ENV{PERL5OPT}, '-MRaceInNativePush';
         run( $s, 'edit', '1', '--title', 'from a' );
     };
     diag "stderr: $r->{stderr}" if $ENV{KARR_TEST_DIAG};

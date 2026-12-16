@@ -33,7 +33,7 @@ my $BIN = Cwd::abs_path('bin/karr');
 sub with_second_writer {
     my ( $refs, $code, %more ) = @_;
     local $ENV{PERL5LIB} = join ':', $LIB, $TL, grep { defined && length } $ENV{PERL5LIB};
-    local $ENV{PERL5OPT} = join ' ', '-MSecondWriter', ( $more{opt} // () );
+    local $ENV{PERL5OPT} = join ' ', grep { defined && length } $ENV{PERL5OPT}, '-MSecondWriter', $more{opt};
     local $ENV{KARR_SECOND_WRITER_REFS} = $refs if defined $refs;
     local $ENV{KARR_SECOND_WRITER_MODE} = $more{mode} if defined $more{mode};
     return $code->();

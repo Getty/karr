@@ -2,6 +2,8 @@
 use strict;
 use warnings;
 use Test::More;
+use lib 't/lib';
+use TestEnv;    # k370: child karr processes load the test sandbox guard
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path getcwd );
 use IPC::Open3 qw( open3 );
