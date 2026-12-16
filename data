@@ -1,0 +1,23 @@
+---
+class: standard
+completed: 2026-12-16T21:54:51Z
+created: 2026-12-14T03:31:15Z
+id: 367
+priority: low
+started: 2026-12-16T21:26:08Z
+status: done
+tags:
+- sync
+- git
+title: CLI guarded push without --atomic (old server) can land partly and records
+  nothing as landed
+updated: 2026-12-16T21:54:51Z
+---
+
+Found by karr-ref-worker on k348. When the server does not support --atomic, _push_guarded_cli pushes again without it, ref by ref, and can land partly — the same shape k348 fixed for the native route. That path records nothing as landed, so the saved-here line names refs the remote already holds. Done looks like: the accepted refs are parsed from --porcelain output and mirrored into the tracking refs like the native route does after k348 (_mirror_sent), pinned by a test that forces the non-atomic path.
+
+2026-12-16 21:30 Reproduced: t/367-cli-nonatomic-partial-push-mirror.t (origin with receive.advertiseAtomic=false; update hook declining refs/karr/tasks/*, and a stale+fresh pair) fails on current code -- landed next-id/log not mirrored, saved-here line names '#2, log, next-id'. Fixing in _push_guarded_cli.
+
+Fixed in lib/App/karr/Git.pm: _push_guarded_cli now parses the accepted refs from --porcelain (new _push_porcelain_accepted: flags ' ' + - * =) into push_landed after a failed push, so _push_board_guarded mirrors them like the native route (k348). Not after a denied verdict: the take-back would then revert refs the mirror claims, and the next push would rewind them on the remote -- denied stays exactly as before. k347 'other' verdict untouched (pinned in the test). Test: t/367-cli-nonatomic-partial-push-mirror.t (origin with receive.advertiseAtomic=false; update hook refusing the card; stale+fresh pair; k347 shape; denied shape). Red on HEAD (subtests 1-3, detached worktree), green with the fix; 20 push-related tests green (prove -l t/15 19 78 93 178 181 183 208 322 324 327 328 329 333 337 343 347 348 366 367). Follow-up to file: a retry denied after an earlier attempt's partial landing was mirrored would take those refs back under a mirror that has them (cross-attempt; not reproduced, needs permissions to change between attempts).
+
+2026-12-16 21:54 Committed as 6bfc694.
