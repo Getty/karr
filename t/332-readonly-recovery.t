@@ -8,7 +8,7 @@ use lib Cwd::abs_path('lib');
 use TestGit qw( require_git_c );
 require_git_c();
 use TestDenied qw( new_scene run deny allow pushes reset_log refs_dump karr_config can_deny add_mirror origin_has_refs );
-use JSON::PP ();
+use JSON::MaybeXS ();
 
 # Ticket k333, parts B/E: how a read-only clone gets out of the state --
 # a changed push URL, a `karr sync` whose push lands, a `karr readonly off` --
@@ -22,7 +22,7 @@ use JSON::PP ();
 plan skip_all => 'running as root or on MSWin32: the bare repository cannot be made read-only'
     unless can_deny();
 
-my $json = JSON::PP->new;
+my $json = JSON::MaybeXS->new;
 
 subtest 'a changed push URL lifts the state; the next write goes through; the stale keys are dropped after that push' => sub {
     my $s = new_scene();

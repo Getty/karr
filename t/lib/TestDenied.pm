@@ -21,7 +21,7 @@ use Exporter ();
 use Cwd ();
 use File::Find ();
 use File::Temp qw( tempdir );
-use JSON::PP ();
+use JSON::MaybeXS ();
 use Path::Tiny qw( path );
 use TestKarr qw( run_karr );
 use TestShell ();

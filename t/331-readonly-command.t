@@ -8,7 +8,7 @@ use lib Cwd::abs_path('lib');
 use TestGit qw( require_git_c );
 require_git_c();
 use TestDenied qw( new_scene run deny allow pushes reset_log refs_dump karr_config can_deny lines_matching origin_has_refs );
-use JSON::PP ();
+use JSON::MaybeXS ();
 
 # Ticket k333, parts B/C/E: `karr readonly` in its three states, the lasting
 # warning on read commands (C3), and the `on` mode.
@@ -20,7 +20,7 @@ use JSON::PP ();
 # read complain.
 
 my $C3_DENIED = qr/^karr: this clone cannot write the board: write access to 'origin' was denied on \d{4}-\d\d-\d\dT\S+\. Fix the access, or 'karr readonly on' if this clone is only for reading\.$/m;
-my $json = JSON::PP->new->canonical;
+my $json = JSON::MaybeXS->new->canonical;
 
 # -------- off: needs no denying origin, so it runs for root too ----------
 my $s = new_scene( seed => 2 );

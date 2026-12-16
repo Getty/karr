@@ -8,7 +8,7 @@ use lib Cwd::abs_path('lib');
 use TestGit qw( require_git_c );
 require_git_c();
 use TestDenied qw( new_scene run deny allow pushes reset_log refs_dump karr_config can_deny closed_port_url origin_has_refs lines_matching );
-use JSON::PP ();
+use JSON::MaybeXS ();
 
 # Ticket k333, parts B/C/E: what a push that cannot land says and leaves
 # behind.
@@ -24,7 +24,7 @@ use JSON::PP ();
 # number missing from the output, a success line printed above a taken-back
 # change, a warning only the failing command prints, or one that is on STDOUT.
 
-my $json = JSON::PP->new->canonical;
+my $json = JSON::MaybeXS->new->canonical;
 my $C3_UNPUB = qr/^karr: changes still not on the remote 'origin': (?<what>[^.]*?)\. Last push: remote unreachable \(\d{4}-\d\d-\d\dT\S+\)\. Run 'karr sync' once the remote can be reached\.$/m;
 
 subtest 'unreachable: three attempts, the change stays, the number is printed, later commands warn until sync lands' => sub {
