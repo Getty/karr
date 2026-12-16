@@ -1,5 +1,11 @@
 {{$NEXT}}
 
+    - A board push to a server that does not support atomic pushes, which
+      karr sends ref by ref, can land partly; the refs that did land are
+      now recorded as on the remote, so "Saved in this clone, not on the
+      remote" names only the refused ones and the next push does not
+      resend them.
+
     - karr archive and karr delete now default --claim to KARR_CLAIM like
       move, edit and handoff, so a holder working under KARR_CLAIM no
       longer has to name itself again, and their activity-log entries

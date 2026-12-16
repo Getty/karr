@@ -3136,7 +3136,8 @@ sub _push_board_guarded {
 
     unless ( $self->_push_guarded( $remote, \%send, \%expect ) ) {
         # Whatever part of it landed is on the remote all the same (the native
-        # route is not atomic, k348): the mirror follows that part, so the
+        # route is not atomic, k348, nor is the CLI's against a server without
+        # atomic pushes, k367): the mirror follows that part, so the
         # report names only the refused refs as not on the remote, and the
         # next push does not send the landed ones again under an expectation
         # the remote no longer meets.
@@ -3179,7 +3180,8 @@ sub _mirror_sent {
 # only where the CLI cannot run at all or KARR_NO_CLI_FALLBACK forbids it.
 #
 # A failed push can still have landed part of %$send: the native route is not
-# atomic. Those refs, the ones the remote reported as written, are left in
+# atomic, and neither is the CLI's against a server without atomic pushes.
+# Those refs, the ones the remote reported as written, are left in
 # push_landed for the caller to mirror; it is empty after a push that landed
 # nothing or did not say.
 sub _push_guarded {
@@ -3194,7 +3196,9 @@ sub _push_guarded {
 
 # --atomic as well: either every ref lands or none does. A push that landed the
 # activity log entry and lost the card it talks about would publish exactly
-# the half that take_back_journal is there to withdraw.
+# the half that take_back_journal is there to withdraw. A server too old for
+# it gets the push without, and then the refs its porcelain lists as accepted
+# are left in push_landed (k367).
 sub _push_guarded_cli {
     my ( $self, $remote, $send, $expect, $no_atomic ) = @_;
     my @refs = sort keys %$send;
@@ -3248,6 +3252,20 @@ sub _push_guarded_cli {
         $self->_note_push_failure( $remote, $class, $reason );
         return 0;
     }
+
+    # A server without atomic pushes gets the push ref by ref (see below), and
+    # that one can land partly, like the native route (k348): the refs the
+    # porcelain lists as accepted are on the remote, whatever else failed, and
+    # the caller mirrors them (k367). After an --atomic push that failed the
+    # porcelain lists none but those already up to date there.
+    #
+    # Not after a denial, above: the caller takes the command's refs back
+    # then, the landed ones included, and a mirror that said the remote has
+    # them would make the next push rewind them there. Left unmirrored, the
+    # next pull adopts them from the remote instead.
+    my %sent = map { $_ => 1 } @refs;
+    $self->{_push_landed} =
+        [ grep { $sent{$_} } @{ _push_porcelain_accepted( $run->{out} ) } ];
 
     # The summary makes every ref collateral, but the remote's diagnostic says
     # its ref store could not create a directory. That is not a stale lease:
@@ -3428,7 +3446,11 @@ lease option and cannot push atomically. Where the CLI cannot run, or
 C<KARR_NO_CLI_FALLBACK> is set, the native transport checks the conditions in
 the push's negotiation callback, against the refs the remote advertises at
 that moment; one failed condition stops the whole push. Not being atomic, it
-can still land part of a push the remote refuses ref by ref.
+can still land part of a push the remote refuses ref by ref -- and so can the
+CLI against a server that does not support C<--atomic>, which gets the push
+without it. Either way the mirror follows the refs that landed, unless the
+push was denied: the command's change is taken back then (L</take_back_journal>),
+and the next pull brings in whatever of it the remote holds.
 
 C<< force => 1 >> is the board push as it was before: every local board ref
 under the forced refspec C<+refs/karr/*:refs/karr/*>, whatever the remote
@@ -4479,6 +4501,20 @@ sub _count_push_porcelain_accepted {
         $accepted++ unless $1 eq '!';
     }
     return $accepted;
+}
+
+# The refs the server took, by their destination names: the lines of
+# _count_push_porcelain_accepted -- ' ' fast-forward, '+' forced, '-' deleted,
+# '*' new, '=' already up to date -- sorted and unique.
+sub _push_porcelain_accepted {
+    my ($out) = @_;
+    my %accepted;
+    for my $line ( split /\n/, $out // '' ) {
+        next unless $line =~ /\A[ +\-*=]\t([^\t]*)\t/;
+        my $refspec = $1;
+        $accepted{ $refspec =~ /:([^:]*)\z/ ? $1 : $refspec } = 1;
+    }
+    return [ sort keys %accepted ];
 }
 
 # Wall-clock budget for one `git` CLI run, in seconds. 0 (or a non-numeric
