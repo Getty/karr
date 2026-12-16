@@ -1,0 +1,21 @@
+---
+claimed_at: 2026-12-16T06:00:58Z
+claimed_by: karr
+class: standard
+completed: 2026-12-16T06:01:07Z
+created: 2026-12-14T23:45:51Z
+id: 373
+priority: low
+started: 2026-12-15T04:56:32Z
+status: done
+tags:
+- claims
+title: archive and delete ignore KARR_CLAIM
+updated: 2026-12-16T06:01:07Z
+---
+
+Found by karr-board-worker on k371. Archive and delete have their own `option claim` but do not compose ClaimDefault, so a holder working under KARR_CLAIM must still pass --claim, and their activity-log entries fall back to the git identity instead of the claim name. ADR 0005 does not list these two commands, so it may be deliberate. Done looks like: a decision (compose ClaimDefault, or state in ADR 0005 / POD why not), implemented or documented, with a test if behaviour changes.
+
+Implemented and targeted tests green; main agent added the docs leftovers (ClaimDefault POD, CONTEXT.md). Full suite next.
+
+2026-12-16 06:00 Committed as 3dd5106
