@@ -1,0 +1,25 @@
+---
+class: standard
+completed: 2026-12-16T18:16:10Z
+created: 2026-12-16T07:03:01Z
+id: 375
+priority: high
+started: 2026-12-16T18:16:10Z
+status: done
+tags:
+- perl-policy
+- json
+- size-M
+title: 'Perl-Policy: JSON-Backends und YAML-Booleans bereinigen'
+updated: 2026-12-16T18:16:42Z
+---
+
+Übergabe aus perl-developer fleet-perl-policy nach sauberem main 3dd5106. Aktuelle Baseline: 6 json-backend-Befunde in 4 Dateien. Ziel: direkte alte JSON-Backends minimal auf JSON::MaybeXS umstellen, kanonische Ausgabe/Booleans/UTF-8 erhalten; YAML-Modusnamen nicht als Dependency missverstehen. Exakte Befunde aus dem Hub-JSON übernehmen, Verhaltenstests rot/grün, volle karr-Suite, Policy-Gate, unabhängiger Review und Release-Manager-Commit/main-Push. Keine Tags/Releases. Die andere Sitzung hat karr ausdrücklich freigegeben.
+
+2026-12-16 17:05 Baseline bestätigt: Fleet-Policy-Gate meldet exakt sechs json-backend-Befunde in t/331, t/332 (zweimal), t/333 (zweimal) und t/lib/TestDenied. Isolierter Worktree und unabhängiger Test-Writer sind eingerichtet.
+
+2026-12-16 17:09 Ruling: Der Fleet-Name karr prüft nur den Hauptcheckout. Der Perl-Skills-Hub hat den autorisierten direkten Policy-Gate für den isolierten k375-Worktree übergeben; dieser wird vor dem Commit als grüner Nachweis verwendet.
+
+2026-12-16 18:07 Implementierung: sechs direkte JSON::PP-Verwendungen in vier Read-only-Testdateien minimal auf JSON::MaybeXS umgestellt; canonical bleibt an den zwei bestehenden Stellen. Verifiziert: gezieltes prove (3 Dateien, 20 Tests) PASS; prove -lr t/ PASS (291 Dateien, 2281 Tests, keine Test-SKIPs); Worktree-Policy-Gate grün (karr clean, Befunde: 0). Unabhängiges Review läuft.
+
+2026-12-16 18:16 Committed 04d7a17. Verified: git diff --check; targeted prove (3 files, 20 tests); full prove -lr t/ (291 files, 2281 tests, no skips); worktree policy gate (karr clean, 0 findings).
