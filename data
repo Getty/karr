@@ -1,0 +1,19 @@
+---
+class: standard
+completed: 2026-12-16T21:55:05Z
+created: 2026-12-14T05:17:05Z
+id: 370
+priority: low
+started: 2026-12-16T21:26:01Z
+status: done
+tags:
+- tests
+title: 'Test guard: cover the test files that start bin/karr without TestKarr'
+updated: 2026-12-16T21:55:05Z
+---
+
+Follow-up of k369. t/lib/TestSandbox.pm refuses to let karr open the checkout the test run started in, but only for runs through TestKarr (in-process and its subprocess child) and TestDenied. About 71 test files start bin/karr some other way (system/open3/backticks) and are not guarded. Done looks like: those runs load TestSandbox too (e.g. a shared helper that builds the perl -Ilib -It/lib -MTestSandbox bin/karr command line, or PERL5OPT=-MTestSandbox set by TestEnv for child perls), pinned by a test that a bare bin/karr child aimed at the checkout is refused.
+
+TestSandbox now exports '-I<lib> -I<t/lib> -MTestSandbox' in PERL5OPT when loaded, and TestEnv (loaded by TestGit and TestKarr) loads TestSandbox, so every child perl a test starts loads the guard with the inherited protected set. 8 files that loaded no t/lib module got 'use TestEnv'. 4 files that overwrote PERL5OPT (263,336,342,366) now keep it; 349 clears it for its child (it must not see an absolute lib). New t/370-bare-child-sandbox.t (stand-in checkout; red without the export: cards created on the stand-in, green with it). Verified: t/369,370,349 + 11 changed files + 18 further files, all pass. Left out: race-writer shell commands in 336/342/366 (env -u PERL5OPT, scratch clone b).
+
+2026-12-16 21:54 Committed as bf73662.
