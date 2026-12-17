@@ -169,8 +169,7 @@ subtest 'a card with neither depends_on nor a needs tag never touches the stash'
 # ---------------------------------------------------------------------------
 
 use lib 't/lib';
-use TestGit qw( require_git_c );
-require_git_c();
+use TestGit qw( git_at_least );
 use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
 use JSON::MaybeXS qw( decode_json );
@@ -206,47 +205,55 @@ sub _board {
     return $repo;
 }
 
-subtest 'karr handoff warns about an unfinished dependency, same as move/edit/pick' => sub {
-    my $repo = _board(
-        { id => 1, status => 'todo' },
-        { id => 2, status => 'todo', depends_on => [1] },
-    );
+# The unit half above needs no git; only the CLI half does, and karr's support
+# floor is git 2.4. Skip just that half on an older git (k374) -- a
+# require_git_c here would plan skip_all after the unit subtests already ran.
+SKIP: {
+    skip( 'git older than 2.4: the CLI half needs a git karr supports', 3 )
+        unless git_at_least( 2, 4 );
 
-    my $r = run_karr( $repo, 'handoff', '2', '--claim', 'agent-h' );
-    is( $r->{exit}, 0, 'handoff succeeds' ) or diag $r->{stderr};
-    like( $r->{stderr}, qr/task 2 depends on task 1, which is still todo/,
-        'apply_status_change into the review column warns exactly as a move would (k123)' );
-    like( $r->{stdout}, qr/Handed off task 2 -> review/, 'STDOUT reports the handoff as usual' );
-    unlike( $r->{stdout}, qr/depends on/, 'and carries no warning of its own' );
-};
+    subtest 'karr handoff warns about an unfinished dependency, same as move/edit/pick' => sub {
+        my $repo = _board(
+            { id => 1, status => 'todo' },
+            { id => 2, status => 'todo', depends_on => [1] },
+        );
 
-subtest 'and carries it in --json, the same key move/edit/pick use' => sub {
-    my $repo = _board(
-        { id => 1, status => 'todo' },
-        { id => 2, status => 'todo', depends_on => [1] },
-    );
+        my $r = run_karr( $repo, 'handoff', '2', '--claim', 'agent-h' );
+        is( $r->{exit}, 0, 'handoff succeeds' ) or diag $r->{stderr};
+        like( $r->{stderr}, qr/task 2 depends on task 1, which is still todo/,
+            'apply_status_change into the review column warns exactly as a move would (k123)' );
+        like( $r->{stdout}, qr/Handed off task 2 -> review/, 'STDOUT reports the handoff as usual' );
+        unlike( $r->{stdout}, qr/depends on/, 'and carries no warning of its own' );
+    };
 
-    my $r = run_karr( $repo, 'handoff', '2', '--claim', 'agent-h', '--json' );
-    is( $r->{exit}, 0, 'handoff succeeds' ) or diag $r->{stderr};
-    unlike( $r->{stderr}, qr/depends on/, 'nothing on STDERR under --json' );
+    subtest 'and carries it in --json, the same key move/edit/pick use' => sub {
+        my $repo = _board(
+            { id => 1, status => 'todo' },
+            { id => 2, status => 'todo', depends_on => [1] },
+        );
 
-    my $data = decode_json( $r->{stdout} );
-    is( ref $data->{dependency_warnings}, 'ARRAY', 'the warning rides in the result object' );
-    is( scalar @{ $data->{dependency_warnings} }, 1, 'one unsatisfied dependency' );
-    like( $data->{dependency_warnings}[0], qr/depends on task 1, which is still todo/,
-        'the same sentence STDERR would have carried' );
-};
+        my $r = run_karr( $repo, 'handoff', '2', '--claim', 'agent-h', '--json' );
+        is( $r->{exit}, 0, 'handoff succeeds' ) or diag $r->{stderr};
+        unlike( $r->{stderr}, qr/depends on/, 'nothing on STDERR under --json' );
 
-subtest 'a satisfied dependency at handoff time says nothing' => sub {
-    my $repo = _board(
-        { id => 1, status => 'done' },
-        { id => 2, status => 'todo', depends_on => [1] },
-    );
+        my $data = decode_json( $r->{stdout} );
+        is( ref $data->{dependency_warnings}, 'ARRAY', 'the warning rides in the result object' );
+        is( scalar @{ $data->{dependency_warnings} }, 1, 'one unsatisfied dependency' );
+        like( $data->{dependency_warnings}[0], qr/depends on task 1, which is still todo/,
+            'the same sentence STDERR would have carried' );
+    };
 
-    my $r = run_karr( $repo, 'handoff', '2', '--claim', 'agent-h' );
-    is( $r->{exit}, 0, 'handoff succeeds' ) or diag $r->{stderr};
-    unlike( $r->{stderr}, qr/depends on/,
-        'a dependency in a terminal status is satisfied, so handoff says nothing either' );
-};
+    subtest 'a satisfied dependency at handoff time says nothing' => sub {
+        my $repo = _board(
+            { id => 1, status => 'done' },
+            { id => 2, status => 'todo', depends_on => [1] },
+        );
+
+        my $r = run_karr( $repo, 'handoff', '2', '--claim', 'agent-h' );
+        is( $r->{exit}, 0, 'handoff succeeds' ) or diag $r->{stderr};
+        unlike( $r->{stderr}, qr/depends on/,
+            'a dependency in a terminal status is satisfied, so handoff says nothing either' );
+    };
+}
 
 done_testing;
