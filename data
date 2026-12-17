@@ -1,0 +1,23 @@
+---
+claimed_at: 2026-12-17T04:11:57Z
+claimed_by: karr
+class: standard
+completed: 2026-12-17T04:12:03Z
+created: 2026-12-15T01:29:08Z
+id: 374
+priority: high
+started: 2026-12-17T04:02:51Z
+status: done
+tags:
+- tests
+- cpantesters
+title: t/266 runs its unit subtests before the git check, so an old git ends in a
+  bad plan
+updated: 2026-12-17T04:12:03Z
+---
+
+Smoke on perl:5.20 (Debian jessie, git 2.1.4): t/266-dependency-check-coverage.t runs six unit subtests, then calls require_git_c at line 173, which issues plan skip_all after tests ran. TAP: "Bad plan. You planned 0 tests but ran 6", the file fails although nothing failed. Any smoker with git older than 2.4 hits it. Keep the unit half running everywhere and skip only the CLI half (handoff in a temp git repo) on an old git, e.g. a SKIP block on git_at_least(2, 4); check that no other test file calls require_git_c or require_git_worktree after its first test.
+
+t/266: CLI half (3 subtests) now in SKIP block on git_at_least(2,4), require_git_c dropped; unit half runs everywhere. Fake git 2.1.4 PATH wrapper: before = Bad plan 0 vs 6; after = 6 ok + 3 skip, PASS; real git 9 pass. Sweep: no other file calls require_git_c/require_git_worktree after a test (checked all ~100 callers by position; mid-file skip_all elsewhere are inside subtests).
+
+2026-12-17 04:11 Committed as 5f0603e.
