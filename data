@@ -1,0 +1,27 @@
+{"action":"edit","agent":"karr-xxu","detail":"in-progress","task_id":375,"ts":"2026-12-16T17:05:06Z"}
+{"action":"edit","agent":"karr-xxu","detail":"in-progress","task_id":375,"ts":"2026-12-16T17:09:10Z"}
+{"action":"handoff","agent":"karr-xxu","detail":"review","task_id":375,"ts":"2026-12-16T18:07:15Z"}
+{"action":"edit","agent":"k375-perl-policy","detail":"review","task_id":375,"ts":"2026-12-16T18:16:02Z"}
+{"action":"move","agent":"k375-perl-policy","detail":"done","task_id":375,"ts":"2026-12-16T18:16:10Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"done","task_id":375,"ts":"2026-12-16T18:16:42Z"}
+{"action":"move","agent":"karr-test-writer","detail":"in-progress","task_id":370,"ts":"2026-12-16T21:26:01Z"}
+{"action":"move","agent":"karr-ref-worker","detail":"in-progress","task_id":367,"ts":"2026-12-16T21:26:08Z"}
+{"action":"edit","agent":"karr-ref-worker","detail":"in-progress","task_id":367,"ts":"2026-12-16T21:30:20Z"}
+{"action":"handoff","agent":"karr-test-writer","detail":"review","task_id":370,"ts":"2026-12-16T21:37:20Z"}
+{"action":"handoff","agent":"karr-ref-worker","detail":"review","task_id":367,"ts":"2026-12-16T21:45:55Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":367,"ts":"2026-12-16T21:54:44Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":367,"ts":"2026-12-16T21:54:51Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":370,"ts":"2026-12-16T21:54:58Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":370,"ts":"2026-12-16T21:55:05Z"}
+{"action":"move","agent":"karr-test-writer","detail":"in-progress","task_id":374,"ts":"2026-12-17T04:02:51Z"}
+{"action":"handoff","agent":"karr-test-writer","detail":"review","task_id":374,"ts":"2026-12-17T04:03:53Z"}
+{"action":"edit","agent":"karr","detail":"review","task_id":374,"ts":"2026-12-17T04:11:57Z"}
+{"action":"move","agent":"karr","detail":"done","task_id":374,"ts":"2026-12-17T04:12:03Z"}
+{"action":"move","agent":"k363-windows","detail":"in-progress","task_id":363,"ts":"2026-12-19T06:44:17Z"}
+{"action":"edit","agent":"k363-windows","detail":"in-progress","task_id":363,"ts":"2026-12-19T06:44:28Z"}
+{"action":"edit","agent":"k363-windows","detail":"in-progress","task_id":363,"ts":"2026-12-19T06:44:36Z"}
+{"action":"edit","agent":"k363-windows","detail":"in-progress","task_id":363,"ts":"2026-12-19T07:47:56Z"}
+{"action":"edit","agent":"k363-windows","detail":"in-progress","task_id":363,"ts":"2026-12-19T07:48:02Z"}
+{"action":"edit","agent":"k363-windows","detail":"in-progress","task_id":363,"ts":"2026-12-19T07:51:41Z"}
+{"action":"edit","agent":"k363-windows","detail":"in-progress","task_id":363,"ts":"2026-12-19T08:29:24Z"}
+{"action":"handoff","agent":"k363-windows","detail":"review","task_id":363,"ts":"2026-12-19T08:59:27Z"}
