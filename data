@@ -1,0 +1,30 @@
+---
+class: standard
+created: 2026-12-11T04:37:02Z
+id: 363
+priority: low
+started: 2026-12-12T21:38:29Z
+status: review
+tags:
+- windows
+title: 'Windows binary and installer: choose packer and delivery'
+updated: 2026-12-19T08:59:27Z
+---
+
+Moved here from the windows-developer board (k17), owner 2026-12-11: karr questions belong on karr's own board. Draft and findings: windows-developer docs/karr-windows.md, section 'Vorschlag: Windows-Binary und Installer'. Open: packer (PAR::Packer, or a portable Strawberry directory with a starter), delivery (zip on the release, installer, winget/scoop), build on GitHub Actions windows-latest. Owner requirement for anything that starts from an agent hook on Windows: no console window pops up. Prerequisites listed there (HOME, CLI fallback, test suite at t/113) were k325-k328, all done.
+
+2026-12-12 22:35 Entscheidungsvorlage: PAR::Packer pp --gui als einzige passende Single-EXE; zuerst versioniertes Release-ZIP mit SHA256. Portable Strawberry+GUI-Starter nur Fallback; FatPacker/staticperl ausgeschlossen. Installer und winget/Scoop/Chocolatey erst nach bewiesenem ZIP. Nötiger Vorversuch: windows-latest, echter Hook ohne Console-Fenster, Argumente/Exitcode/umgeleitete I/O und Git-CLI-Fallback.
+
+2026-12-14 04:59 Maintainer-Entscheidung 2026-12-14: Packer PAR::Packer pp --gui (Single-EXE, kein Konsolenfenster aus Agent-Hooks). Auslieferung: Installer sofort (Inno Setup/MSI, setzt PATH), nicht erst ein ZIP. Offen bleibt der Prototyp auf windows-latest: echter Hook ohne Console-Fenster, Argumente/Exitcode/umgeleitete I/O, Git-CLI-Fallback, libgit2/libssh2/OpenSSL/zlib-DLLs im Bundle.
+
+2026-12-19 06:44 Neuer Lauf k363-windows: Prototyp auf echten Windows-Maschinen statt windows-latest (machoke: Bau/Test, porygon: Hook-Test über VNC). Blockade aufgehoben.
+
+2026-12-19 07:47 Prototyp auf machoke (Strawberry 5.42.3, PAR::Packer 1.064, Alien::Libgit2 0.004/Git::Libgit2 0.009/Git::Native 0.007 aus lokalen Tarballs). Bau: build-binary.sh-Rezept + pp --gui + -l für libcrypto-3-x64__, libssl-3-x64__, libssh2-1__, zlib1__ (Abhängigkeiten von libgit2.dll) und libffi-8__ (FFI::Platypus) aus C:\Strawberry\c\bin; 24 MB. perl542.dll, libgcc_s_seh, libstdc++, libwinpthread bündelt pp selbst. scripts/verify-binary.sh mit PATH ohne Strawberry/ucrt64: trap1/2/3 OK. Hooks (exec- und Shell-Form) auf porygon: stdout und Exitcode kommen an.
+
+2026-12-19 07:48 Windows-Fallen (gemessen): (1) PowerShell wartet nicht auf eine GUI-exe: '& karr.exe …' kehrt nach ~15 ms zurück, LASTEXITCODE bleibt alt, '$x = & karr.exe --version' ist leer; Folgeaufrufe laufen parallel und kollidieren im PAR-Cache ('Can't read …\par-…\xxxx.pm: Permission denied'). Nur mit Pipe (| Out-String), cmd /c oder Start-Process -Wait geht es. Git Bash (MSYS) wartet und fängt alles. Die Konsolen-exe (gleicher Bau ohne --gui) verhält sich überall normal. (2) Der git-CLI-Rückfall (open3 in Git::_run_git) startet git.exe aus der GUI-exe jeweils mit einer neuen Konsole (Sonde: eigener hwnd je Aufruf, 3 Aufrufe bei 3 Pull-Versuchen); die Konsolen-exe gibt ihre Konsole weiter. Gegenmittel im Test: Win32::SetChildShowWindow(0) (Variante karr-hide.exe). (3) Erststart mit leerem PAR-Cache: 42–53 s auf machoke, 111 s auf porygon (Entpacken + Defender); warm 1,6–2,7 s, die perl-CLI selbst braucht auf machoke schon 2,0–2,3 s für --version. Ein Hook mit 30 s Timeout scheitert beim Erststart → Installer muss den Cache vorwärmen. (4) init kennt kein --local-only.
+
+2026-12-19 07:51 HTTPS mit der exe (porygon, gegen github.com/libgit2/libgit2, sync --pull): nativ ohne CA 'user rejected certificate for github.com' (B8 gilt auch im Bundle); mit SSL_CERT_FILE=Mozilla-CA-Datei in der Umgebung nativ ok; ohne CA rettet der git-CLI-Rückfall (Git for Windows, schannel) – aus der GUI-exe aber mit Konsolenfenstern (Falle 2). Für HTTPS-Boards ohne Fenster bräuchte es GIT_OPT_SET_SSL_CERT_LOCATIONS in Git::Libgit2 plus eine mitgelieferte CA-Datei; SSL_CERT_FILE global per Installer zu setzen träfe jede OpenSSL-Anwendung.
+
+2026-12-19 08:29 Bau-Skripte im Worktree-Branch worktree-k363-windows (noch nicht committet): scripts/build-binary.sh mit MSWin32-Zweig (pp --gui Standard, KARR_BIN_GUI=0 für Konsole; -l-DLLs aus einem Scan-Durchlauf pp -p -z 0 + scripts/windows/dll-deps.pl --bundle, Linux-Aufruf unverändert), scripts/windows/dll-deps.pl --check (Importprüfung, Gegenstück zu check-binary-libs.sh), scripts/windows/karr.iss + build-installer.sh (Inno Setup 6.3+/7; Admin → Program Files + HKLM-Path, /CURRENTUSER → LocalAppData\Programs + HKCU-Path; Vorwärmen des PAR-Caches im [Run]). Auf machoke grün: verify-binary.sh (PATH ohne Strawberry), dll-deps --check (84 Objekte), Installation/Update/Deinstallation in beiden Modi, PATH danach byte-gleich. Neue Fallen: liblzma-5__.dll fehlte im Prototyp (nur Importprüfung sieht es); stilles Update bricht mit rc=5 ab, solange karr läuft; Vorwärmen nur für den installierenden Benutzer.
+
+Commit 8788860 auf Branch worktree-k363-windows (lokal, nicht gepusht; Merge nach main macht der Hub). Review-Stand: prove -lr t/ 293 Dateien/2293 Tests PASS; DZIL_DOCKER_API_SKIP=1 dzil build rc=0 (mit Docker-Schritt scheitert cpanm --installdeps im Container, unabhängig von diesem Diff); auf machoke Bau/verify-binary/dll-deps --check/Installer in beiden Modi grün, Per-User-Lauf vom Review selbst wiederholt. Offen: (1) Gettys VNC-Test auf porygon (C:\Users\agent\karr-k363\run-hook-test.cmd): blitzt die GUI-exe, die Konsolen-exe, der git-Rückfall? (2) Entscheidung eine --gui-exe vs. karr.exe (Konsole) + karrw.exe (GUI) wegen PowerShell-Falle. (3) Je nach Ergebnis Win32::SetChildShowWindow(0) für den git-Rückfall (karr-ref-worker). (4) HTTPS-CA: Git::Libgit2-Board k26. (5) Kein CI-Bau, Windows-Build nur von Hand. README-Abschnitt zum Installer erst, wenn ein Installer ausgeliefert wird.
