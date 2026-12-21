@@ -1,260 +1,69 @@
 {{$NEXT}}
 
-    - A board push to a server that does not support atomic pushes, which
-      karr sends ref by ref, can land partly; the refs that did land are
-      now recorded as on the remote, so "Saved in this clone, not on the
-      remote" names only the refused ones and the next push does not
-      resend them.
-
-    - karr archive and karr delete now default --claim to KARR_CLAIM like
-      move, edit and handoff, so a holder working under KARR_CLAIM no
-      longer has to name itself again, and their activity-log entries
-      carry the claim name instead of the git identity.
-
-    - An expired claim no longer counts as the owner a require_claim column
-      needs: "karr move ID review" (or edit --status) with no --claim and
-      no KARR_CLAIM is refused, naming the expired holder, instead of
-      landing the card under a lease that already ran out.
-
-    - Without the git CLI (or with KARR_NO_CLI_FALLBACK), a board push
-      checks what the remote holds during the push itself, so a card
-      another clone changed in the meantime is refused as stale instead
-      of being overwritten.
-
-    - The activity log records who made a write (--claim, KARR_CLAIM, else
-      the git identity), never the card's current claimant. A write that
-      steps over an expired claim without taking it over now says "the
-      claim stays on the card", and --json's expired_claim carries kept.
-
-    - The handoff examples in the README, the POD of karr handoff and karr
-      agent-name, and CONTEXT.md use --release for the handoff of finished
-      work to review, so the reviewer claims the card under their own name.
-
-    - Suggests Term::Size::Any: with it installed, the long help fits its
-      columns to the terminal.
-    - A busy board no longer gives up on a write after a fraction of a
-      second. Contended ref writes (ids, locks, log entries) back off
-      exponentially and keep trying for five seconds instead of a fixed
-      number of short attempts, so a host with a high load average,
-      where a writer can be descheduled for tens of milliseconds while
-      holding a ref, no longer makes agents give up. A ref that is
-      really wedged still gives up, after those five seconds.
-
-    - The minimum perl is now declared as 5.020, what Git::Libgit2 and
-      Git::Native need, so an older perl no longer starts an install
-      that cannot work.
-
-    - The oldest git karr works with is now stated (2.4; work trees need
-      2.5) in the README and the App::karr POD. The test suite and
-      ex/setup.sh use only what that git has, and skip the work tree tests
-      on an older one, so they pass on hosts such as Debian stretch.
-
-    - On a git older than 2.4, t/266 skips only its handoff tests instead of
-      failing with a bad plan after its unit tests had run.
-
-    - The test suite passes on Windows: the read-only clone tests count the
-      pushes karr makes from git's own trace file instead of a git stand-in
-      on PATH, which Perl does not start there.
-
-    - The test suite passes in a container whose PID 1 is no init (docker
-      run without --init, CI runners, containerised CPAN smokers): the
-      foundation tests count a killed but never reaped process as gone.
-
-    - No part of a remote URL's userinfo reaches the output any more, even
-      with an older libcurl: it cuts the URL at the first "@" and names the
-      tail of a password with a raw "@" as the host ("Could not resolve
-      host: x@127.0.0.1"). The host in curl's "Could not resolve host" and
-      "Failed to connect to" lines is now cleaned like any URL.
-
-    - A push the remote refuses for lack of write access (no credentials
-      for an HTTPS remote, no SSH key the remote accepts, a read-only key
-      or token, a local remote this user cannot write) is no longer retried
-      like a flaky network. The first denied push takes the command's
-      writes back and makes the clone read-only: the state lives in git
-      config (`karr.readonly*`, tied to the push URL, so a new remote
-      starts clean). Every writing command is then refused up front,
-      `--local-only` included, with the reason and the fix; reading
-      commands keep working and print a lasting warning on STDERR only, so
-      `--json` output stays clean. The clone is writable again once a push
-      lands: `karr sync` lifts it (probing with a dry-run push when there
-      is nothing to send). New `karr readonly` (with `on`, `off` and
-      `--json`) shows or sets the state by hand. The same holds for
-      `karr set-refs`, the karr-foundation refs and the insurance push on a
-      dying command.
-
-    - Writing commands print their success line only after the push, and
-      say "(saved in this clone, not on the remote)" when the push failed
-      but the change stayed. "Local refs are intact" is gone from the push
-      messages; they now say what is saved in this clone and not yet on the
-      remote.
-
-    - karr-foundation skips boards whose clone is read-only and marks them
-      in its overview; a read-only hub refuses ask, answer, plan and chain.
-
-    - An unreachable remote keeps its retries, and the doubled
-      "git push failed: git push failed:" prefix is gone.
-
-    - A failed push, pull or fetch over the native transport no longer
-      prints the libgit2 error's stack trace after "git push failed:" or
-      "git pull failed:"; only the message is kept.
-
-    - A denied push that cannot take back all of a command's writes no
-      longer says "Nothing was changed": it names the cards that are still
-      only in this clone and not on the remote. The refusal of a stale push
-      lists those changes itself, and no warning after it repeats them.
-
-    - karr unlock, when its push is denied write access, now names every lock
-      it broke in this clone and no longer says "Nothing was changed": a lock
-      outside the board stays broken, and only a stray lock from an older karr
-      is put back along with the rest of the command's board change.
-
-    - karr-foundation ask, answer, plan and the chain executor now report
-      a failed push of the foundation refs on STDERR, saying what is saved
-      in this clone and not on the remote and to run `karr sync`, instead
-      of dropping it silently; the exit code is unchanged.
-
-    - A rate limit (429), a push the remote refuses ref by ref (a
-      pre-receive hook, a protected ref) and a permission error in the
-      clone's own repository no longer make the clone read-only; only a
-      lack of write access to the remote does.
-
-    - A push the native transport sees answered with a bare 403
-      (`KARR_NO_CLI_FALLBACK`, or no git CLI) no longer makes the clone
-      read-only: without an authentication error beside it, it cannot be
-      told from a rate limit. It is retried like any other failure, and
-      the "Last push:" line says why: "the remote answered 403 Forbidden --
-      no write access or a rate limit, the native transport cannot tell
-      which".
-
-    - A push over the native transport (`KARR_NO_CLI_FALLBACK`, or no git
-      CLI) into a local remote whose refs/ this user cannot write is now
-      reported as denied write access, as over the git CLI: the change is
-      taken back and the clone becomes read-only for the board, instead of
-      "Push rejected by the remote". A push of which some refs landed is
-      still reported as rejected.
-
-    - A push over the git CLI that the remote refuses because its ref store
-      cannot create a directory ("unable to create directory for refs/...")
-      is no longer taken for a board that changed under the command: no
-      three retries, git's message reaches the user, and the clone is not
-      made read-only.
-
-    - A board push over the native transport that the remote refuses in part
-      no longer reports the refs that did land (the id counter, the activity
-      log) as saved only in this clone.
-
-    - Passwords and tokens in a remote URL are no longer shown in push
-      failure reasons, nor stored in them or in the `karr.readonly*` git
-      config. Pull and fetch failures (`karr sync`, `karr create` and
-      every other command that pulls) are cleaned the same way, including
-      a password containing a raw "@", whose tail git itself leaves in
-      its message.
-
-    - The shipped karr skills (`karr skill install`) now say that the board
-      is the exchange between agents: a card that is not on the remote does
-      not exist for other agents, so board writes and their push are wanted
-      and need no go-ahead, a "don't push" in a brief means commits and
-      tags, and `--local-only` is only for an unreachable configured remote
-      (`karr sync` catches up). A failed push goes at the top of the
-      report. `references/storage.md` documents `--local-only` under `sync`.
-      The ticket skill says workers' notes and handoffs push the board on
-      purpose, and tells them to hand off with `--release` so the next agent
-      claims the card under its own name.
-
-    - karr-foundation no longer starts the coordination agent when the hub
-      clone is read-only for its board: nothing it planned could be
-      published. It says so in one line on STDERR, naming the agent and
-      the hub; the exit code is unchanged.
-
-    - karr-foundation writes the TIMEOUT line to the log also when an agent
-      that closed its output is stopped at max_runtime.
-
-    - karr-foundation no longer waits the full two-second grace when stopping
-      an agent that exits promptly on SIGTERM (max_runtime timeout, shutdown
-      signal).
-
-    - `ex/setup.sh` and the demo agents under `ex/bin/` run the checkout with
-      the perl named by the `PERL` environment variable (default: the first
-      `perl` on `PATH`), and the sandbox test passes the perl that runs it,
-      so the suite builds its sandbox with the perl under test (GitHub
-      issue 7).
+    - Requires perl 5.020, Git::Native 0.007, Git::Libgit2 0.009 and
+      Alien::Libgit2 0.004. Works with git 2.4 or newer (work trees 2.5).
+      Suggests Term::Size::Any for the long help.
 
     - Two clones writing the board at the same moment no longer overwrite
-      each other. A push only replaces a ref the remote still holds as this
-      clone last saw it; when another clone got there first, `karr create`
-      takes the next free id and `karr pick` the next card, and every other
-      command fails with exit 1, names the card that changed and publishes
-      nothing. Previously one create was lost and one card picked twice.
+      each other. A push replaces only a ref the remote still holds as this
+      clone last saw it: `karr create` takes the next free id, `karr pick`
+      the next card, every other command fails with exit 1 and names the
+      card that changed. `karr create` never reuses an existing card's id.
 
-    - `karr sync --push` no longer overwrites what other clones published:
-      it pulls their changes in, parks a conflicting card as a pull does, and
-      pushes again. Republishing a board over an empty or foreign remote is
-      now `karr sync --push --force`.
+    - `karr sync --push` pulls other clones' changes in, parks a conflicting
+      card and pushes again. Republishing over an empty or foreign remote is
+      `karr sync --push --force`. A pull that does not finish no longer
+      costs cards; a clone left half-pulled by 0.602 or earlier needs
+      `refs/karr-remote/` deleted once, then `karr sync`.
 
-    - A pull that does not finish no longer costs cards. When the transport
-      failed after its refs had landed, or karr was killed during a pull, the
-      next `karr sync` kept the stale local cards as unpushed work and pushed
-      them over the remote's newer ones; in a fresh clone the board came out
-      empty. The fetch now lands under `refs/karr-local/fetched/` and the
-      tracking mirror only follows what the board has taken. A clone left in
-      that state by 0.602 or earlier: delete `refs/karr-remote/` once, then
-      `karr sync`.
+    - A push the remote refuses for lack of write access is not retried:
+      the command's writes are taken back and the clone becomes read-only
+      for the board. Writing commands are refused up front, reading commands
+      warn on STDERR only, and `karr sync` lifts the state once a push
+      lands. New `karr readonly [on|off] [--json]` shows or sets it by hand.
+      A rate limit, a bare 403 on the native transport, a ref-by-ref
+      refusal and a local permission error do not trigger it.
 
-    - `claim_timeout 0` and `lock_timeout 0` mean what `0s` means: claims,
-      respectively pick locks, never expire. The bare zero, which `karr config
-      set` accepts, was read back as the default (1h, 5m).
+    - Writing commands print their success line after the push and say
+      "(saved in this clone, not on the remote)" when the push failed. A
+      partly landed push records the refs that did land; a denied push names
+      the cards still only in this clone. Native-transport failures print
+      the message without the libgit2 stack trace.
 
-    - `karr create` never reuses the id of an existing card. With the id
-      counter behind the highest card id, the next create took that card's id
-      and replaced it. The allocator now starts past the highest existing
-      card, create writes its card only where none exists and takes another
-      id otherwise, and a pull moves a counter that has fallen behind.
+    - Without the git CLI (or with `KARR_NO_CLI_FALLBACK`) a push checks the
+      remote during the push, so a card another clone changed is refused as
+      stale, and a local remote this user cannot write is reported as denied.
 
-    - Without `HOME` in the environment (PowerShell and cmd on Windows), karr
-      takes the home directory from `USERPROFILE`: the ssh keys under `.ssh`
-      are found, and `karr skill --global` and karr-foundation's default
-      config path no longer die inside Path::Tiny. With neither set, they say
-      so in one line.
+    - Remote URL userinfo (passwords, tokens, also with a raw "@") never
+      reaches output, push failure reasons or `karr.readonly*` config.
 
-    - The git CLI fallback (fetch, push, the board probe, `ls-files`) collects
-      git's output in temporary files and waits for the process, instead of
-      selecting on pipes. On Windows, where select only works on sockets,
-      every fallback ran into its timeout and `KARR_TRANSPORT_TIMEOUT=0` never
-      returned. `karr-foundation` refuses to start a drain on Windows; `ask`,
-      `answer`, `chain` and `plan` are unaffected.
+    - Contended ref writes back off exponentially and keep trying for five
+      seconds.
 
-    - `karr` and `karr-foundation` start from Git Bash on Windows. There
-      `env perl` is the MSYS Perl of Git for Windows, which has none of karr's
-      modules, and the run died with "Can't locate App/karr/SyncGuard.pm". The
-      scripts now hand over to the Perl they were installed for. README has a
-      Windows section.
+    - `karr archive` and `karr delete` default `--claim` to `KARR_CLAIM`.
+      An expired claim does not count as the owner a `require_claim` column
+      needs. The activity log records who made a write, and a write over an
+      expired claim says "the claim stays on the card".
 
-    - On Windows a push to a remote whose push URL is a local path
-      (`remote.<name>.pushurl`, `url.<base>.pushInsteadOf`) wrote the board
-      into the fetch URL's repository instead: `C:\repo` was read as an
-      scp-style ssh address, so the guard for that case never applied.
+    - `claim_timeout 0` and `lock_timeout 0` mean never expire, like `0s`.
+      A blocked card is stored as `blocked: true` on every perl.
 
-    - On Windows karr's output no longer carries CRLF. `karr skill show`,
-      `karr get-refs` and `karr backup` redirected into a file are the bytes
-      karr holds, and `karr materialize` writes `config.yml` with LF like the
-      task files beside it.
+    - `karr-foundation` skips read-only boards, refuses ask, answer, plan
+      and chain on a read-only hub, reports a failed push of its refs on
+      STDERR, writes the TIMEOUT line for every run reaching `max_runtime`
+      and stops promptly on SIGTERM.
 
-    - `karr-foundation --status` works on Windows: the overview only reads,
-      and was refused along with the drain.
+    - The shipped karr skills say the board is the exchange between agents:
+      board writes and their push need no go-ahead, handoffs use
+      `--release`. README, POD and CONTEXT.md use `--release` likewise.
 
-    - The test suite runs on Windows (Strawberry Perl, Git for Windows):
-      `.gitattributes` pins LF, `t/lib/TestShell.pm` sends the sh-style setup
-      commands of the tests to Git's sh and works around three limits of
-      perl's process handling there, and the tests that need a drain, a POSIX
-      shell or a symlink skip.
-    - Requires Git::Native 0.007, Git::Libgit2 0.009 and Alien::Libgit2 0.004.
-    - A blocked card is stored as `blocked: true`, and `karr board --json`
-      shows the flag as true, on every perl: before perl 5.36, or with a
-      YAML::XS older than perl's core booleans, it came out as `blocked: 1`,
-      which kanban-md cannot read and skips the card for.
-    - karr-foundation writes "TIMEOUT after Ns" to .karr.log for every run
-      that reaches max_runtime, also when the wall clock gets there before
-      the alarm does.
+    - `ex/setup.sh` and the demo agents run with the perl named by `PERL`.
+
+    - Windows: `karr` and `karr-foundation` start from Git Bash, the home
+      directory falls back to `USERPROFILE`, the git CLI fallback no longer
+      selects on pipes, output carries no CRLF, a local-path push URL is
+      honoured, `karr-foundation --status` works (a drain is refused), and
+      the test suite runs there. It also passes in a container without init.
 
 0.602     2026-09-30 05:24:57Z
 
