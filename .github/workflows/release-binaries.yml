@@ -183,9 +183,13 @@ jobs:
           ./scripts/verify-binary.sh ./karrw.exe
           # HTTPS through libgit2 itself, with the CA bundle the exe carries:
           # no git CLI fallback, no store from the environment.
+          # Without an identity sync does nothing and exits 0, hence the config
+          # and the look at what arrived.
           work=$(mktemp -d) && cd "$work" && git init -q .
+          git config user.email ci@example.invalid && git config user.name ci
           git remote add origin https://github.com/Getty/karr.git
           env -u SSL_CERT_FILE -u SSL_CERT_DIR KARR_NO_CLI_FALLBACK=1 "$GITHUB_WORKSPACE/karr.exe" sync --pull
+          [ -n "$(git for-each-ref refs/karr)" ] || { echo "::error::nothing pulled over HTTPS"; exit 1; }
       - name: Build the installer
         run: |
           [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] || choco install innosetup -y --no-progress
