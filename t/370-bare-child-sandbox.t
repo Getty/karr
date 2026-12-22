@@ -104,6 +104,9 @@ sub run_helper {
     $out .= do { local $/; <$err> } // '';
     waitpid $pid, 0;
     chdir $old or die "chdir $old: $!";
+    # CRLF from a child on MSWin32. More than one CR: the helper prints what it
+    # read from its own child, CR and all, through a layer that adds another.
+    $out =~ s/\r+\n/\n/g;
     return $out;
 }
 
@@ -145,6 +148,7 @@ subtest 'the guard leaves a child\'s own -I first in @INC' => sub {
     my @got = <$o>;
     my $diag = do { local $/; <$err> } // '';
     waitpid $pid, 0;
+    s/\r\n/\n/g for @got;    # CRLF from a child on MSWin32
     chomp @got;
     is $got[0], $own, 'the -I directory of the command line comes first' or diag $diag;
     is $got[1], 'guarded', 'and the guard is loaded all the same';

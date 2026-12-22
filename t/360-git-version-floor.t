@@ -2,6 +2,11 @@
 use strict;
 use warnings;
 use Test::More;
+BEGIN {
+    plan skip_all => 'no git wrapper on MSWin32: perl starts git through '
+        . 'CreateProcess, which finds git.exe and never a script before it'
+        if $^O eq 'MSWin32';
+}
 use Cwd qw( abs_path );
 use Config;
 use File::Temp qw( tempdir );
@@ -24,9 +29,8 @@ my $bin = path( tempdir( CLEANUP => 1 ) );
 write_git_wrapper($bin);
 
 sub find_git {
-    my $name = $^O eq 'MSWin32' ? 'git.exe' : 'git';
     for my $dir ( split /\Q$Config::Config{path_sep}\E/, $ENV{PATH} // q{} ) {
-        my $candidate = path($dir)->child($name);
+        my $candidate = path($dir)->child('git');
         return "$candidate" if -x $candidate;
     }
     BAIL_OUT('git executable not found');
@@ -34,26 +38,6 @@ sub find_git {
 
 sub write_git_wrapper {
     my ($dir) = @_;
-    if ( $^O eq 'MSWin32' ) {
-        $dir->child('git.bat')->spew_utf8( <<'BAT' );
-@echo off
-setlocal
-set "all=%*"
-if "%~1"=="--version" (
-  echo git version %KARR_TEST_GIT_VERSION%
-  exit /b 0
-)
-:arg
-if "%~1"=="" goto delegate
-if "%~1"=="--batch-all-objects" exit /b 129
-shift
-goto arg
-:delegate
-"%KARR_TEST_REAL_GIT%" %all%
-BAT
-        return;
-    }
-
     my $wrapper = $dir->child('git');
     $wrapper->spew_utf8( <<'PERL' );
 #!/usr/bin/env perl

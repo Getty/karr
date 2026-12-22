@@ -68,6 +68,7 @@ my $out = do {
     $got .= do { local $/; <$err> } // '';
     waitpid $pid, 0;
     chdir $root or die "chdir $root: $!";
+    $got =~ s/\r\n/\n/g;    # CRLF from a child on MSWin32
     $got;
 };
 
