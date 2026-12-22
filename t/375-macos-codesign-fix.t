@@ -12,6 +12,8 @@ use File::Temp qw( tempdir );
 
 my $script = 'scripts/macos/codesign-fix.pl';
 plan skip_all => "no $script" unless -f $script;
+plan skip_all => 'perl cannot pack 64-bit integers (Q), the Mach-O fixture needs them'
+  unless eval { my $q = pack 'Q<', 0; 1 };
 
 sub segment {
   my ( $name, $fileoff, $filesize ) = @_;
