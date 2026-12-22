@@ -1,0 +1,24 @@
+---
+class: standard
+completed: 2026-12-22T09:54:25Z
+created: 2026-12-22T09:08:21Z
+id: 381
+priority: high
+started: 2026-12-22T09:54:25Z
+status: done
+tags:
+- tests
+- release
+title: t/375 dies on a perl without 64-bit integers
+updated: 2026-12-22T09:54:25Z
+---
+
+Smoke of 0.700 on perl 32int (i686, 4-byte IV), 2026-12-22: "Invalid type Q in pack at t/375-macos-codesign-fix.t line 18", exit 255, everything else passes. scripts/macos/codesign-fix.pl uses pack Q as well, but only ever runs on the 64-bit perl of the macOS build.
+
+Done looks like: t/375 skips with a reason where perl has no 64-bit integers and runs everywhere else; bin/smoke --perl 32int karr is green.
+
+t/375 now skips when perl cannot pack Q. Host: 11/11 pass. fleet-smoke-32int: skipped, exit 0. Uncommitted. Not run: full suite, bin/smoke --perl 32int karr.
+
+2026-12-22 09:09 Committed as 728d814, pushed. Verified in the 32int image: skipped with the reason, exit 0. Full 32int smoke running.
+
+2026-12-22 09:54 bin/smoke --perl 32int: PASS.
