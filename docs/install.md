@@ -34,17 +34,27 @@ scanner looking at every file. Later starts are fast.
 `karr-<version>-checksums.txt` holds the SHA256 of every asset. Download it
 beside your files and run:
 
+On Linux:
+
 ```bash
 sha256sum -c --ignore-missing karr-<version>-checksums.txt
-shasum -a 256 -c --ignore-missing karr-<version>-checksums.txt   # macOS
 ```
 
-The flag skips the assets you did not download.
+On macOS:
+
+```bash
+shasum -a 256 -c --ignore-missing karr-<version>-checksums.txt
+```
+
+The flag skips the assets you did not download. The raw programs keep the
+versioned name: rename them to `karr` (`karrw`), or take the archive, which
+holds them under that name.
 
 ### Linux binary
 
 `karr-<version>-linux-x86_64` and `karr-<version>-linux-aarch64`, each as a raw
-executable and a `.tar.gz`. `chmod +x` it and put it on your `PATH`.
+executable and a `.tar.gz`. `chmod +x` it and put it on your `PATH`. They are
+built against glibc 2.36 (Debian bookworm).
 
 The target needs the system libraries `libssl`, `libcrypto`, `libssh2`, `libz`
 and `libzstd`, present on any normal Linux.
@@ -63,6 +73,8 @@ xattr -d com.apple.quarantine karr
 ```
 
 Then move it to a directory on your `PATH`, for example `/usr/local/bin/karr`.
+
+For HTTPS see [CA certificates](#ca-certificates).
 
 ### Windows binary
 
@@ -88,10 +100,16 @@ A hook starts the program by name, for example in Claude Code's settings:
 { "type": "command", "command": "karrw board --compact" }
 ```
 
-[Git for Windows](https://gitforwindows.org/) must be installed. For HTTPS the
-programs carry Mozilla's CA certificates; set `SSL_CERT_FILE` or `SSL_CERT_DIR`
-to use your own instead, for example behind a proxy with a private CA. ssh
-remotes are not affected.
+[Git for Windows](https://gitforwindows.org/) must be installed. Uninstalling
+leaves the unpack cache, `%TEMP%\par-<user>`, which you may delete.
+
+### CA certificates
+
+The Windows and macOS programs carry Mozilla's CA certificates for HTTPS. To use
+your own, for example behind a proxy with a private CA, set `SSL_CERT_FILE` or
+`SSL_CERT_DIR`. If git names a store (`GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`,
+`http.sslCAInfo`, `http.sslCAPath`), karr leaves HTTPS to the `git` command,
+which uses it. ssh remotes are not affected.
 
 ## Windows from source
 

@@ -68,6 +68,14 @@ pp_args=(
   -a "share;lib/auto/share/dist/App-karr"
 )
 
+# libgit2 finds no CA store on Windows, nor on a Mac without Homebrew: carry
+# Mozilla's, where karr looks for it (App::karr::Git). Mozilla::CA is needed to
+# build, not to run karr. Linux uses the system's store.
+if [ -n "$windows" ] || [ "$(uname -s)" = Darwin ]; then
+  ca=$(perl -MMozilla::CA -e 'print Mozilla::CA::SSL_ca_file()' | tr -d '\r')
+  pp_args+=(-a "$ca;lib/karr-cacert.pem")
+fi
+
 if [ -z "$windows" ]; then
   PAR_VERBATIM=1 pp -o "$OUT" "${pp_args[@]}" bin/karr
   if [ "$(uname -s)" = Darwin ]; then
@@ -94,10 +102,6 @@ else
   # missing one.
   GUI_OUT="${KARR_BIN_GUI_OUT:-./karrw.exe}"
   pp_args+=(-M Win32)
-  # libgit2 finds no CA store on Windows: carry Mozilla's, where karr looks for
-  # it (App::karr::Git). Mozilla::CA is needed to build, not to run karr.
-  ca=$(perl -MMozilla::CA -e 'print Mozilla::CA::SSL_ca_file()' | tr -d '\r')
-  pp_args+=(-a "$ca;lib/karr-cacert.pem")
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   scan=$(cygpath -m "$work/scan.par")

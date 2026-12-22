@@ -10,8 +10,11 @@ The `macos` job of `.github/workflows/release-binaries.yml` builds arm64
 - **libgit2 is a share build** (`ALIEN_INSTALL_TYPE=share`).
 - **OpenSSL and libssh2 static.** No Homebrew libssh2 or libgit2 on the machine
   (Alien::Libgit2 then builds its bundled libssh2 into libgit2), and
-  `OPENSSL_ROOT_DIR` pointing at a directory that holds only the headers,
-  `libssl.a` and `libcrypto.a`. Dynamic ones would load from
+  `OPENSSL_ROOT_DIR` plus `PKG_CONFIG_PATH` pointing at a directory that holds
+  only the headers, `libssl.a`, `libcrypto.a` and `.pc` files for them. Every
+  Homebrew OpenSSL is unlinked and its dylibs renamed: `openssl` in the prefix
+  is openssl@4, and `OPENSSL_ROOT_DIR` alone did not stop a `-lcrypto` from
+  taking its dylib. Dynamic ones would load from
   `/opt/homebrew/...` by absolute path, which packing them with `pp -l` does not
   change.
 
@@ -33,3 +36,10 @@ The signature is not notarized: a downloaded file needs
 `otool -L` and the rpaths of the loader and every Mach-O file in the archive.
 Allowed are `/usr/lib`, `/System/Library` and `@rpath`-style references to files
 the archive carries.
+
+## HTTPS
+Not SecureTransport: Alien::Libgit2 builds with `-DUSE_HTTPS=OpenSSL` on every
+system (libgit2 picks SecureTransport only when `USE_HTTPS` is unset), so the
+system's trust store is not used. The static OpenSSL looks for certificates under the Homebrew prefix, which a
+Mac without Homebrew lacks: the binary carries Mozilla::CA's bundle, as on
+Windows (`windows.md`, `Git::_set_ca_bundle`).

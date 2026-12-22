@@ -38,13 +38,13 @@ jobs:
       image: ghcr.io/getty/dzil-perl:5.40
     steps:
       # fetch-depth 0: the version comes from the git tags.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with: { repository: Getty/p5-alien-libgit2, ref: main, fetch-depth: 0, path: p5-alien-libgit2 }
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with: { repository: Getty/p5-git-libgit2, ref: main, fetch-depth: 0, path: p5-git-libgit2 }
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with: { repository: Getty/p5-git-native, ref: main, fetch-depth: 0, path: p5-git-native }
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with: { repository: Getty/p5-moox-cmd, ref: main, fetch-depth: 0, path: p5-moox-cmd }
       - name: Build the dists
         env:
@@ -60,7 +60,7 @@ jobs:
               cp ./*.tar.gz "$GITHUB_WORKSPACE/dists/" )
           done
           ls -l dists
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: perl-dists, path: dists/, if-no-files-found: error }
 
   linux:
@@ -91,12 +91,12 @@ jobs:
         run: |
           apt-get update
           apt-get install -y cmake build-essential git curl unzip pkg-config libssh2-1-dev libssl-dev zlib1g-dev libzstd-dev
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ env.REF }}
       - name: Fix safe.directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: env.DEPS == 'main'
         with: { name: perl-dists, path: perl-dists }
       - name: Install Perl deps (Alien share build + PAR::Packer)
@@ -125,7 +125,7 @@ jobs:
             "$v" "$ARCH" "$(./scripts/check-binary-libs.sh --list)" > "pkg/$base/README"
           tar -C pkg -czf "dist-assets/$base.tar.gz" "$base"
           cp "$base" dist-assets/
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: 'asset-linux-${{ matrix.arch }}', path: dist-assets/, if-no-files-found: error }
 
   windows:
@@ -139,10 +139,10 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ env.REF }}
-      - uses: shogo82148/actions-setup-perl@v1
+      - uses: shogo82148/actions-setup-perl@5ea674d4659deeadfc66a192e90a239404c012f2 # v1.44.6
         with:
           perl-version: '5.42'
           distribution: strawberry
@@ -153,7 +153,7 @@ jobs:
         run: |
           $bin = Split-Path (Get-Command perl).Source
           "STRAWBERRY_PERL=$bin" >> $env:GITHUB_ENV
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: env.DEPS == 'main'
         with: { name: perl-dists, path: perl-dists }
       - name: Install Perl deps
@@ -188,7 +188,8 @@ jobs:
           work=$(mktemp -d) && cd "$work" && git init -q .
           git config user.email ci@example.invalid && git config user.name ci
           git remote add origin https://github.com/Getty/karr.git
-          env -u SSL_CERT_FILE -u SSL_CERT_DIR KARR_NO_CLI_FALLBACK=1 "$GITHUB_WORKSPACE/karr.exe" sync --pull
+          env -u SSL_CERT_FILE -u SSL_CERT_DIR -u GIT_SSL_CAINFO -u GIT_SSL_CAPATH \
+            GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null KARR_NO_CLI_FALLBACK=1 "$GITHUB_WORKSPACE/karr.exe" sync --pull
           [ -n "$(git for-each-ref refs/karr)" ] || { echo "::error::nothing pulled over HTTPS"; exit 1; }
       - name: Build the installer
         run: |
@@ -214,6 +215,16 @@ jobs:
           if (Test-Path "$dir\karr.exe") { throw "karr.exe still there after uninstall" }
           $path = [Environment]::GetEnvironmentVariable('Path', 'Machine')
           if ($path -like "*$dir*") { throw "install folder still on the machine PATH" }
+          # An entry the installer did not add stays, also across an update.
+          [Environment]::SetEnvironmentVariable('Path', "$path;$dir", 'Machine')
+          foreach ($i in 1, 2) {
+            $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/ALLUSERS' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "setup exit $($p.ExitCode)" }
+          }
+          $p = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "uninstall exit $($p.ExitCode)" }
+          $path = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+          if ($path -notlike "*$dir*") { throw "uninstall removed a PATH entry it had not added" }
       - name: Package
         run: |
           v="${RELEASE_TAG#v}"
@@ -227,7 +238,7 @@ jobs:
           cp karr.exe "dist-assets/$base.exe"
           cp karrw.exe "dist-assets/karrw-$v-windows-x64.exe"
           cp karr-*-windows-x64-setup.exe "dist-assets/$base-setup.exe"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: asset-windows-x64, path: dist-assets/, if-no-files-found: error }
 
   macos:
@@ -246,29 +257,72 @@ jobs:
     env:
       ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ env.REF }}
       # A perl of its own, not Homebrew's: nothing in the binary may need
       # Homebrew.
-      - uses: shogo82148/actions-setup-perl@v1
+      - uses: shogo82148/actions-setup-perl@5ea674d4659deeadfc66a192e90a239404c012f2 # v1.44.6
         with:
           perl-version: '5.40'
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: env.DEPS == 'main'
         with: { name: perl-dists, path: perl-dists }
       # libgit2 is a share build and links OpenSSL and libssh2 statically:
       # without a Homebrew libssh2 Alien::Libgit2 builds its bundled one, and
-      # OPENSSL_ROOT_DIR holding only the .a files makes cmake take those.
-      - name: Prepare static OpenSSL, hide Homebrew libgit2 and libssh2
+      # OpenSSL is the .a files and headers of openssl@3 in a directory of
+      # their own, named to cmake and pkg-config. Every Homebrew OpenSSL is
+      # unlinked and its dylibs renamed: openssl@4 is linked into the prefix,
+      # and a -lcrypto with that -L (from libssh2.pc) took its dylib.
+      - name: Prepare static OpenSSL, hide Homebrew OpenSSL, libgit2 and libssh2
         run: |
-          brew uninstall --ignore-dependencies libssh2 libgit2 || true
-          ssl=$(brew --prefix openssl@3)
-          mkdir -p "$RUNNER_TEMP/openssl/lib"
-          cp -R "$ssl/include" "$RUNNER_TEMP/openssl/include"
-          cp "$ssl/lib/libssl.a" "$ssl/lib/libcrypto.a" "$RUNNER_TEMP/openssl/lib/"
-          echo "OPENSSL_ROOT_DIR=$RUNNER_TEMP/openssl" >> "$GITHUB_ENV"
-          perl -V:useshrplib -V:libperl -V:prefix
+          set -euo pipefail
+          brew uninstall --ignore-dependencies libssh2 || true
+          brew uninstall --ignore-dependencies libgit2 || true
+          keg=$(brew --prefix openssl@3)
+          ssl="$RUNNER_TEMP/openssl"
+          mkdir -p "$ssl/lib/pkgconfig"
+          cp -R "$keg/include/" "$ssl/include"
+          cp "$keg/lib/libssl.a" "$keg/lib/libcrypto.a" "$ssl/lib/"
+          version=$("$keg/bin/openssl" version | awk '{print $2}')
+          pc() {
+            printf 'libdir=%s/lib\nincludedir=%s/include\nName: %s\nDescription: static OpenSSL\nVersion: %s\nCflags: -I${includedir}\n%s\n' \
+              "$ssl" "$ssl" "$1" "$version" "$2" > "$ssl/lib/pkgconfig/$1.pc"
+          }
+          pc libcrypto 'Libs: -L${libdir} -lcrypto'
+          pc libssl 'Requires: libcrypto
+          Libs: -L${libdir} -lssl'
+          pc openssl 'Requires: libssl libcrypto'
+          for k in "$(brew --cellar)"/openssl@*; do
+            brew unlink "${k##*/}"
+            for d in "$k"/*/lib/*.dylib; do
+              if [ -e "$d" ] || [ -L "$d" ]; then mv "$d" "$d.off"; fi
+            done
+          done
+          export OPENSSL_ROOT_DIR="$ssl" PKG_CONFIG_PATH="$ssl/lib/pkgconfig"
+          echo "OPENSSL_ROOT_DIR=$OPENSSL_ROOT_DIR" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+
+          # Fail here, not after the build, if a dylib would still win.
+          left=$(find "$(brew --prefix)/lib" -maxdepth 1 \( -name 'libssl*.dylib' -o -name 'libcrypto*.dylib' \))
+          [ -z "$left" ] || { echo "::error::OpenSSL dylibs still linked: $left"; exit 1; }
+          for lib in libssl libcrypto; do
+            dir=$(pkg-config --libs-only-L "$lib" | tr -d ' ')
+            [ "$dir" = "-L$ssl/lib" ] || { echo "::error::pkg-config finds $lib at $dir"; exit 1; }
+          done
+          mkdir "$RUNNER_TEMP/probe"
+          cat > "$RUNNER_TEMP/probe/CMakeLists.txt" <<'PROBE'
+          cmake_minimum_required(VERSION 3.15)
+          project(probe C)
+          find_package(OpenSSL REQUIRED)
+          foreach(lib IN ITEMS "${OPENSSL_SSL_LIBRARY}" "${OPENSSL_CRYPTO_LIBRARY}")
+            message(STATUS "OpenSSL library: ${lib}")
+            if(NOT lib MATCHES "/openssl/lib/lib(ssl|crypto)[.]a$")
+              message(FATAL_ERROR "cmake takes ${lib}, not the static archive")
+            endif()
+          endforeach()
+          PROBE
+          cmake -S "$RUNNER_TEMP/probe" -B "$RUNNER_TEMP/probe/build"
       - name: Install Perl deps
         run: |
           if [ "$DEPS" = main ]; then ./scripts/ci/install-deps.sh "$PWD/perl-dists"
@@ -282,6 +336,19 @@ jobs:
           ./scripts/verify-binary.sh "./$base"
           ./scripts/check-binary-libs.sh "./$base"
           codesign --verify --strict --verbose=2 "./$base"
+          # HTTPS through libgit2 itself, as on a Mac without Homebrew: its
+          # certificate directories moved away, no git CLI fallback, no store
+          # from the environment or git's config.
+          for d in "$(brew --prefix)"/etc/openssl@*; do mv "$d" "$d.off"; done
+          bin="$PWD/$base"
+          work=$(mktemp -d)
+          ( cd "$work" && git init -q . \
+              && git config user.email ci@example.invalid && git config user.name ci \
+              && git remote add origin https://github.com/Getty/karr.git \
+              && env -u SSL_CERT_FILE -u SSL_CERT_DIR -u GIT_SSL_CAINFO -u GIT_SSL_CAPATH \
+                   GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null KARR_NO_CLI_FALLBACK=1 "$bin" sync --pull \
+              && [ -n "$(git for-each-ref refs/karr)" ] ) \
+            || { echo "::error::nothing pulled over HTTPS"; exit 1; }
           mkdir -p "pkg/$base" dist-assets
           cp "$base" "pkg/$base/karr"
           cp LICENSE "pkg/$base/LICENSE"
@@ -289,7 +356,7 @@ jobs:
             "$v" "$ARCH" > "pkg/$base/README"
           tar -C pkg -czf "dist-assets/$base.tar.gz" "$base"
           cp "$base" dist-assets/
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: 'asset-macos-${{ matrix.arch }}', path: dist-assets/, if-no-files-found: error }
 
   # One checksums file over every asset that was built, and the upload. Runs
@@ -298,10 +365,8 @@ jobs:
     needs: [dists, linux, windows, macos]
     if: ${{ !cancelled() && needs.dists.result != 'failure' }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { pattern: 'asset-*', path: dist-assets, merge-multiple: true }
       - name: Checksums
         run: |
@@ -312,10 +377,20 @@ jobs:
           mv "$out" dist-assets/
           cat "dist-assets/$out"
           echo "CHECKSUMS=dist-assets/$out" >> "$GITHUB_ENV"
-      - uses: actions/upload-artifact@v7
-        with: { name: checksums, path: '${{ env.CHECKSUMS }}', if-no-files-found: error }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: checksums, path: '${{ env.CHECKSUMS }}', if-no-files-found: error, overwrite: true }
+
+  # The one job that may write to the repository, and only for a release.
+  release:
+    needs: publish
+    if: ${{ !cancelled() && github.event_name == 'release' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: '{asset-*,checksums}', path: dist-assets, merge-multiple: true }
       - name: Attach to the release
-        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$RELEASE_TAG" dist-assets/* --clobber --repo "$GITHUB_REPOSITORY"

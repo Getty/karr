@@ -37,5 +37,5 @@ fi
 
 cpanm --notest --installdeps .
 cpanm --notest PAR::Packer
-# The CA bundle the Windows programs carry.
-case "$(uname -s)" in MINGW*|MSYS*) cpanm --notest Mozilla::CA ;; esac
+# The CA bundle the Windows and macOS programs carry.
+case "$(uname -s)" in MINGW*|MSYS*|Darwin) cpanm --notest Mozilla::CA ;; esac
