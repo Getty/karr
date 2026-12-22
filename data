@@ -1,0 +1,20 @@
+---
+class: standard
+completed: 2026-12-22T06:26:49Z
+created: 2026-12-22T05:15:02Z
+id: 379
+priority: high
+started: 2026-12-22T06:26:49Z
+status: done
+tags:
+- release
+- docs
+title: README down to the essentials, details in docs/
+updated: 2026-12-22T06:26:49Z
+---
+
+Maintainer, 2026-12-22, for 0.700: README.md has 1516 lines. Compress it to the essentials (about 200 lines); details go into a few files under docs/, compressed as well. Starts once k377 and k363/k378 are on main.
+
+2026-12-22 06:22 Done: README 1516 -> 138 lines; details in docs/{commands,multi-agent,foundation,storage,docker}.md; wrong statements in README/POD fixed. Must land together with k363: main's release-binaries.yml greps README.md for the runtime libs, k363 greps docs/install.md, which also this README links. Checks: quick start pasted in a scratch clone, links/anchors 0 bad, podcheck OK, 11 doc tests (169) pass, full suite not run. Commit-ready, uncommitted.
+
+2026-12-22 06:26 Committed as 20b77cd, pushed to main. Release only together with k363: README links docs/install.md, which comes with that branch.
