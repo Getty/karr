@@ -1,0 +1,18 @@
+---
+class: standard
+completed: 2026-12-22T07:58:33Z
+created: 2026-12-22T04:50:20Z
+id: 378
+priority: high
+started: 2026-12-22T07:58:33Z
+status: done
+tags:
+- release
+- macos
+title: Standalone macOS binary in the release workflow
+updated: 2026-12-22T07:58:33Z
+---
+
+Maintainer, 2026-12-22: ship a macOS binary with 0.700 if it works. Build with pp on GitHub macOS runners, check that it needs nothing from Homebrew, attach it to the release next to the Linux ones, document it.
+
+2026-12-22 07:57 On main as of d29707d. GitHub trial run 51003202197 green on every platform (linux x86_64/aarch64, windows x64 with installer, macos arm64/x86_64); independent review done, findings fixed.
