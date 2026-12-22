@@ -124,4 +124,22 @@ subtest 'a bare bin/karr child aimed at a scratch repository elsewhere still wor
     is board_refs(), $before, "the checkout's refs/karr* are untouched";
 };
 
+# The guard must not outrank what a test hands its child on the command line.
+# It used to travel as -I<lib> in PERL5OPT, which perl puts ahead of the
+# command line's -I: under `prove -b` the child then found blib/lib's shipped
+# share dir and modules before the test's own. From a checkout only the order
+# of @INC shows that, so it is what this checks.
+subtest 'the guard leaves a child\'s own -I first in @INC' => sub {
+    my $own = tempdir( CLEANUP => 1 );
+    my $err = gensym;
+    my $pid = open3( undef, my $o, $err, $^X, "-I$own", '-e',
+        'print "$INC[0]\n", ( $INC{"TestSandbox.pm"} ? "guarded" : "bare" ), "\n"' );
+    my @got = <$o>;
+    my $diag = do { local $/; <$err> } // '';
+    waitpid $pid, 0;
+    chomp @got;
+    is $got[0], $own, 'the -I directory of the command line comes first' or diag $diag;
+    is $got[1], 'guarded', 'and the guard is loaded all the same';
+};
+
 done_testing;

@@ -27,6 +27,7 @@ use warnings;
 # from TestKarr's subprocess path guards the same set rather than its own
 # working directory, which is the repository it is meant to work on.
 
+use Config ();
 use Cwd qw( abs_path getcwd );
 use File::Basename qw( dirname );
 use File::Spec;
@@ -112,11 +113,15 @@ sub check_dir {
 # k370: the guard has to reach every karr process a test run starts, not only
 # the ones TestKarr starts itself -- some seventy test files run bin/karr (or
 # bin/karr-foundation, which starts karr) through system, open3 or backticks.
-# Loading this module therefore also puts `-I<lib> -I<t/lib> -MTestSandbox` in
-# PERL5OPT, which every child perl reads, so each of them loads the guard and
-# guards the same protected set (KARR_TEST_PROTECTED_GITDIRS, set above) rather
-# than its own working directory. Absolute paths, because a child chdirs.
-# A test that sets PERL5OPT for one child has to keep $ENV{PERL5OPT} in it.
+# Loading this module therefore also puts `-MTestSandbox` in PERL5OPT, which
+# every child perl reads, and <lib> and <t/lib> in PERL5LIB, so each of them
+# loads the guard and guards the same protected set (KARR_TEST_PROTECTED_GITDIRS,
+# set above) rather than its own working directory. Absolute paths, because a
+# child chdirs. PERL5LIB and never -I in PERL5OPT: perl puts the latter ahead
+# of the -I on the child's command line, so a test's own lib or share dir
+# would lose to the tree's (blib/lib and its shipped skills under `prove -b`).
+# A test that sets PERL5OPT or PERL5LIB for one child has to keep the
+# inherited value in it.
 sub _export_child_guard {
     ( my $lib = $INC{'App/karr/Git.pm'} // '' ) =~ s{[/\\]?App[/\\]karr[/\\]Git\.pm\z}{};
     $lib = abs_path($lib) if length $lib;
@@ -124,13 +129,9 @@ sub _export_child_guard {
     return unless length $lib;
     my $opt = $ENV{PERL5OPT} // '';
     return if $opt =~ /(?:\A|\s)-MTestSandbox(?:\s|\z)/;
-    # PERL5OPT is split on whitespace; a path with one cannot be passed on.
-    if ( grep { /\s/ } $lib, $tlib ) {
-        warn "TestSandbox (k370): not guarding child perls: whitespace in '$lib' or '$tlib'\n";
-        return;
-    }
-    $ENV{PERL5OPT} = join ' ', "-I$lib", "-I$tlib", '-MTestSandbox',
-        ( length $opt ? $opt : () );
+    $ENV{PERL5LIB} = join $Config::Config{path_sep}, $lib, $tlib,
+        grep { length } $ENV{PERL5LIB} // ();
+    $ENV{PERL5OPT} = join ' ', '-MTestSandbox', ( length $opt ? $opt : () );
     return;
 }
 _export_child_guard();

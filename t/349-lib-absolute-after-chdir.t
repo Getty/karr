@@ -52,8 +52,9 @@ for my $mode ( 0, 1 ) {
         # mask the bug in the child: drop this tree from it.
         local $ENV{PERL5LIB} = join $Config::Config{path_sep},
             grep { $_ ne $LIB } split /\Q$Config::Config{path_sep}\E/, $ENV{PERL5LIB} // '';
-        # Likewise the absolute -I lib that TestSandbox (k370) puts in PERL5OPT
-        # for child perls. The child loads TestKarr, which sets it up again.
+        # TestSandbox (k370) puts that lib in PERL5LIB too, and skips doing so
+        # again while PERL5OPT names it: drop PERL5OPT as well, so the child,
+        # which loads TestKarr, sets the guard up afresh.
         delete local $ENV{PERL5OPT};
         my $repo = tempdir( CLEANUP => 1 );
         system( 'git', '-C', $repo, 'init', '-q' ) == 0 or BAIL_OUT('git init');
