@@ -88,9 +88,10 @@ A hook starts the program by name, for example in Claude Code's settings:
 { "type": "command", "command": "karrw board --compact" }
 ```
 
-[Git for Windows](https://gitforwindows.org/) must be installed. Over HTTPS the
-bundled libgit2 finds no CA store: karr then falls back to the `git` command, or
-set `SSL_CERT_FILE` to a CA bundle. ssh remotes are not affected.
+[Git for Windows](https://gitforwindows.org/) must be installed. For HTTPS the
+programs carry Mozilla's CA certificates; set `SSL_CERT_FILE` or `SSL_CERT_DIR`
+to use your own instead, for example behind a proxy with a private CA. ssh
+remotes are not affected.
 
 ## Windows from source
 

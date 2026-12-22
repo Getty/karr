@@ -317,7 +317,34 @@ sub _repo {
     return undef unless $self->is_repo;
     $self->{_repo} = Git::Native->open_ext( $self->dir->stringify );
     _apply_native_transport_timeouts();
+    _apply_ca_bundle();
     return $self->{_repo};
+}
+
+# The Windows binaries carry a CA bundle (build-binary.sh), because their
+# libgit2 finds no CA store and HTTPS would otherwise work only through the git
+# CLI fallback. A store the user names in the environment wins. The setting is
+# global to libgit2, so once per process.
+my $CA_BUNDLE_APPLIED;
+
+sub _apply_ca_bundle {
+    _set_ca_bundle() unless $CA_BUNDLE_APPLIED++;
+    return;
+}
+
+sub _set_ca_bundle {
+    return unless $^O eq 'MSWin32';
+    return if grep { defined && length } @ENV{qw( SSL_CERT_FILE SSL_CERT_DIR )};
+    my ($bundle) = grep { -f } map { "$_/karr-cacert.pem" } grep { !ref } @INC;
+    return unless defined $bundle;
+
+    # A refusal (-1) or a Git::Libgit2 without the call leaves HTTPS where it
+    # was: the CLI fallback takes it.
+    eval {
+        Git::Libgit2::FFI::git_libgit2_opts_str_str(
+            Git::Libgit2::GIT_OPT_SET_SSL_CERT_LOCATIONS(), $bundle, undef );
+    };
+    return;
 }
 
 # KARR_TRANSPORT_TIMEOUT used to bound _cli_transport and nothing else, and the

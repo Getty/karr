@@ -118,15 +118,15 @@ jobs:
             grep -qF "\`$lib\`" docs/install.md \
               || { printf '::error::docs/install.md does not list runtime lib %s\n' "$lib" >&2; exit 1; }
           done
-          mkdir -p "pkg/$base" assets
+          mkdir -p "pkg/$base" dist-assets
           cp "$base" "pkg/$base/karr"
           cp LICENSE "pkg/$base/LICENSE"
           printf 'karr %s (linux-%s)\nRuntime libs required on target: %s\nhttps://github.com/Getty/karr\n' \
             "$v" "$ARCH" "$(./scripts/check-binary-libs.sh --list)" > "pkg/$base/README"
-          tar -C pkg -czf "assets/$base.tar.gz" "$base"
-          cp "$base" assets/
+          tar -C pkg -czf "dist-assets/$base.tar.gz" "$base"
+          cp "$base" dist-assets/
       - uses: actions/upload-artifact@v7
-        with: { name: 'asset-linux-${{ matrix.arch }}', path: assets/, if-no-files-found: error }
+        with: { name: 'asset-linux-${{ matrix.arch }}', path: dist-assets/, if-no-files-found: error }
 
   windows:
     needs: dists
@@ -181,6 +181,11 @@ jobs:
           export PATH="/usr/bin:/cmd:/c/Windows/System32"
           ./scripts/verify-binary.sh ./karr.exe
           ./scripts/verify-binary.sh ./karrw.exe
+          # HTTPS through libgit2 itself, with the CA bundle the exe carries:
+          # no git CLI fallback, no store from the environment.
+          work=$(mktemp -d) && cd "$work" && git init -q .
+          git remote add origin https://github.com/Getty/karr.git
+          env -u SSL_CERT_FILE -u SSL_CERT_DIR KARR_NO_CLI_FALLBACK=1 "$GITHUB_WORKSPACE/karr.exe" sync --pull
       - name: Build the installer
         run: |
           [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] || choco install innosetup -y --no-progress
@@ -210,16 +215,16 @@ jobs:
           v="${RELEASE_TAG#v}"
           [ -n "$v" ] || v=$(sed -n "s/^our \$VERSION = '\([^']*\)';.*/\1/p" lib/App/karr.pm)
           base="karr-$v-windows-x64"
-          mkdir -p "pkg/$base" assets
+          mkdir -p "pkg/$base" dist-assets
           cp karr.exe karrw.exe LICENSE "pkg/$base/"
           printf 'karr %s (windows-x64)\r\nkarr.exe for shells, karrw.exe for agent hooks (no console window).\r\nhttps://github.com/Getty/karr\r\n' \
             "$v" > "pkg/$base/README.txt"
-          ( cd pkg && 7z a -tzip "../assets/$base.zip" "$base" >/dev/null )
-          cp karr.exe "assets/$base.exe"
-          cp karrw.exe "assets/karrw-$v-windows-x64.exe"
-          cp karr-*-windows-x64-setup.exe "assets/$base-setup.exe"
+          ( cd pkg && 7z a -tzip "../dist-assets/$base.zip" "$base" >/dev/null )
+          cp karr.exe "dist-assets/$base.exe"
+          cp karrw.exe "dist-assets/karrw-$v-windows-x64.exe"
+          cp karr-*-windows-x64-setup.exe "dist-assets/$base-setup.exe"
       - uses: actions/upload-artifact@v7
-        with: { name: asset-windows-x64, path: assets/, if-no-files-found: error }
+        with: { name: asset-windows-x64, path: dist-assets/, if-no-files-found: error }
 
   macos:
     needs: dists
@@ -273,15 +278,15 @@ jobs:
           ./scripts/verify-binary.sh "./$base"
           ./scripts/check-binary-libs.sh "./$base"
           codesign --verify --strict --verbose=2 "./$base"
-          mkdir -p "pkg/$base" assets
+          mkdir -p "pkg/$base" dist-assets
           cp "$base" "pkg/$base/karr"
           cp LICENSE "pkg/$base/LICENSE"
           printf 'karr %s (macos-%s)\nDownloaded with a browser? Run: xattr -d com.apple.quarantine karr\nhttps://github.com/Getty/karr\n' \
             "$v" "$ARCH" > "pkg/$base/README"
-          tar -C pkg -czf "assets/$base.tar.gz" "$base"
-          cp "$base" assets/
+          tar -C pkg -czf "dist-assets/$base.tar.gz" "$base"
+          cp "$base" dist-assets/
       - uses: actions/upload-artifact@v7
-        with: { name: 'asset-macos-${{ matrix.arch }}', path: assets/, if-no-files-found: error }
+        with: { name: 'asset-macos-${{ matrix.arch }}', path: dist-assets/, if-no-files-found: error }
 
   # One checksums file over every asset that was built, and the upload. Runs
   # when a platform failed too: the assets of the others still ship.
@@ -293,20 +298,20 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
-        with: { pattern: 'asset-*', path: assets, merge-multiple: true }
+        with: { pattern: 'asset-*', path: dist-assets, merge-multiple: true }
       - name: Checksums
         run: |
           v="${RELEASE_TAG#v}"
-          [ -n "$v" ] || v=$(ls assets | sed -nE 's/^karr-(.*)-(linux|windows|macos)-.*/\1/p' | head -1)
+          [ -n "$v" ] || v=$(ls dist-assets | sed -nE 's/^karr-(.*)-(linux|windows|macos)-.*/\1/p' | head -1)
           out="karr-$v-checksums.txt"
-          ( cd assets && sha256sum -- * ) > "$out"
-          mv "$out" assets/
-          cat "assets/$out"
-          echo "CHECKSUMS=assets/$out" >> "$GITHUB_ENV"
+          ( cd dist-assets && sha256sum -- * ) > "$out"
+          mv "$out" dist-assets/
+          cat "dist-assets/$out"
+          echo "CHECKSUMS=dist-assets/$out" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7
         with: { name: checksums, path: '${{ env.CHECKSUMS }}', if-no-files-found: error }
       - name: Attach to the release
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE_TAG" assets/* --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$RELEASE_TAG" dist-assets/* --clobber --repo "$GITHUB_REPOSITORY"

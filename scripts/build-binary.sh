@@ -94,6 +94,10 @@ else
   # missing one.
   GUI_OUT="${KARR_BIN_GUI_OUT:-./karrw.exe}"
   pp_args+=(-M Win32)
+  # libgit2 finds no CA store on Windows: carry Mozilla's, where karr looks for
+  # it (App::karr::Git). Mozilla::CA is needed to build, not to run karr.
+  ca=$(perl -MMozilla::CA -e 'print Mozilla::CA::SSL_ca_file()' | tr -d '\r')
+  pp_args+=(-a "$ca;lib/karr-cacert.pem")
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   scan=$(cygpath -m "$work/scan.par")

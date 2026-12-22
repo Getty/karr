@@ -49,8 +49,10 @@ byte-identical afterwards.
   `Win32::SetChildShowWindow(0)` around the git spawn when
   `Win32::GetConsoleCP` is 0 (karrw). `t/374` checks the decision everywhere;
   the windows themselves only a Windows measurement shows.
-- **HTTPS.** The bundled libgit2 (Strawberry's OpenSSL) finds no CA store.
-  `SSL_CERT_FILE` in the environment helps; otherwise only the CLI fallback works.
+- **HTTPS.** The bundled libgit2 (Strawberry's OpenSSL) finds no CA store, so
+  the exes carry Mozilla::CA's bundle as `karr-cacert.pem` and
+  `Git::_set_ca_bundle` hands it to libgit2 (`GIT_OPT_SET_SSL_CERT_LOCATIONS`)
+  unless `SSL_CERT_FILE` or `SSL_CERT_DIR` is set (`t/376`).
 - **MSYS argument rewriting.** An argument starting with `/` becomes a path
   (`MSYS2_ARG_CONV_EXCL='*'`, or `-D`/`-O` instead of `/D`/`/O`). Windows perl
   returns CRLF in `$(...)`.
@@ -58,7 +60,3 @@ byte-identical afterwards.
   aborts with rc=5; the installer ends the running karr.
 - **Two PAR caches.** karr.exe and karrw.exe each unpack their own, so the
   installer warms both.
-
-## Open
-- HTTPS CA store: a second step, once Git::Libgit2 has a setter for the CA file
-  (its card k26).

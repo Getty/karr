@@ -13,10 +13,12 @@ dists="${1:-}"
 export TAR_OPTIONS="${TAR_OPTIONS:---warning=no-unknown-keyword}"
 [ "$(uname -s)" = Darwin ] && unset TAR_OPTIONS    # bsdtar does not know it
 
-# ALIEN_INSTALL_TYPE=share must apply to libgit2 only: build tools such as
-# Alien::cmake3 use the installed cmake, and FFI::Platypus its usual libffi.
-# So those go first, without it.
-cpanm --notest Alien::cmake3 Alien::Build FFI::Platypus
+# ALIEN_INSTALL_TYPE=share is for what ends up in the binary, not for build
+# tools: Alien::cmake3 must use the installed cmake, so it goes first, without
+# it. Everything installed under share builds from source -- libgit2, and the
+# libffi that FFI::Platypus links, which would otherwise be a runtime library
+# the target has to have.
+cpanm --notest Alien::cmake3 Alien::Build
 
 if [ -n "$dists" ]; then
   tarball() {
@@ -27,7 +29,7 @@ if [ -n "$dists" ]; then
   alien=$(tarball Alien-Libgit2); lib=$(tarball Git-Libgit2)
   native=$(tarball Git-Native); cmd=$(tarball MooX-Cmd)
   ALIEN_INSTALL_TYPE=share cpanm --notest "$alien"
-  cpanm --notest "$lib"
+  ALIEN_INSTALL_TYPE=share cpanm --notest "$lib"
   cpanm --notest "$native" "$cmd"
 else
   ALIEN_INSTALL_TYPE=share cpanm --notest Alien::Libgit2 Git::Libgit2 Git::Native
@@ -35,3 +37,5 @@ fi
 
 cpanm --notest --installdeps .
 cpanm --notest PAR::Packer
+# The CA bundle the Windows programs carry.
+case "$(uname -s)" in MINGW*|MSYS*) cpanm --notest Mozilla::CA ;; esac
