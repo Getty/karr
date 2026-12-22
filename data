@@ -1,0 +1,19 @@
+---
+class: standard
+completed: 2026-12-22T06:13:58Z
+created: 2026-12-22T04:50:12Z
+id: 377
+priority: high
+started: 2026-12-22T06:13:58Z
+status: done
+tags:
+- release
+title: 'Release audit for 0.700: requirements and version'
+updated: 2026-12-22T06:13:58Z
+---
+
+Maintainer, 2026-12-22: the next version is 0.700 instead of 0.603. Set it everywhere, and audit cpanfile against what lib/, bin/ and t/ load (phases, minimum versions, pins of our own dists, perl floor).
+
+Version 0.700 in lib/, bin/, ADR 0008/0009; cpanfile audited (Errno dropped, Symbol moved to test, test core modules and Role::Tiny added, pins MooX::Cmd 1.002, JSON::MaybeXS 1.004, Path::Tiny 0.065, YAML::XS 0.67); Git.pm reads the push URL through Git::Libgit2::FFI::git_remote_pushurl; stale Windows install lines removed. Checks: prove t/ 293 files PASS, push/sync subset rerun after the Git.pm change PASS, dzil build App-karr 0.700 ok, bin/smoke perl 5.20 and 5.40 PASS. Uncommitted.
+
+2026-12-22 06:13 Committed as 55e913b, pushed to main. Hub check on this tree: t/ green (six files repeated after /tmp had run full), smoke PASS on 5.20 and 5.40.
