@@ -36,6 +36,13 @@ use App::karr::Git;
 
 our $ENV_KEY = 'KARR_TEST_PROTECTED_GITDIRS';
 
+# k382: the first line of the exported value, dropped by the reader. Windows
+# removes a variable set to the empty string, which would turn "computed,
+# nothing to protect" (an unpacked dist, outside any repository) into "not
+# computed", and a child would then protect its own working directory. A git
+# directory is an absolute path, so none is ever equal to this.
+my $MARK = '-';
+
 our @PROTECTED;
 
 # The git common directory of the repository $dir is in (walking up, the same
@@ -64,14 +71,14 @@ sub _protect {
     for my $g ( grep { defined && length } @gitdirs ) {
         push @PROTECTED, $g unless grep { $_ eq $g } @PROTECTED;
     }
-    $ENV{$ENV_KEY} = join "\n", @PROTECTED;
+    $ENV{$ENV_KEY} = join "\n", $MARK, @PROTECTED;
     return;
 }
 
 # The protected set: inherited from a parent test process when it set one,
 # else computed here, at load time, before anything has chdir'ed.
 if ( exists $ENV{$ENV_KEY} ) {
-    _protect( split /\n/, $ENV{$ENV_KEY} );
+    _protect( grep { $_ ne $MARK } split /\n/, $ENV{$ENV_KEY} );
 }
 else {
     _protect(

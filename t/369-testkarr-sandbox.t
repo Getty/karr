@@ -57,20 +57,26 @@ my $TLIB = "$root/t/lib";
 # it loads TestKarr there and runs `karr create probe --body x` in $target.
 # The protected set it inherited from this process (the real checkout) is
 # dropped, so the helper computes its own from where it starts.
-sub helper {
-    my ( $cwd, $target, %opt ) = @_;
-    my $code = <<'PERL';
+# It goes to the child as a file, never through -e: on MSWin32 perl joins a
+# list-form pipe open into one command line for cmd.exe, which drops what
+# follows a newline (k358).
+my $code = <<'PERL';
 use strict; use warnings;
 BEGIN { open STDERR, '>&', \*STDOUT or die "dup: $!" }
 use TestKarr qw( run_karr );
 my $r = run_karr( $ARGV[0], 'create', 'probe', '--body', 'x' );
 print "exit=$r->{exit}\n", $r->{stdout}, $r->{stderr};
 PERL
+my $code_file = "$work/helper.pl";
+path($code_file)->spew_utf8($code);
+
+sub helper {
+    my ( $cwd, $target, %opt ) = @_;
     my $old = getcwd();
     chdir $cwd or die "chdir $cwd: $!";
     delete local $ENV{KARR_TEST_PROTECTED_GITDIRS};
     local $ENV{KARR_TEST_SUBPROC} = $opt{subproc} ? 1 : 0;
-    open my $fh, '-|', $^X, "-I$LIB", "-I$TLIB", '-e', $code, $target
+    open my $fh, '-|', $^X, "-I$LIB", "-I$TLIB", $code_file, $target
         or die "start helper: $!";
     my $out = do { local $/; <$fh> } // '';
     close $fh;

@@ -62,25 +62,33 @@ use Symbol qw( gensym );
 my ( $how, $lib, $bin, $dir ) = @ARGV;
 chdir '.' or die;
 my @cmd = ( $^X, "-I$lib", $bin, '--dir', $dir, 'create', 'probe', '--body', 'x' );
+# This file is not under t/, so TestShell leaves its command lines to the
+# platform's shell, and cmd.exe knows no single quotes.
+my $q = $^O eq 'MSWin32' ? '"' : "'";
+my $line = "$q$^X$q -I$q$lib$q $q$bin$q --dir $q$dir$q create probe --body x 2>&1";
 my $out;
 if ( $how eq 'open3' ) {
-    my $err = gensym;
-    my $pid = open3( undef, my $o, $err, @cmd );
+    # One pipe for both: draining stderr second can hang on MSWin32.
+    my $pid = open3( undef, my $o, undef, @cmd );
     $out = do { local $/; <$o> } // '';
-    $out .= do { local $/; <$err> } // '';
     waitpid $pid, 0;
 }
 elsif ( $how eq 'backticks' ) {
-    $out = `'$^X' -I'$lib' '$bin' --dir '$dir' create probe --body x 2>&1`;
+    $out = `$line`;
 }
 else {
     $out = '';
-    open my $fh, '-|', "'$^X' -I'$lib' '$bin' --dir '$dir' create probe --body x 2>&1" or die $!;
+    open my $fh, '-|', $line or die $!;
     $out = do { local $/; <$fh> };
     close $fh;
 }
 print $out;
 PERL
+# As a file, never through -e: MSWin32 mangles the quotes of a multi-line one.
+my $helper_file = "$work/helper.pl";
+open my $hfh, '>', $helper_file or die "open $helper_file: $!";
+print {$hfh} $helper;
+close $hfh or die "close $helper_file: $!";
 
 sub run_helper {
     my ( $how, $target ) = @_;
@@ -90,7 +98,7 @@ sub run_helper {
     # out its own from where it starts, as a test file started in a checkout.
     delete local $ENV{KARR_TEST_PROTECTED_GITDIRS};
     my $err = gensym;
-    my $pid = open3( undef, my $o, $err, $^X, "-I$LIB", "-I$TLIB", '-e', $helper,
+    my $pid = open3( undef, my $o, $err, $^X, "-I$LIB", "-I$TLIB", $helper_file,
         $how, $LIB, $BIN, $target );
     my $out = do { local $/; <$o> } // '';
     $out .= do { local $/; <$err> } // '';
@@ -133,7 +141,7 @@ subtest 'the guard leaves a child\'s own -I first in @INC' => sub {
     my $own = tempdir( CLEANUP => 1 );
     my $err = gensym;
     my $pid = open3( undef, my $o, $err, $^X, "-I$own", '-e',
-        'print "$INC[0]\n", ( $INC{"TestSandbox.pm"} ? "guarded" : "bare" ), "\n"' );
+        'print $INC[0], chr(10), ( $INC{q(TestSandbox.pm)} ? q(guarded) : q(bare) ), chr(10)' );
     my @got = <$o>;
     my $diag = do { local $/; <$err> } // '';
     waitpid $pid, 0;
