@@ -13,7 +13,8 @@
 ; Installs for all users (Program Files, Path in HKLM) or, with /CURRENTUSER or
 ; the dialog's choice, for the current user only (%LOCALAPPDATA%\Programs, Path
 ; in HKCU). Either way the install folder goes onto that Path once, and the
-; uninstaller takes exactly that entry out again.
+; uninstaller takes that entry out again -- only if Setup added it, which it
+; remembers in the registry across updates.
 
 #ifndef AppVersion
   #error Pass the version: ISCC -DAppVersion=<version> karr.iss
@@ -73,6 +74,9 @@ Filename: "{app}\karrw.exe"; Parameters: "--version"; StatusMsg: "Preparing karr
 const
   MachineEnvKey = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment';
   UserEnvKey = 'Environment';
+  { Under HKLM or HKCU as the Path is; PathAdded holds the folder Setup put
+    on it. }
+  OwnKey = 'Software\karr';
 
 function EnvRoot: Integer;
 begin
@@ -131,9 +135,10 @@ begin
     Path := Path + ';' + Dir;
   { REG_EXPAND_SZ, the type Windows gives Path: written as REG_SZ, the
     %SystemRoot% entries in a machine Path would stop resolving. }
-  if RegWriteExpandStringValue(EnvRoot, EnvKey, 'Path', Path) then
-    Log('Added ' + Dir + ' to Path')
-  else
+  if RegWriteExpandStringValue(EnvRoot, EnvKey, 'Path', Path) then begin
+    RegWriteStringValue(EnvRoot, OwnKey, 'PathAdded', Dir);
+    Log('Added ' + Dir + ' to Path');
+  end else
     Log('Could not add ' + Dir + ' to Path');
 end;
 
@@ -141,10 +146,17 @@ end;
   other entries keep their text and their order. }
 procedure RemoveFromPath;
 var
-  Wrapped, Dir: String;
+  Wrapped, Dir, Added: String;
   P, Len: Integer;
 begin
   Dir := ExpandConstant('{app}');
+  if not RegQueryStringValue(EnvRoot, OwnKey, 'PathAdded', Added)
+    or (CompareText(Added, Dir) <> 0) then begin
+    Log('Setup did not add ' + Dir + ' to Path');
+    exit;
+  end;
+  RegDeleteValue(EnvRoot, OwnKey, 'PathAdded');
+  RegDeleteKeyIfEmpty(EnvRoot, OwnKey);
   Wrapped := ';' + ReadPath + ';';
   P := FindEntry(Wrapped, Dir, Len);
   if P = 0 then begin
