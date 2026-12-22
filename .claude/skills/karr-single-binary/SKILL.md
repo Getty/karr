@@ -1,6 +1,6 @@
 ---
 name: karr-single-binary
-description: Use when packaging the karr CLI into a single distributable binary, or benchmarking such a binary against the perl CLI — pp / PAR::Packer, staticperl, standalone/single-file build, "no perl on the target", cold-start pick/move/claim timing, and the Windows route (karr.exe, pp --gui, bundled DLLs, Inno Setup installer). Covers the libgit2 FFI-dlopen trap and the dynamically loaded App::karr::Cmd::* classes that a packer's scanner never sees.
+description: Use when packaging the karr CLI into a single distributable binary, or benchmarking such a binary against the perl CLI — pp / PAR::Packer, staticperl, standalone/single-file build, "no perl on the target", cold-start pick/move/claim timing, the Windows route (karr.exe, karrw.exe, bundled DLLs, Inno Setup installer) and the macOS route (codesign, otool). Covers the libgit2 FFI-dlopen trap and the dynamically loaded App::karr::Cmd::* classes that a packer's scanner never sees.
 ---
 
 # Packing karr into a single binary
@@ -76,7 +76,10 @@ skill` action and `karr init --claude-skill` die with `Could not find
 `scripts/verify-binary.sh`'s trap 3 — install the skills into a throwaway
 project and byte-compare them against `share/` — that actually catches it.
 
-**Windows** (`karr.exe`, DLL bundling, installer, Windows traps): `references/windows.md`.
+**Windows** (`karr.exe` and `karrw.exe`, DLL bundling, installer, Windows traps): `references/windows.md`.
+**macOS** (static OpenSSL and libssh2, ad-hoc signature, library check): `references/macos.md`.
+**CI:** `.github/workflows/release-binaries.yml` builds all platforms; started by hand it
+stores artifacts only.
 "This machine" and the runbook below describe the Linux route.
 
 ## This machine — verified start state

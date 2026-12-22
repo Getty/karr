@@ -1,11 +1,14 @@
-; Inno Setup script for the Windows installer of karr.exe (Inno Setup 6.3 or
-; later, 7.x included). scripts/windows/build-installer.sh runs the compiler
+; Inno Setup script for the Windows installer of karr.exe and karrw.exe (Inno
+; Setup 6.3 or later, 7.x included). scripts/windows/build-installer.sh runs the compiler
 ; with the version from lib/App/karr.pm; by hand, from the checkout root:
 ;
 ;   ISCC -DAppVersion=0.603 -DKarrExe=C:\path\to\karr.exe -O. scripts\windows\karr.iss
 ;
-; KarrExe defaults to karr.exe in the checkout root, where build-binary.sh
-; puts it.
+; KarrExe and KarrwExe default to karr.exe and karrw.exe in the checkout root,
+; where build-binary.sh puts them.
+;
+; An update closes a running karr or karrw instead of failing on the file in
+; use.
 ;
 ; Installs for all users (Program Files, Path in HKLM) or, with /CURRENTUSER or
 ; the dialog's choice, for the current user only (%LOCALAPPDATA%\Programs, Path
@@ -17,6 +20,9 @@
 #endif
 #ifndef KarrExe
   #define KarrExe "..\..\karr.exe"
+#endif
+#ifndef KarrwExe
+  #define KarrwExe "..\..\karrw.exe"
 #endif
 
 [Setup]
@@ -36,6 +42,11 @@ PrivilegesRequiredOverridesAllowed=dialog commandline
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ChangesEnvironment=yes
+; A karr that is running holds its exe. It has no window Restart Manager could
+; ask to close, so it is ended (without this a silent update aborts with rc=5);
+; karr commands are not restarted afterwards.
+CloseApplications=force
+RestartApplications=no
 LicenseFile=..\..\LICENSE
 OutputBaseFilename=karr-{#AppVersion}-windows-x64-setup
 UninstallDisplayIcon={app}\karr.exe
@@ -44,7 +55,8 @@ SolidCompression=yes
 WizardStyle=modern
 
 [Files]
-Source: "{#KarrExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#KarrExe}"; DestDir: "{app}"; DestName: "karr.exe"; Flags: ignoreversion
+Source: "{#KarrwExe}"; DestDir: "{app}"; DestName: "karrw.exe"; Flags: ignoreversion
 
 [Run]
 ; The first start of a pp exe unpacks it into a per-user PAR cache under
@@ -52,8 +64,10 @@ Source: "{#KarrExe}"; DestDir: "{app}"; Flags: ignoreversion
 ; agent hook with a 30 s timeout would fail on that first start, so Setup
 ; takes it. runasoriginaluser: the cache belongs to whoever runs karr, so warm
 ; it for the user who started Setup, not for the account that elevated it.
-; Another user on the machine still pays the first start once.
+; Another user on the machine still pays the first start once. Each exe has a
+; cache of its own.
 Filename: "{app}\karr.exe"; Parameters: "--version"; StatusMsg: "Preparing karr for its first start (this can take a minute)..."; Flags: runhidden waituntilterminated runasoriginaluser
+Filename: "{app}\karrw.exe"; Parameters: "--version"; StatusMsg: "Preparing karrw for its first start (this can take a minute)..."; Flags: runhidden waituntilterminated runasoriginaluser
 
 [Code]
 const

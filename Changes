@@ -1,5 +1,11 @@
 {{$NEXT}}
 
+    - Standalone programs on every release for Windows x64 and macOS (arm64,
+      x86_64) besides Linux, none needing Perl. Windows has `karr.exe` for
+      shells and `karrw.exe` for agent hooks, which opens no console window,
+      and an installer that puts both on the PATH and ends a running karr on
+      update. One `karr-<version>-checksums.txt` covers all assets.
+
     - Requires perl 5.020, Git::Native 0.007, Git::Libgit2 0.009,
       Alien::Libgit2 0.004, MooX::Cmd 1.002, JSON::MaybeXS 1.004, Path::Tiny
       0.065 and YAML::XS 0.67. Works with git 2.4 or newer (work trees 2.5).

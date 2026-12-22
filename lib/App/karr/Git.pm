@@ -4603,9 +4603,12 @@ sub _run_git {
             $capture{$stream} = { file => $file, fh => $file->openw_raw };
         }
         # ">&N" hands the child descriptor N itself rather than a pipe to it.
-        $pid = open3( my $in,
-            '>&' . fileno( $capture{out}{fh} ),
-            '>&' . fileno( $capture{err}{fh} ), @cmd );
+        my $in;
+        $pid = $self->_spawn_hidden( sub {
+            open3( $in,
+                '>&' . fileno( $capture{out}{fh} ),
+                '>&' . fileno( $capture{err}{fh} ), @cmd );
+        } );
         close $in;
 
         my $deadline = $timeout ? Time::HiRes::time() + $timeout : undef;
@@ -4657,6 +4660,26 @@ sub _run_git {
     $result{out} = from_octets( $result{out} );
     $result{err} = from_octets( $result{err} );
     return \%result;
+}
+
+# Run $spawn, which starts a child, without a console window for it. On Windows
+# a console program started by a process that has no console (karrw.exe, which
+# a hook starts) gets a new console window; SetChildShowWindow(0) creates it
+# hidden, and what that child starts (ssh) inherits it. With a console the
+# child shares it, so nothing is changed. GetConsoleCP is 0 without one.
+sub _spawn_hidden {
+    my ( $self, $spawn ) = @_;
+    return $spawn->() unless $^O eq 'MSWin32';
+    require Win32;
+    return $spawn->() if Win32::GetConsoleCP();
+
+    Win32::SetChildShowWindow(0);
+    my $pid;
+    my $ok    = eval { $pid = $spawn->(); 1 };
+    my $error = $@;
+    Win32::SetChildShowWindow();    # back to the default
+    die $error unless $ok;
+    return $pid;
 }
 
 # Take down a child that blew the transport timeout: TERM first, KILL if it is

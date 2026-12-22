@@ -1,15 +1,16 @@
 # Windows: karr.exe and its installer
 
-The Windows route is built by hand on a Windows machine and measured on real
-hardware (Windows 11). No CI builds it yet. The how lives in the comments of
-`scripts/build-binary.sh` (Windows branch), `scripts/windows/dll-deps.pl`,
-`scripts/windows/karr.iss` and `scripts/windows/build-installer.sh`; read those,
-this file keeps what they do not say.
+The `windows` job of `.github/workflows/release-binaries.yml` builds, checks
+and installs it; the measurements here are from real hardware (Windows 11). The
+how lives in the comments of `scripts/build-binary.sh` (Windows branch),
+`scripts/windows/dll-deps.pl`, `scripts/windows/karr.iss` and
+`scripts/windows/build-installer.sh`; read those, this file keeps what they do
+not say.
 
 ## Build
 Git Bash or MSYS2 bash with Strawberry Perl first on `PATH`:
-`bash scripts/build-binary.sh` writes `karr.exe`. Default is `pp --gui` (no
-console window when a hook starts it); `KARR_BIN_GUI=0` builds a console exe.
+`bash scripts/build-binary.sh` writes `karr.exe` (console, for shells) and
+`karrw.exe` (`pp --gui`, for agent hooks), the same code.
 
 The `-l` DLLs are not a fixed list. A scan pass (`pp -p -z 0`) writes an archive,
 `dll-deps.pl --bundle` walks its imports, the real build packs the hits. Measured:
@@ -43,16 +44,21 @@ byte-identical afterwards.
   collide in the PAR cache (`Permission denied` on `...\par-...\xxxx.pm`). Use
   `| Out-String`, `cmd /c` or `Start-Process -Wait`. Git Bash waits correctly;
   the console exe has no such problem.
-- **git CLI fallback.** `_run_git` (open3) starts `git.exe` from the GUI exe with
-  a new console each time. Whether it flashes visibly is untested (VNC test on
-  the agent desktop pending).
+- **git CLI fallback.** A process without a console gets a new console window
+  for every console program it starts, so `Git::_spawn_hidden` sets
+  `Win32::SetChildShowWindow(0)` around the git spawn when
+  `Win32::GetConsoleCP` is 0 (karrw). `t/374` checks the decision everywhere;
+  the windows themselves only a Windows measurement shows.
 - **HTTPS.** The bundled libgit2 (Strawberry's OpenSSL) finds no CA store.
   `SSL_CERT_FILE` in the environment helps; otherwise only the CLI fallback works.
 - **MSYS argument rewriting.** An argument starting with `/` becomes a path
   (`MSYS2_ARG_CONV_EXCL='*'`, or `-D`/`-O` instead of `/D`/`/O`). Windows perl
   returns CRLF in `$(...)`.
-- **Silent update** aborts with rc=5 while karr is running.
+- **Update while karr runs.** Without `CloseApplications=force` a silent update
+  aborts with rc=5; the installer ends the running karr.
+- **Two PAR caches.** karr.exe and karrw.exe each unpack their own, so the
+  installer warms both.
 
 ## Open
-- One `--gui` exe or an added console exe: maintainer decision on k363 pending.
-- Built only by hand on a Windows machine, not in CI.
+- HTTPS CA store: a second step, once Git::Libgit2 has a setter for the CA file
+  (its card k26).

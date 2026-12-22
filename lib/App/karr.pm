@@ -109,6 +109,13 @@ non-root runtime without that auto-adjustment.
 See L<karr> and F<docs/docker.md> for the shell alias form and
 operator-focused examples.
 
+=head1 STANDALONE BINARIES
+
+Each GitHub release also carries programs that need no Perl, for Linux, macOS
+and Windows. On Windows there are two: C<karr.exe> for shells and C<karrw.exe>
+for agent hooks, which opens no console window. F<docs/install.md> says how
+to install, verify and use them.
+
 =head1 PROGRAMMATIC USAGE
 
 Although the distribution is centered on the CLI, the lower-level modules are

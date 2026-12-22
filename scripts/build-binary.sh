@@ -2,13 +2,15 @@
 # Build a standalone `karr` binary with PAR::Packer (pp).
 # Run from the checkout root. Requires perl, a share-build Alien::Libgit2 +
 # Git::Native, and PAR::Packer on PATH/PERL5LIB. Output: $KARR_BIN_OUT
-# (default ./karr, on Windows ./karr.exe). Reference:
+# (default ./karr, on Windows ./karr.exe and, beside it, $KARR_BIN_GUI_OUT,
+# default ./karrw.exe). On macOS the binary is ad-hoc signed. Reference:
 # .claude/skills/karr-single-binary/references/pp-recipe.md
 #
 # Windows: run from Git Bash or MSYS2 bash with Strawberry Perl first on PATH
-# (perl, pp and Strawberry's c\bin, which carries objdump). The packed karr.exe
-# is a GUI-subsystem program (pp --gui), so a hook that starts karr opens no
-# console window; KARR_BIN_GUI=0 builds a console program instead.
+# (perl, pp and Strawberry's c\bin, which carries objdump). Two programs come
+# out, as with perl and wperl: karr.exe is a console program, for shells;
+# karrw.exe is a GUI-subsystem program (pp --gui), for agent hooks, which opens
+# no console window.
 set -euo pipefail
 
 windows=
@@ -68,6 +70,14 @@ pp_args=(
 
 if [ -z "$windows" ]; then
   PAR_VERBATIM=1 pp -o "$OUT" "${pp_args[@]}" bin/karr
+  if [ "$(uname -s)" = Darwin ]; then
+    # pp appends its archive behind the Mach-O image, which leaves the
+    # signature invalid; Apple Silicon kills unsigned code. Make the image
+    # cover the archive, then sign it ad hoc.
+    perl scripts/macos/codesign-fix.pl "$OUT"
+    codesign --force --sign - "$OUT"
+    codesign --verify --strict --verbose=2 "$OUT"
+  fi
 else
   # The DLLs that libgit2.dll and the XS modules import are Strawberry's own
   # builds in its c\bin (libcrypto-3-x64__.dll, libssh2-1__.dll, zlib1__.dll,
@@ -82,8 +92,8 @@ else
   # Test the result with a PATH without Strawberry, MSYS2's /ucrt64/bin or
   # /mingw64/bin: those carry same-named libgcc/libstdc++ DLLs that hide a
   # missing one.
-  gui=(--gui)
-  [ "${KARR_BIN_GUI:-1}" = 0 ] && gui=()
+  GUI_OUT="${KARR_BIN_GUI_OUT:-./karrw.exe}"
+  pp_args+=(-M Win32)
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   scan=$(cygpath -m "$work/scan.par")
@@ -96,7 +106,10 @@ else
     if [ -n "$dll" ]; then lib_args+=(-l "$dll"); fi
   done <<< "$dlls"
   echo "Bundling: ${dlls//$'\n'/ }"
-  PAR_VERBATIM=1 pp "${gui[@]}" -o "$OUT" "${pp_args[@]}" "${lib_args[@]}" bin/karr
+  PAR_VERBATIM=1 pp -o "$OUT" "${pp_args[@]}" "${lib_args[@]}" bin/karr
+  PAR_VERBATIM=1 pp --gui -o "$GUI_OUT" "${pp_args[@]}" "${lib_args[@]}" bin/karr
+  chmod +x "$GUI_OUT"
+  echo "Built $GUI_OUT ($(du -h "$GUI_OUT" | cut -f1))"
 fi
 
 chmod +x "$OUT"
