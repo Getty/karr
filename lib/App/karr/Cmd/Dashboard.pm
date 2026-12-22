@@ -1,7 +1,7 @@
 # ABSTRACT: Multi-board overview of every karr board under a directory tree
 
 package App::karr::Cmd::Dashboard;
-our $VERSION = '0.603';
+our $VERSION = '0.700';
 use Moo;
 use MooX::Cmd;
 use MooX::Options (

@@ -1,7 +1,7 @@
 # ABSTRACT: List tasks with filtering and sorting
 
 package App::karr::Cmd::List;
-our $VERSION = '0.603';
+our $VERSION = '0.700';
 use Moo;
 use MooX::Cmd;
 use MooX::Options (

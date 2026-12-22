@@ -1,7 +1,7 @@
 # ABSTRACT: Role running a command again when its push found the board moved
 
 package App::karr::Role::ReapplyOnStale;
-our $VERSION = '0.603';
+our $VERSION = '0.700';
 use Moo::Role;
 # Loaded without importing, for the reason App::karr::Role::SyncLifecycle gives:
 # a role composes every sub in its package into its consumers, imported ones

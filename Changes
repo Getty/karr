@@ -1,7 +1,8 @@
 {{$NEXT}}
 
-    - Requires perl 5.020, Git::Native 0.007, Git::Libgit2 0.009 and
-      Alien::Libgit2 0.004. Works with git 2.4 or newer (work trees 2.5).
+    - Requires perl 5.020, Git::Native 0.007, Git::Libgit2 0.009,
+      Alien::Libgit2 0.004, MooX::Cmd 1.002, JSON::MaybeXS 1.004, Path::Tiny
+      0.065 and YAML::XS 0.67. Works with git 2.4 or newer (work trees 2.5).
       Suggests Term::Size::Any for the long help.
 
     - Two clones writing the board at the same moment no longer overwrite

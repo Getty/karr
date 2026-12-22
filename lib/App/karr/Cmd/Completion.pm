@@ -1,7 +1,7 @@
 # ABSTRACT: Generate shell completion scripts for bash, zsh, and fish
 
 package App::karr::Cmd::Completion;
-our $VERSION = '0.603';
+our $VERSION = '0.700';
 use Moo;
 use MooX::Cmd;
 use MooX::Options (

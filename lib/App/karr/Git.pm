@@ -1,7 +1,7 @@
 # ABSTRACT: Git operations for karr sync (native via Git::Native + libgit2, with a git-CLI transport fallback)
 
 package App::karr::Git;
-our $VERSION = '0.603';
+our $VERSION = '0.700';
 use strict;
 use warnings;
 use Path::Tiny qw( path );
@@ -2825,25 +2825,13 @@ sub _push_rejection_error {
 # explicit remote.<name>.pushurl, or url.<base>.pushInsteadOf applied to the
 # fetch URL when there is none -- and leaves it NULL when neither is
 # configured, which is every ordinary board. Git::Native exposes the fetch URL
-# and not this one, and Git::Libgit2::FFI binds no git_remote_pushurl, so it is
-# reached here through their shared FFI instance. Deliberately a function
-# object rather than an attached sub, and never installed into their namespace:
-# a binding added upstream later must not collide with this one. Undef when the
-# symbol cannot be reached at all, which reads the same as "no push URL" and
-# leaves the push exactly as it was before this check existed.
-my $REMOTE_PUSHURL_FN;
-
+# and not this one, so it is read through the binding in Git::Libgit2::FFI. A
+# lookup that dies reads the same as "no push URL".
 sub _remote_pushurl {
     my ($remote_obj) = @_;
-    unless ( defined $REMOTE_PUSHURL_FN ) {
-        $REMOTE_PUSHURL_FN = try {
-            Git::Libgit2::FFI::ffi->function(
-                git_remote_pushurl => ['opaque'] => 'string' );
-        } catch { 0 };
-    }
-    return undef unless $REMOTE_PUSHURL_FN;
-    my $url = try { $REMOTE_PUSHURL_FN->call( $remote_obj->_handle ) }
-        catch { undef };
+    my $url = try {
+        Git::Libgit2::FFI::git_remote_pushurl( $remote_obj->_handle );
+    } catch { undef };
     return defined $url && length $url ? from_octets($url) : undef;
 }
 

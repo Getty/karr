@@ -989,9 +989,6 @@ binary yet, and the Perl that ships inside Git for Windows is not an install
 target (it has no compiler and no CPAN toolchain). From PowerShell:
 
 ```powershell
-$env:CMAKE_GENERATOR = 'MinGW Makefiles'   # for the libgit2 build in Alien::Libgit2
-cpanm Alien::Libgit2
-cpanm --notest Git::Libgit2 Git::Native    # their suites still assume POSIX paths
 cpanm App::karr
 ```
 

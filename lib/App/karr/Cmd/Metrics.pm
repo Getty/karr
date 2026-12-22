@@ -1,7 +1,7 @@
 # ABSTRACT: Show flow metrics: throughput, lead/cycle time, flow efficiency, aging work
 
 package App::karr::Cmd::Metrics;
-our $VERSION = '0.603';
+our $VERSION = '0.700';
 use Moo;
 use MooX::Cmd;
 use MooX::Options (

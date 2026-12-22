@@ -1,7 +1,7 @@
 # ABSTRACT: Ref-backed board storage for karr
 
 package App::karr::BoardStore;
-our $VERSION = '0.603';
+our $VERSION = '0.700';
 use Moo;
 use Path::Tiny qw( path );
 use YAML::XS qw( LoadFile );

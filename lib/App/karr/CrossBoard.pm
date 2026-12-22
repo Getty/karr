@@ -1,7 +1,7 @@
 # ABSTRACT: Cross-board dependencies -- a link from a card here to a card on another board
 
 package App::karr::CrossBoard;
-our $VERSION = '0.603';
+our $VERSION = '0.700';
 use Moo;
 use Path::Tiny;
 use Try::Tiny;

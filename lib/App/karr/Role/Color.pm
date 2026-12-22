@@ -1,7 +1,7 @@
 # ABSTRACT: Shared colour decision for the renderers that colour their output
 
 package App::karr::Role::Color;
-our $VERSION = '0.603';
+our $VERSION = '0.700';
 use Moo::Role;
 use MooX::Options;
 

@@ -1,7 +1,7 @@
 # ABSTRACT: Turn internal errors into one clean user-facing line
 
 package App::karr::Error;
-our $VERSION = '0.603';
+our $VERSION = '0.700';
 use strict;
 use warnings;
 use Scalar::Util qw( blessed );

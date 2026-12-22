@@ -1,7 +1,7 @@
 # ABSTRACT: What this clone knows about its own push access, kept in git config
 
 package App::karr::CloneState;
-our $VERSION = '0.603';
+our $VERSION = '0.700';
 use Moo;
 use POSIX ();
 use Scalar::Util qw( blessed );

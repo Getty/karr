@@ -1,7 +1,7 @@
 # ABSTRACT: Print a claim name derived from the checkout directory
 
 package App::karr::Cmd::AgentName;
-our $VERSION = '0.603';
+our $VERSION = '0.700';
 use Moo;
 use MooX::Cmd;
 use MooX::Options (

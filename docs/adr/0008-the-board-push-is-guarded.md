@@ -1,7 +1,7 @@
 # The board push is guarded
 
 Every command that writes the board pulls, writes its refs locally and pushes.
-Until 0.603 that push sent the board under the forced refspec
+Until 0.700 that push sent the board under the forced refspec
 `+refs/karr/*:refs/karr/*`: it carried no expectation of what the remote held,
 so whichever of two clones pushed second replaced the first one's refs. Two
 `karr create` in the window between pull and push allocated the same id from

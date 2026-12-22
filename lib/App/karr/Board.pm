@@ -1,7 +1,7 @@
 # ABSTRACT: Shared board-level computations for the rendering commands
 
 package App::karr::Board;
-our $VERSION = '0.603';
+our $VERSION = '0.700';
 use Moo;
 use App::karr::Config;
 

@@ -3,7 +3,7 @@
 The ADR directory holds two files each numbered 0001 and 0002; 0008 is the
 highest number in use, so this one takes the next free number, 0009.
 
-Until 0.603 a board write whose push failed stayed in the clone: the command
+Until 0.700 a board write whose push failed stayed in the clone: the command
 printed "Local refs are intact", exited 1, and the card lived in that one
 clone. Where the push fails because the remote denies writing -- a public
 repository cloned over `https://` without credentials, a read-only deploy key
@@ -91,7 +91,7 @@ decides when the learned state stops applying.
 
 ## Why the change is taken back, not kept
 
-Keeping it is what 0.603 did. A change that is in one clone and can never leave
+Keeping it is what 0.602 did. A change that is in one clone and can never leave
 it is worse than no change: it looks done, it is invisible to everyone else, and
 it reserves a card number the board does not know about. Taking it back leaves
 the clone exactly as it was, so the message can say the one true thing -- nothing

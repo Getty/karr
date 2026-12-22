@@ -1,7 +1,7 @@
 # ABSTRACT: Lock management via Git refs
 
 package App::karr::Lock;
-our $VERSION = '0.603';
+our $VERSION = '0.700';
 use strict;
 use warnings;
 use App::karr::Git;

@@ -12,7 +12,6 @@ requires 'Alien::Libgit2', '0.004';
 requires 'Carp';
 requires 'Digest::MD5';
 requires 'Encode';
-requires 'Errno';
 requires 'Exporter';
 requires 'Fcntl';
 requires 'File::ShareDir';
@@ -21,30 +20,41 @@ requires 'Git::Native', '0.007';
 requires 'IO::Handle';
 requires 'IO::Select';
 requires 'IPC::Open3';
-requires 'JSON::MaybeXS';
+# 1.004 added the true()/false() functions Task.pm calls.
+requires 'JSON::MaybeXS', '1.004';
 # bin/karr resolves the command class from argv before MooX::Cmd dispatches
 # (ticket #256), which is the runtime-plugin case use_module exists for.
 requires 'Module::Runtime';
 requires 'Moo';
-requires 'MooX::Cmd';
+requires 'MooX::Cmd', '1.002';
 requires 'MooX::Options';
-requires 'Path::Tiny';
+# 0.065 added visit().
+requires 'Path::Tiny', '0.065';
 requires 'POSIX';
 requires 'Scalar::Util';
-requires 'Symbol';
 requires 'Sys::Hostname';
 requires 'Term::ANSIColor';
 requires 'Time::HiRes';
 requires 'Time::Piece';
 requires 'Try::Tiny';
-requires 'YAML::XS';
+# 0.67 added $YAML::XS::Boolean, which keeps booleans boolean in a card.
+requires 'YAML::XS', '0.67';
 suggests 'Term::Size::Any';
 
 on test => sub {
+    requires 'Cwd';
+    requires 'File::Basename';
+    requires 'File::Find';
+    requires 'File::Path';
+    requires 'File::Spec';
     requires 'File::Temp';
+    requires 'FindBin';
+    requires 'IO::Socket::INET';
     # t/124-source-ascii-only.t classifies every token in lib/ and bin/ so that
     # POD and comments stay exempt; a regex over lines cannot tell a `#` opening
     # a comment from one inside a string.
     requires 'PPI';
+    requires 'Role::Tiny';
+    requires 'Symbol';
     requires 'Test::More';
 };

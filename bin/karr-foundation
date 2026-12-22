@@ -3,7 +3,7 @@
 # ABSTRACT: Single-shot foundation daemon for periodic karr agent execution
 use strict;
 use warnings;
-our $VERSION = '0.603';
+our $VERSION = '0.700';
 
 # Git Bash on Windows resolves `env perl` to the MSYS perl that ships with Git
 # for Windows, which has none of karr's modules (k327). Hand the run over to
