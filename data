@@ -1,0 +1,32 @@
+---
+class: standard
+completed: 2026-12-22T14:20:52Z
+created: 2026-12-22T10:09:27Z
+id: 382
+priority: high
+started: 2026-12-22T14:20:52Z
+status: done
+tags:
+- tests
+- windows
+- release
+title: Sandbox guard refuses the test's own repository on Windows when nothing is
+  protected
+updated: 2026-12-22T14:20:52Z
+---
+
+Smoke of 0.700 on Windows (Strawberry 5.42.3.1), 2026-12-22: t/113, t/146 fail and t/173 bails out ("karr init failed"), so the run stops after 81 files. Message: "TestSandbox (k369): refusing to open the repository at ...: it is the repository this test run started in".
+
+Cause (read from t/lib/TestSandbox.pm, fits every symptom): run from an unpacked dist, outside any repository, the protected set is empty and KARR_TEST_PROTECTED_GITDIRS is set to "". On Windows setting a variable to the empty string removes it, so the child perl does not find it, computes the set from its own working directory and protects the scratch repository. On Linux the empty value is inherited.
+
+Done looks like: an empty set reaches every child on Windows too; a regression test shows it on Linux; the Windows smoke on 5.42 is green.
+
+Fix in t/lib/TestSandbox.pm (marker line, export never empty), regression t/382 (untracked, must be added before dzil build), Windows quoting fixes in t/369 and t/370. Red then green on Linux, also in a fresh build outside a repository. No Windows run yet.
+
+2026-12-22 10:25 Committed as 0bf11cf, pushed. Windows smoke on 5.42 is next.
+
+2026-12-22 13:35 Windows smoke 5.42: suite runs through, 296 of 299 files green. Left: t/370 and t/382 compare output without allowing CRLF; t/360 puts a git.bat first on PATH, but perl on Windows starts git.exe.
+
+Windows leftovers: CRLF normalized where t/370 and t/382 read child output, t/360-git-version-floor skips on MSWin32. prove -l on the three files passes; CRLF red/green simulated on Linux. Windows run pending.
+
+2026-12-22 14:20 Committed as 3df8058, pushed. On Windows (Strawberry 5.42.3.1): the three files red with the old package, green with this one, together with t/113, t/146, t/173, t/369; the other 296 files were green in the full smoke before.
