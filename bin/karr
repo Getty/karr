@@ -307,6 +307,16 @@ Fetches one helper ref and prints only its payload to standard output.
 
 =back
 
+=head2 Shell Completion
+
+=over 4
+
+=item * L<App::karr::Cmd::Completion>
+
+Prints a static completion script for bash, zsh, or fish.
+
+=back
+
 =head1 EXIT CODES
 
 F<karr>'s primary callers are agents scripting the CLI, for whom C<$?> is part
@@ -340,6 +350,7 @@ The CLI works well through the published Docker image. A common alias is:
     alias karr='docker run --rm -it -w /work -e HOME=/home/karr \
       -v "$(pwd):/work" \
       -v "$HOME/.gitconfig:/home/karr/.gitconfig:ro" \
+      -v "$HOME/.ssh:/home/karr/.ssh:ro" \
       -v "$HOME/.claude:/home/karr/.claude" \
       -v "$HOME/.codex:/home/karr/.codex" \
       raudssus/karr:latest'

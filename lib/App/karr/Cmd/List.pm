@@ -95,6 +95,8 @@ the same name -- while the remaining filters still narrow the result.
 =item * C<--assignee>, C<--tag>, C<--claimed-by>
 
 Limit the result set to a specific assignee, tag, or claim owner.
+C<--claimed-by> defaults to C<KARR_CLAIM> (ADR 0005), so with it exported a
+bare C<karr list> shows your own cards.
 
 =item * C<-s>, C<--search>
 

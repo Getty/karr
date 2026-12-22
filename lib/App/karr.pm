@@ -106,8 +106,8 @@ the image is used through a shell alias. The companion C<raudssus/karr:user>
 image is the fixed-user variant for environments that prefer a predictable
 non-root runtime without that auto-adjustment.
 
-See L<karr> and F<README.md> for the shell alias form and operator-focused
-examples.
+See L<karr> and F<docs/docker.md> for the shell alias form and
+operator-focused examples.
 
 =head1 PROGRAMMATIC USAGE
 

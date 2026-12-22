@@ -466,7 +466,7 @@ B<Config file:> C<~/.config/karr-foundation/config.yml> (or C<--config>).
     - /path/to/repo2
 
   scan:
-    - /path/to/parent-dir   # finds all direct subdirs that have a .karr file
+    - /path/to/parent-dir   # direct subdirs with a .karr file or a karr board
 
   concurrent: 4             # boards that may have an agent at once (default: 1)
   hub: /path/to/hub-repo    # the repository carrying refs/karr-foundation/*

@@ -58,7 +58,7 @@ rather than a command that sits there waiting.
 
 Like the rest of the Perl CLI, this works fine from a local install, and the
 same command can be run from the Docker wrapper if you prefer the vendored
-runtime style described in the README.
+runtime style described in F<docs/docker.md>.
 
 C<--dir> names the starting point for Git repository discovery and works both
 before the command (C<karr --dir PATH set-refs REF TEXT>) and after it.
@@ -108,7 +108,7 @@ sub execute {
   # that argv shape was a usage error before, so no invocation that worked
   # changes meaning -- whereas joining with newlines instead would silently
   # rewrite the payload of every multi-word call, including the one this
-  # command's own SYNOPSIS, the README and the packaged skill all teach.
+  # command's own SYNOPSIS, docs/storage.md and the packaged skill all teach.
   my $content = @content_parts
     ? join( ' ', @content_parts )
     : $self->_payload_from_stdin;

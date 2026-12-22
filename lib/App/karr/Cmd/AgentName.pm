@@ -43,7 +43,8 @@ runs in; outside a work tree it falls back to the current directory's basename.
 
 ADR 0005 makes this the value C<KARR_CLAIM> carries. Every command that takes
 C<--claim> (L<App::karr::Cmd::Move>, L<App::karr::Cmd::Handoff>,
-L<App::karr::Cmd::Pick>, L<App::karr::Cmd::Edit>, L<App::karr::Cmd::Create>) and
+L<App::karr::Cmd::Pick>, L<App::karr::Cmd::Edit>, L<App::karr::Cmd::Create>,
+L<App::karr::Cmd::Delete>, L<App::karr::Cmd::Archive>) and
 C<karr list --claimed-by> defaults to C<$KARR_CLAIM> when the flag is omitted,
 so the recommended shape is to export it once per session:
 

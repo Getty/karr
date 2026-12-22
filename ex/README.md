@@ -2148,8 +2148,8 @@ the rest.
 > chain from the CLI (`karr-foundation plan`), and cross-board links in a chain
 > (the `ticket_links` precheck fact). The table and the subsections after it,
 > and the remarks in sections 5 and 7 that the judgement layer is missing,
-> describe the state before that; the "What is built, and what is not" table in
-> the distribution's `README.md` is the current one.
+> describe the state before that; the distribution's `docs/foundation.md`
+> describes the current one.
 
 | Piece | Status |
 |---|---|
@@ -2277,5 +2277,5 @@ That's the state: the VM runs. The compiler is still missing.
 ---
 
 *`App::karr` is free software under the same terms as Perl 5 itself. The source
-for this text is the distribution's README and its code; every command and every
+for this text is the distribution's documentation and its code; every command and every
 output shown here comes from a real run or from the code that produces it.*
