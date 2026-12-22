@@ -1,0 +1,28 @@
+---
+class: standard
+completed: 2026-12-22T04:30:36Z
+created: 2026-12-22T03:40:10Z
+id: 376
+priority: high
+started: 2026-12-22T04:30:36Z
+status: done
+tags:
+- tests
+- release
+title: Skill share-dir tests fail in the built dist since the sandbox guard loads
+  into child perls
+updated: 2026-12-22T04:30:36Z
+---
+
+Smoke of App-karr 0.603 (acc9530) on 2026-12-22, perl 5.20 and 5.40, requires only: these five fail, everything else passes:
+t/26-skill-share-dir.t, t/144-skill-write-in-place.t, t/146-init-skill-write-in-place.t, t/285-skill-directory-install.t, t/302-skill-retired-cli-dir.t
+
+They pass in the checkout with `prove -l` (no blib) and passed in the smoke of 2026-12-15, before bf73662 (k370). The child karr returns the real shipped skill where the test put its own share dir first with -I, e.g. t/144 line 309 "the other project sees the new skill".
+
+Suspected, not proven: the guard that TestEnv injects into child perls changes the @INC order (or puts blib/lib first), so File::ShareDir finds blib/lib/auto/share before the test share dir.
+
+Done looks like: cause proven; the five files pass both with `prove -l` and against a built dist (make test / prove -b); the guard of k370 still loads into every child perl; bin/smoke of karr on 5.40 is green for them.
+
+Cause proven: -I in PERL5OPT outranked the child's own -I (blib/lib share dir won under prove -b). Guard now travels as -MTestSandbox plus PERL5LIB; regression subtest in t/370. prove -b full suite green (295 files), five files green with -b and -l. Not run: bin/smoke 5.40, Windows. Uncommitted tree, tests only.
+
+2026-12-22 04:30 Committed as f78ebec, pushed to main. Independent review: approved. Smoke of the built dist on perl 5.20 and 5.40: PASS.
