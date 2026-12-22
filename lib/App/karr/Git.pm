@@ -317,26 +317,32 @@ sub _repo {
     return undef unless $self->is_repo;
     $self->{_repo} = Git::Native->open_ext( $self->dir->stringify );
     _apply_native_transport_timeouts();
-    _apply_ca_bundle();
+    $self->_apply_ca_bundle;
     return $self->{_repo};
 }
 
-# The Windows binaries carry a CA bundle (build-binary.sh), because their
-# libgit2 finds no CA store and HTTPS would otherwise work only through the git
-# CLI fallback. A store the user names in the environment wins. The setting is
-# global to libgit2, so once per process.
+# The Windows and macOS binaries carry a CA bundle (build-binary.sh), because
+# their libgit2 finds no CA store there and HTTPS would otherwise work only
+# through the git CLI fallback. A store the user names -- for OpenSSL in the
+# environment, or for git in its environment or config -- wins: the bundle is
+# not set, and the CLI route takes HTTPS with that store. The setting is global
+# to libgit2, so once per process.
 my $CA_BUNDLE_APPLIED;
 
 sub _apply_ca_bundle {
-    _set_ca_bundle() unless $CA_BUNDLE_APPLIED++;
+    my ($self) = @_;
+    $self->_set_ca_bundle unless $CA_BUNDLE_APPLIED++;
     return;
 }
 
 sub _set_ca_bundle {
-    return unless $^O eq 'MSWin32';
+    my ($self) = @_;
+    return unless $^O eq 'MSWin32' || $^O eq 'darwin';
     return if grep { defined && length } @ENV{qw( SSL_CERT_FILE SSL_CERT_DIR )};
+    # Only a packed binary has the file on @INC; a perl install stays untouched.
     my ($bundle) = grep { -f } map { "$_/karr-cacert.pem" } grep { !ref } @INC;
     return unless defined $bundle;
+    return if $self->_git_names_ca_store;
 
     # A refusal (-1) or a Git::Libgit2 without the call leaves HTTPS where it
     # was: the CLI fallback takes it.
@@ -345,6 +351,18 @@ sub _set_ca_bundle {
             Git::Libgit2::GIT_OPT_SET_SSL_CERT_LOCATIONS(), $bundle, undef );
     };
     return;
+}
+
+# Whether git has a CA store of its own configured: GIT_SSL_CAINFO,
+# GIT_SSL_CAPATH, or http.sslCAInfo / http.sslCAPath, the http.<url>.* forms
+# included. Asked of git itself, which knows every file it reads; without git
+# there is nothing configured for it.
+sub _git_names_ca_store {
+    my ($self) = @_;
+    return 1 if grep { defined && length } @ENV{qw( GIT_SSL_CAINFO GIT_SSL_CAPATH )};
+    my $run = $self->_run_git( 'config', '--get-regexp',
+        '^http\\.(.*\\.)?sslca(info|path)$' );
+    return $run->{failure} eq '' && $run->{status} == 0 ? 1 : 0;
 }
 
 # KARR_TRANSPORT_TIMEOUT used to bound _cli_transport and nothing else, and the

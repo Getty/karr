@@ -15,7 +15,7 @@ use Symbol qw( gensym );
 # a test run started in, but it only reached karr runs started through
 # TestKarr. About seventy test files start a bare `perl bin/karr` (open3,
 # system, backticks) and loaded no guard in that child. Loading TestEnv --
-# which TestGit and TestKarr already do -- now exports the guard in PERL5OPT,
+# which TestGit and TestKarr already do -- now exports it in PERL5OPT and PERL5LIB,
 # so a bare child loads it as well.
 #
 # Proving that without going near the real board takes the same stand-in as
