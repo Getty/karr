@@ -210,7 +210,7 @@ subtest 'the probe budget is split between the two attempts, not spent twice' =>
     $given += $_ // 0 for @cli;
     ok( @cli ? !$unbounded && $given <= 3 - $used : $elapsed >= 3, sprintf
         'the CLI gets only what is left of the budget (%s after %.2fs)',
-        join( ' + ', map { defined ? sprintf( '%.2fs', $_ ) : 'no deadline' } @cli )
+        join( ' + ', map { defined $_ ? sprintf( '%.2fs', $_ ) : 'no deadline' } @cli )
             || 'no run', $used )
         or diag _legs( $git, 3 );
 
