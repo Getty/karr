@@ -1,0 +1,29 @@
+---
+claimed_at: 2026-12-24T09:38:36Z
+claimed_by: hub
+class: standard
+completed: 2026-12-24T09:38:43Z
+created: 2026-12-24T06:46:21Z
+id: 387
+priority: high
+started: 2026-12-24T09:38:43Z
+status: done
+tags:
+- cli
+- storage
+title: 'materialize and import: explicit directory, leave .gitignore alone'
+updated: 2026-12-24T09:38:43Z
+---
+
+`karr materialize` writes `config.yml` and `tasks/` into the repository root, `karr init` and `karr materialize` add both names to the project's `.gitignore`, and an untracked `config.yml` of the project is overwritten without a word.
+
+Wanted, before 0.700 (maintainer's decision):
+
+- `karr materialize DIR [--force]` and `karr import DIR --yes`: the directory is a required argument, there is no default. DIR is relative to the current directory; `--dir` keeps naming the board's repository.
+- `materialize` refuses when DIR already holds a `config.yml` or cards (`tasks/NNN-*.md`), tracked by git or not, names them and writes nothing; `--force` replaces them. Other files in DIR are never touched.
+- `karr init` and `karr materialize` never read or write `.gitignore`. Entries already in a project's `.gitignore` stay.
+- Round trip materialize, edit, import keeps working, also with DIR outside the repository.
+
+Done: tests for each point, full suite green, POD, docs, shipped skill and Changes say the same.
+
+2026-12-24 09:38 Committed as 26dacce, pushed. Reviewed, full suite green on Linux (297 files, 2336 tests). Windows run on all Strawberry Perls is under way.
