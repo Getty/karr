@@ -12,18 +12,11 @@ use Path::Tiny qw( path );
 # Regression for karr board ticket #243:
 #   IDS=""; karr move "$IDS" todo  ->  "Task todo not found", exit 1.
 #
-#   MooX::Cmd copies argv with `shellwords(join ' ', map { quotemeta } @ARGV)`
-#   (MooX::Cmd::Role 1.000 line 132) before it looks for the command name. That
-#   round trip is the identity on every non-empty argument, but the empty
-#   string contributes nothing to the joined line and shellwords never returns
-#   an empty field -- so the transform is exactly `grep { length }` and the
-#   token is gone before any karr code runs. Every argument after it then moves
-#   one place to the left, which is why `todo` was read as the id.
-#
-#   #239 put `defined && length` on the id guards; this is a layer above those,
-#   and nothing ever reached them. bin/karr refuses the empty argument while it
-#   is still visible instead, so the caller is pointed at their variable rather
-#   than at a card that does not exist.
+#   At the time MooX::Cmd dropped empty arguments before any karr code ran, so
+#   `todo` was read as the id. MooX::Cmd 1.002 hands them on as given (k383).
+#   karr still refuses them in the dispatch path, before any command sees them,
+#   because an empty argument is almost always an unset shell variable: the
+#   caller is pointed at their variable rather than at a card.
 
 # In-process runner (t/lib/TestKarr.pm): same ($cwd, @argv) signature and
 # { exit, stdout, stderr } return as the open3 helper this file used to carry,
@@ -64,13 +57,17 @@ subtest 'move "" todo names the empty argument, not a card called todo (#243)' =
         '...showing the command line with the empty slot visible' );
     like( $rv->{stderr}, qr/variable/,
         '...pointing the caller at their shell variable' );
+    like( $rv->{stderr}, qr/karr\s+does\s+not\s+accept\s+an\s+empty\s+argument/,
+        '...saying that an empty argument is not accepted' );
+    unlike( $rv->{stderr}, qr/dropped|moves\s+one\s+place/,
+        '...and not claiming the argument was dropped or the rest moved' );
     unlike( $rv->{stderr}, qr/Task todo not found/,
         '...and never blaming a card named after the next argument' );
     is( $rv->{stdout}, '', 'nothing on stdout' );
 };
 
-# `move "$IDS" done` was the ticket's second wording: whatever word follows the
-# empty variable becomes the id, so the message follows it around.
+# `move "$IDS" done` was the ticket's second wording: the message must name the
+# empty argument, whatever word follows it.
 subtest 'move "" done does not blame a card called done (#243)' => sub {
     my $repo = _setup_repo();
 
@@ -81,8 +78,7 @@ subtest 'move "" done does not blame a card called done (#243)' => sub {
     like( $rv->{stderr}, qr/argument 2 is empty/, 'the empty argument is named instead' );
 };
 
-# A trailing empty shifts nothing -- it is simply lost, and the command then
-# behaves as though the argument had never been typed.
+# A trailing empty argument, with nothing after it, is refused the same way.
 subtest 'a trailing empty argument is refused too (#243)' => sub {
     my $repo = _setup_repo();
 
@@ -94,9 +90,9 @@ subtest 'a trailing empty argument is refused too (#243)' => sub {
         'not the old message about a status that was in fact typed' );
 };
 
-# The worst case in the survey: `karr show ""` printed whichever card was
-# touched last and exited 0, so an agent reading `karr show "$ID"` got a card
-# it never asked for and a success code to go with it.
+# The worst case in the survey: `karr show ""`, if it gets through, prints a
+# card nobody asked for and exits 0, so an agent reading `karr show "$ID"` gets
+# a success code to go with it.
 subtest 'show "" is refused instead of printing an arbitrary card (#243)' => sub {
     my $repo = _setup_repo();
 
@@ -108,8 +104,8 @@ subtest 'show "" is refused instead of printing an arbitrary card (#243)' => sub
     like( $rv->{stderr}, qr/argument 2 is empty/, 'the empty argument is named' );
 };
 
-# And the one with a side effect: `karr skill ""` fell through to the default
-# action and installed skill files for every detected agent.
+# And the one that had a side effect: `karr skill ""` once fell through to the
+# default action and installed skill files for every detected agent.
 subtest 'skill "" is refused before it installs anything (#243)' => sub {
     my $repo = _setup_repo();
 
@@ -120,8 +116,8 @@ subtest 'skill "" is refused before it installs anything (#243)' => sub {
         'and no skill was installed as a side effect' );
 };
 
-# An empty argument in front of the command name is dropped by the same rule,
-# and left `karr "" list` running as plain `karr list`.
+# In front of the command name too: `karr "" list` would otherwise run as plain
+# `karr list`.
 subtest 'an empty argument before the command name is refused (#243)' => sub {
     my $repo = _setup_repo();
 

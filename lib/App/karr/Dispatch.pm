@@ -57,34 +57,15 @@ behaves exactly as it always did.
 
 =cut
 
-# An empty argument never reaches a command, so it is refused here while it is
-# still visible (ticket #243).
+# karr does not accept an empty argument (tickets #243, #383). It is almost
+# always an unset shell variable (`karr move "$IDS" todo`), so it is refused
+# here, for every position and option value, before any command sees it.
 #
-# MooX::Cmd copies argv with `shellwords(join ' ', map { quotemeta } @ARGV)`
-# (MooX::Cmd::Role 1.000, line 132) before it even looks for the command name.
-# That round trip is the identity on every non-empty argument -- quotemeta
-# escapes, shellwords unescapes -- but the empty string contributes nothing to
-# the joined line and shellwords never returns an empty field, so the transform
-# is exactly `grep { length }`. No spelling of an empty argument survives it,
-# which is why this could not be fixed by letting the token through to the
-# `defined && length` guards of #239: by the time any karr code runs there is
-# nothing left to hand them.
-#
-# What the deletion leaves is a shorter argv, so every argument after the empty
-# one moves one place to the left. `karr move "$IDS" todo` with an unset $IDS
-# arrives as `karr move todo`, reads `todo` as the id, and reports "Task todo
-# not found" -- an error about a card, for a mistake in the caller's variable.
-# Elsewhere the loss was worse than misleading rather than merely wrong:
-# `karr show ""` printed whichever card was touched last and exited 0, and
-# `karr skill ""` fell through to its default action and installed skill files.
-#
-# Refusing takes nothing away that ever worked. An empty argument is dropped in
-# every position of every command, so no invocation that produced the result
-# its caller wanted changes meaning -- empty option values (`--claim ""`,
-# `--body ""`) included, which are dropped by the same rule and today either
-# eat the following token as the value or fail with "Option claim requires an
-# argument". Clearing a value by passing an empty one is a feature karr does
-# not have; if it ever gets one, this guard is where the exception belongs.
+# The refusal is karr's own: MooX::Cmd 1.002 hands an empty argument on as
+# given, and not every command would object. `show ""` would print a card and
+# exit 0, and `list --status ""` would apply no filter. Clearing a value by
+# passing an empty one is not a feature karr has; if it gets one, the exception
+# belongs here.
 sub _refuse_empty_argument {
     my @at = grep { !length $ARGV[$_] } 0 .. $#ARGV;
     return unless @at;
@@ -104,9 +85,8 @@ sub _refuse_empty_argument {
     die 'Usage error: '
       . ( @at == 1 ? "argument $where is empty" : "arguments $where are empty" )
       . ": $line\n"
-      . "An empty argument is dropped before any command sees it, and every\n"
-      . "argument after it moves one place to the left. Check the shell\n"
-      . "variable expanded there -- it is unset or empty.\n";
+      . "karr does not accept an empty argument. Check the shell variable\n"
+      . "expanded there -- it is unset or empty.\n";
 }
 
 # An option name with a dash in it does not survive standing behind a boolean
