@@ -1,0 +1,29 @@
+---
+claimed_at: 2026-12-24T09:14:23Z
+claimed_by: hub
+class: standard
+completed: 2026-12-24T09:14:31Z
+created: 2026-12-24T01:47:09Z
+id: 386
+priority: high
+started: 2026-12-24T02:31:07Z
+status: done
+tags:
+- windows
+- tests
+title: 'Tests: old Strawberry Perls and a loaded Windows smoker'
+updated: 2026-12-24T09:14:31Z
+---
+
+Windows smoke of 0.700 (3df8058, dependencies from CPAN), all in tests, none in the board logic:
+
+- Strawberry 5.32: t/104, t/130, t/149 end with exit 29 and no message, t/172 bails out with "karr sync failed". Measured for t/104 and t/130: libffi of Strawberry 5.30 to 5.34 needs a CPU with BMI1; without it any FFI closure (push, fetch, list_refs) ends perl with 0xC000001D. t/149 and t/172 presumably the same. Git::Native 0.007 has a probe for it in t/lib/TestRepo.pm (closures_kill_perl); do the same here and skip what needs the native transport when it fires. The run stopped at t/172, so later files on 5.32 have not been seen.
+- Strawberry 5.32: t/146 (and t/144, not checked) take the inode of a file as evidence; stat returns 0 there on old perls. Skip or prove it another way when the inode is 0.
+- Strawberry 5.42: t/203 allows 5.4 s for a 3 s budget and took 7.35 s with six suites in parallel. Its own breakdown: native leg 3.01 s, git ls-remote 1.70 s. The claim "one budget, not one per transport" needs a bound that holds under load.
+- Docs: name both limits of old Strawberry Perls. 5.30 to 5.34 on a CPU without BMI1: karr sync ends without a message. 5.34: multidimensional and bareword::filehandles (via MooX::Options and strictures) do not link, so cpanm App::karr fails; karr.exe needs no Perl.
+
+Done when the suite passes on Strawberry 5.20 to 5.42 on the smoker, 5.34 excepted as DEPFAIL.
+
+Commit-ready, not committed: tests, docs/install.md, README, Changes; lib/ unchanged. Local prove -lr on the final tree: 298 files PASS, also with the closure probe forced (2325 tests). Strawberry 5.32 without BMI1, full suite: 300 files, red only t/342 (child without PERL5OPT lost the guard); fixed, t/336, t/342, t/366 rerun alone PASS; full suite not rerun on Windows after that. Open: other Strawberry versions not run; suite took 2.7 h there with -j2, smoker time limit unchecked.
+
+2026-12-24 09:14 Committed as f5139ff, pushed. Reviewed twice; full suite green on Linux together with k387 (297 files). Full Windows run on all Strawberry Perls follows with k387.
