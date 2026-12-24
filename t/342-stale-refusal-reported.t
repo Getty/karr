@@ -39,7 +39,7 @@ sub stale_scene {
 # (a ref regex) also loads SecondWriter, so the take-back leaves those refs.
 sub stale_run {
     my ( $s, $second, @argv ) = @_;
-    local $ENV{KARR_TEST_RACE} = "cd '$s->{work}/b' && env -u PERL5OPT -u KARR_TEST_RACE '$^X' -I'$LIB' '$BIN' edit 1 --title 'from b' >/dev/null";
+    local $ENV{KARR_TEST_RACE} = "cd '$s->{work}/b' && env -u KARR_TEST_RACE PERL5OPT=-MTestSandbox '$^X' -I'$LIB' '$BIN' edit 1 --title 'from b' >/dev/null";
     local $ENV{PERL5LIB} = join $Config::Config{path_sep}, $LIB, $TL, grep { defined && length } $ENV{PERL5LIB};
     local $ENV{PERL5OPT} = join ' ', grep { defined && length } $ENV{PERL5OPT}, ( defined $second ? '-MSecondWriter' : () ), '-MRaceBeforePush';
     local $ENV{KARR_SECOND_WRITER_REFS} = $second if defined $second;

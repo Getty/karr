@@ -7,7 +7,9 @@ use Cwd ();
 use Config ();
 use lib Cwd::abs_path('lib');
 use TestGit qw( require_git_c );
+use TestClosures qw( require_native_transport );
 require_git_c();
+require_native_transport();    # k386: nothing here without libgit2's transport
 use TestDenied qw( new_scene run refs_dump );
 use App::karr::Git;
 
@@ -41,7 +43,7 @@ sub two_clones {
 
 sub race_in {
     my ($b) = @_;
-    return "cd '$b' && env -u PERL5OPT -u KARR_TEST_RACE '$^X' -I'$LIB' '$BIN' edit 1 --title 'from b' >/dev/null";
+    return "cd '$b' && env -u KARR_TEST_RACE PERL5OPT=-MTestSandbox '$^X' -I'$LIB' '$BIN' edit 1 --title 'from b' >/dev/null";
 }
 
 sub title { App::karr::Git->new( dir => $_[0] )->load_task_ref(1)->title }

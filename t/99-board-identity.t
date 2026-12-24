@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestClosures qw( closures_kill_perl require_native_transport );
 require_git_c();
 use File::Temp qw( tempdir );
 use App::karr::Git;
@@ -121,6 +122,7 @@ sub swap_in_foreign_board {
 
 for my $transport (qw( native cli )) {
     subtest "$transport transport: a swapped remote is refused before reconciliation" => sub {
+        require_native_transport() if $transport eq 'native';
         my ( $work, $a, $b, $before ) = stamped_board($transport);
         is board_id_of($b), $ID_A, 'setup: B carries the board identity';
 
@@ -149,6 +151,7 @@ for my $transport (qw( native cli )) {
     };
 
     subtest "$transport transport: the opted-in pull adopts the foreign board" => sub {
+        require_native_transport() if $transport eq 'native';
         my ( $work, $a, $b ) = stamped_board($transport);
         swap_in_foreign_board($work);
 
@@ -169,6 +172,7 @@ for my $transport (qw( native cli )) {
     };
 
     subtest "$transport transport: a fresh remote is not a foreign board" => sub {
+        require_native_transport() if $transport eq 'native';
         my ( $work, $a ) = two_clones();
         $a->write_ref( 'refs/karr/config',        "board:\n  name: fresh\n" );
         $a->write_ref( 'refs/karr/meta/board-id', "$ID_A\n" );
@@ -190,6 +194,7 @@ for my $transport (qw( native cli )) {
     };
 
     subtest "$transport transport: a pre-change board proceeds and gets stamped" => sub {
+        require_native_transport() if $transport eq 'native';
         my ( $work, $a, $b ) = two_clones();
         # The shape every board had before identities existed: no board-id
         # ref on either side.
@@ -218,6 +223,7 @@ for my $transport (qw( native cli )) {
     };
 
     subtest "$transport transport: a remote that lost its stamp is re-armed, not refused" => sub {
+        require_native_transport() if $transport eq 'native';
         my ( $work, $a, $b ) = stamped_board($transport);
 
         # A pre-change karr's forced, pruning push drops the stamp off the
@@ -237,6 +243,7 @@ for my $transport (qw( native cli )) {
     };
 
     subtest "$transport transport: nothing anywhere stamps nothing" => sub {
+        require_native_transport() if $transport eq 'native';
         my ( $work, $a, $b ) = two_clones();
         my $rv = eval { with_transport( $transport, sub { $b->pull } ) };
         ok $rv, 'an empty pull from an empty remote succeeds' or diag $@;

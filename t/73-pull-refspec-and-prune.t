@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestClosures qw( closures_kill_perl require_native_transport );
 require_git_c();
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path );
@@ -115,6 +116,7 @@ my %outcome;
 
 for my $transport (qw( native cli )) {
     subtest "$transport transport: pull applies updates and deletions" => sub {
+        require_native_transport() if $transport eq 'native';
         my ( $work, $a, $b ) = two_clones();
 
         # A publishes a board with two tasks.
@@ -185,8 +187,11 @@ for my $transport (qw( native cli )) {
 
 # #41: same repo, same refs, same operation -- the two transports have to end
 # up in the same place.
-is_deeply $outcome{cli}, $outcome{native},
-    '#41: the libgit2 and git-CLI transports leave the board in the same state';
+SKIP: {
+    skip $TestClosures::NO_CLOSURES, 1 if closures_kill_perl();
+    is_deeply $outcome{cli}, $outcome{native},
+        '#41: the libgit2 and git-CLI transports leave the board in the same state';
+}
 
 # The prune added for #49 must not turn a not-yet-pushed board into an empty
 # one. `karr init` writes the board into local refs and never pushes, so the
@@ -195,6 +200,7 @@ is_deeply $outcome{cli}, $outcome{native},
 # both transports do delete every local refs/karr/* in that situation).
 for my $transport (qw( native cli )) {
     subtest "$transport transport: pull does not wipe a board the remote has never seen" => sub {
+        require_native_transport() if $transport eq 'native';
         my ( $work, $a ) = two_clones();
         $a->write_ref( 'refs/karr/config',        "board:\n  name: fresh\n" );
         $a->write_ref( 'refs/karr/meta/next-id',  "1\n" );
@@ -219,6 +225,7 @@ for my $transport (qw( native cli )) {
 # ---------------------------------------------------------------------
 for my $transport (qw( native cli )) {
     subtest "$transport transport: the four sync cases" => sub {
+        require_native_transport() if $transport eq 'native';
 
         subtest 'case 1: remote moved, nothing unpushed here -> take the remote' => sub {
             my ( $work, $a, $b ) = two_clones();
@@ -368,6 +375,7 @@ for my $transport (qw( native cli )) {
 # the next ordinary update from the other side is reported as a conflict.
 for my $transport (qw( native cli )) {
     subtest "$transport transport: ordinary two-agent ping-pong is conflict-free" => sub {
+        require_native_transport() if $transport eq 'native';
         my ( $work, $a, $b ) = two_clones();
         $a->save_task_ref( task( 1, 'Shared task', 'a1' ) );
         ok $a->push, 'A writes and pushes';

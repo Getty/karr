@@ -30,7 +30,9 @@ my $tlib = "$work/tlib";
 my $repo = "$work/repo";
 
 mkdir $tlib or die "mkdir $tlib: $!";
-copy( "$root/t/lib/TestSandbox.pm", "$tlib/TestSandbox.pm" ) or die "copy: $!";
+for my $module (qw( TestSandbox.pm TestClosures.pm )) {    # one loads the other
+    copy( "$root/t/lib/$module", "$tlib/$module" ) or die "copy: $!";
+}
 
 sub git_ok { return system( 'git', @_ ) == 0 }
 git_ok( 'init', '-q', $repo ) or BAIL_OUT("git init $repo failed");

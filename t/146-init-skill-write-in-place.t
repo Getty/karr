@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestEnv;    # k370: child karr processes load the test sandbox guard
+use TestInode qw( is_ino isnt_ino );
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path getcwd );
 use IPC::Open3 qw( open3 );
@@ -134,8 +135,8 @@ subtest 'the premise: spew_utf8 really does rehome the inode' => sub {
 
     $installed->spew_utf8($NEW);
 
-    isnt( ident($installed)->{ino}, $before->{ino}, 'spew_utf8 leaves the path on a different inode' );
-    is( ident($elsewhere)->{ino}, $before->{ino}, 'the other link keeps the original inode' );
+    isnt_ino( ident($installed)->{ino}, $before->{ino}, 'spew_utf8 leaves the path on a different inode' );
+    is_ino( ident($elsewhere)->{ino}, $before->{ino}, 'the other link keeps the original inode' );
     is( $elsewhere->slurp_utf8, $OLD, 'and therefore still holds the old content' );
     is( ident($elsewhere)->{nlink}, 1, 'link count dropped, with nothing said' );
 };
@@ -164,9 +165,9 @@ subtest 'init keeps the inode, so every link in the chain updates' => sub {
 
     my $after = ident($installed);
     is( $after->{dev}, $before->{dev}, 'same device' );
-    is( $after->{ino}, $before->{ino}, 'same inode: the write went through the existing file' );
+    is_ino( $after->{ino}, $before->{ino}, 'same inode: the write went through the existing file' );
     is( $after->{nlink}, 2, 'link count is untouched' );
-    is( ident($elsewhere)->{ino}, $before->{ino}, 'the second path is still that same inode' );
+    is_ino( ident($elsewhere)->{ino}, $before->{ino}, 'the second path is still that same inode' );
 
     is( $installed->slurp_utf8, $NEW, 'the installed path has the new skill' );
     is( $elsewhere->slurp_utf8, $NEW, 'and so does every other project on the chain' );
@@ -183,7 +184,7 @@ subtest 'init keeps the inode, so every link in the chain updates' => sub {
     # of the previous one behind.
     install_into( $dir, "short\n" );
     is( $elsewhere->slurp_utf8, "short\n", 'a shorter install truncates rather than overwriting in place' );
-    is( ident($installed)->{ino}, $before->{ino}, 'still the same inode afterwards' );
+    is_ino( ident($installed)->{ino}, $before->{ino}, 'still the same inode afterwards' );
 };
 
 subtest 'a missing reference is added while SKILL.md keeps its inode' => sub {
@@ -202,7 +203,7 @@ subtest 'a missing reference is added while SKILL.md keeps its inode' => sub {
 
     ok( $reference->exists, 'the reference was added' );
     is( $reference->slurp_utf8, $REF, 'with the shipped content' );
-    is( ident($installed)->{ino}, $before->{ino}, 'and SKILL.md kept its inode' );
+    is_ino( ident($installed)->{ino}, $before->{ino}, 'and SKILL.md kept its inode' );
     is( ident($installed)->{nlink}, 2, 'with both links' );
     is( $elsewhere->slurp_utf8, $NEW, 'the chain still reads the same skill' );
 };
@@ -256,7 +257,7 @@ subtest 'a read-only installed skill is still updated, and a broken chain is rep
     # cannot survive, and that is said out loud rather than done quietly.
     is( $r->{error}, '', 'the install still succeeds' );
     is( $installed->slurp_utf8, $NEW, 'the read-only target was updated, as it was before' );
-    isnt( ident($installed)->{ino}, $before->{ino}, 'by replacement: in-place was impossible here' );
+    isnt_ino( ident($installed)->{ino}, $before->{ino}, 'by replacement: in-place was impossible here' );
     is( $elsewhere->slurp_utf8, $OLD, 'so the other link is left on the old content' );
 
     is( scalar( @{ $r->{warnings} } ), 1, 'exactly one warning' )
@@ -325,7 +326,7 @@ subtest 'karr init --claude-skill through the real CLI keeps the inode' => sub {
 
     is( $exit, 0, 'karr init --claude-skill exits 0' ) or diag "stderr: $err";
     like( $out, qr/Installed Claude Code skill/, 'and reports the install' );
-    is( ident($installed)->{ino}, $before->{ino}, 'it wrote through the existing inode' );
+    is_ino( ident($installed)->{ino}, $before->{ino}, 'it wrote through the existing inode' );
     is( ident($installed)->{nlink}, 2, 'the chain still has both links' );
     is( $installed->slurp_utf8, $NEW, 'the project got the new skill' );
     is( $elsewhere->slurp_utf8, $NEW, 'and so did every other project on the chain' );

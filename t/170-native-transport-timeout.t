@@ -10,7 +10,9 @@ BEGIN {
 }
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestClosures qw( require_native_transport );
 require_git_c();
+require_native_transport();    # k386: nothing here without libgit2's transport
 use File::Temp qw( tempdir );
 use IO::Socket::INET;
 use POSIX ();

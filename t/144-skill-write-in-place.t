@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestEnv;    # k370: child karr processes load the test sandbox guard
+use TestInode qw( is_ino isnt_ino );
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path getcwd );
 use IPC::Open3 qw( open3 );
@@ -71,8 +72,8 @@ subtest 'the premise: spew_utf8 really does rehome the inode' => sub {
 
     $primary->spew_utf8($NEW);
 
-    isnt( ident($primary)->{ino}, $before->{ino}, 'spew_utf8 leaves the path on a different inode' );
-    is( ident($secondary)->{ino}, $before->{ino}, 'the other link keeps the original inode' );
+    isnt_ino( ident($primary)->{ino}, $before->{ino}, 'spew_utf8 leaves the path on a different inode' );
+    is_ino( ident($secondary)->{ino}, $before->{ino}, 'the other link keeps the original inode' );
     is( $secondary->slurp_utf8, $OLD, 'and therefore still holds the old content' );
     is( ident($secondary)->{nlink}, 1, 'link count dropped, with nothing said' );
 };
@@ -90,9 +91,9 @@ subtest '_write_skill keeps the inode, so every link in the chain updates' => su
 
     my $after = ident($primary);
     is( $after->{dev}, $before->{dev}, 'same device' );
-    is( $after->{ino}, $before->{ino}, 'same inode: the write went through the existing file' );
+    is_ino( $after->{ino}, $before->{ino}, 'same inode: the write went through the existing file' );
     is( $after->{nlink}, 2, 'link count is untouched' );
-    is( ident($secondary)->{ino}, $before->{ino}, 'the second path is still that same inode' );
+    is_ino( ident($secondary)->{ino}, $before->{ino}, 'the second path is still that same inode' );
 
     is( $primary->slurp_utf8, $NEW, 'the written path has the new content' );
     is( $secondary->slurp_utf8, $NEW, 'and so does every other project on the chain' );
@@ -101,7 +102,7 @@ subtest '_write_skill keeps the inode, so every link in the chain updates' => su
     # replacement must not leave a tail of the old file behind.
     App::karr::Cmd::Skill->new->_write_skill( $primary, "short\n" );
     is( $secondary->slurp_utf8, "short\n", 'a shorter write truncates rather than overwriting in place' );
-    is( ident($primary)->{ino}, $before->{ino}, 'still the same inode afterwards' );
+    is_ino( ident($primary)->{ino}, $before->{ino}, 'still the same inode afterwards' );
 
     is( scalar(@warnings), 0, 'an in-place write says nothing' )
         or diag "warnings emitted: @warnings";
@@ -156,7 +157,7 @@ subtest 'a symlinked target is written through, and stays a symlink' => sub {
     App::karr::Cmd::Skill->new->_write_skill( $link, $NEW );
 
     ok( -l "$link", 'the symlink is still a symlink, not replaced by a regular file' );
-    is( ident($real)->{ino}, $before->{ino}, 'its target kept its inode' );
+    is_ino( ident($real)->{ino}, $before->{ino}, 'its target kept its inode' );
     is( $real->slurp_utf8, $NEW, 'the target got the new content' );
     is( $chained->slurp_utf8, $NEW, 'and the hardlink to that target sees it too' );
 };
@@ -180,7 +181,7 @@ subtest 'a read-only target is still updated, and a broken chain is reported' =>
     # directory), so it keeps working -- but it is now the one path where the
     # chain cannot survive, and that is said out loud rather than done quietly.
     is( $primary->slurp_utf8, $NEW, 'the read-only target was updated, as it was before' );
-    isnt( ident($primary)->{ino}, $before->{ino}, 'by replacement: in-place was impossible here' );
+    isnt_ino( ident($primary)->{ino}, $before->{ino}, 'by replacement: in-place was impossible here' );
     is( $secondary->slurp_utf8, $OLD, 'so the other link is left on the old content' );
 
     is( scalar(@warnings), 1, 'exactly one warning' ) or diag "warnings emitted: @warnings";
@@ -248,7 +249,7 @@ subtest '_write_skill_files writes a whole set, each file in place' => sub {
         'references/extra.md' => $REF,
     } );
 
-    is( ident($primary)->{ino}, $before->{ino}, 'SKILL.md went through its existing inode' );
+    is_ino( ident($primary)->{ino}, $before->{ino}, 'SKILL.md went through its existing inode' );
     is( $secondary->slurp_utf8, $NEW, 'so the other link sees the new content' );
     my $reference = $target->child('references/extra.md');
     ok( $reference->exists, 'references/ was created on the way and the reference written' );
@@ -304,7 +305,7 @@ subtest 'karr skill install/update through the real CLI keep the inode' => sub {
     my ( $exit, $out, $err ) = $run->( 'update', '--agent', 'claude-code' );
     is( $exit, 0, 'karr skill update exits 0' ) or diag "stderr: $err";
     like( $out, qr/updated/, 'and reports the update' );
-    is( ident($installed)->{ino}, $before->{ino}, 'update wrote through the existing inode' );
+    is_ino( ident($installed)->{ino}, $before->{ino}, 'update wrote through the existing inode' );
     is( ident($installed)->{nlink}, 2, 'the chain still has both links' );
     is( $chained->slurp_utf8, $NEW, 'the other project sees the new skill' );
 
@@ -320,7 +321,7 @@ subtest 'karr skill install/update through the real CLI keep the inode' => sub {
     is( $exit, 0, 'update with only a reference missing exits 0' ) or diag "stderr: $err";
     like( $out, qr/updated/, 'and counts as an update' );
     ok( $reference->exists, 'the reference is back' );
-    is( ident($installed)->{ino}, $before->{ino}, 'SKILL.md kept its inode' );
+    is_ino( ident($installed)->{ino}, $before->{ino}, 'SKILL.md kept its inode' );
     is( ident($installed)->{nlink}, 2, 'and both links' );
     is( $chained->slurp_utf8, $NEW, 'and its content' );
 
@@ -329,7 +330,7 @@ subtest 'karr skill install/update through the real CLI keep the inode' => sub {
     $reference->remove or die "remove $reference: $!";
     ( $exit, $out, $err ) = $run->( 'install', '--force', '--agent', 'claude-code' );
     is( $exit, 0, 'karr skill install --force exits 0' ) or diag "stderr: $err";
-    is( ident($installed)->{ino}, $before->{ino}, 'install --force wrote through it too' );
+    is_ino( ident($installed)->{ino}, $before->{ino}, 'install --force wrote through it too' );
     is( $chained->slurp_utf8, $NEW, 'and the chain carries the new skill again' );
     is( $reference->slurp_utf8, $REF, 'and the reference is back beside it' );
 };

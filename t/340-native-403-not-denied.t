@@ -6,6 +6,7 @@ use lib 't/lib';
 use Cwd ();
 use lib Cwd::abs_path('lib');
 use TestGit qw( require_git_c );
+use TestClosures qw( require_native_transport );
 require_git_c();
 use TestDenied qw( new_scene run karr_config );
 use TestHttpStub qw( http_stub );
@@ -44,6 +45,7 @@ subtest 'classifier: a bare native 403 is other, an auth error and CLI text stay
 
 for my $body ( 'You have exceeded a secondary rate limit.', 'Forbidden' ) {
     subtest "native-only push answered 403 ($body): not a denial" => sub {
+        require_native_transport();
         my $port = http_stub( 403, $body );
         plan skip_all => 'could not start a local HTTP stand-in' unless $port;
         my $s = new_scene( seed => 1 );

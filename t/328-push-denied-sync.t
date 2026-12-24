@@ -8,6 +8,7 @@ use Cwd ();
 # loaded after that would otherwise come from an installed App::karr.
 use lib Cwd::abs_path('lib');
 use TestGit qw( require_git_c );
+use TestClosures qw( require_native_transport );
 require_git_c();
 use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
@@ -217,6 +218,7 @@ SKIP: {
         if $> == 0;
 
     subtest 'karr create against a read-only origin, native transport' => sub {
+        require_native_transport();
         local $ENV{KARR_NO_CLI_FALLBACK} = 1;
         my $work = tempdir( CLEANUP => 1 );
         system( 'git', 'init', '-q', '--bare', "$work/origin.git" );

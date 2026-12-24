@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestClosures qw( require_native_transport );
 require_git_c();
 use File::Temp qw( tempdir );
 use App::karr::Git;
@@ -287,6 +288,7 @@ subtest '--quiet silences the banners and the retries, never the errors' => sub 
 # race for the same new ref.
 # ---------------------------------------------------------------------
 subtest 'a real contended push lands on the retry and reaches the remote' => sub {
+    require_native_transport();
     my $work = tempdir( CLEANUP => 1 );
     system( 'git', 'init', '-q', '--bare', "$work/origin.git" );
     system("git clone -q '$work/origin.git' '$work/a' 2>/dev/null");

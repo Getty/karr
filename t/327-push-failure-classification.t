@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestClosures qw( require_native_transport );
 require_git_c();
 use File::Temp qw( tempdir );
 use App::karr::Git;
@@ -170,6 +171,7 @@ SKIP: {
     for my $route ( [ cli => 0 ], [ native => 1 ] ) {
         my ( $name, $native_only ) = @$route;
         subtest "a read-only bare origin is denied (route: $name)" => sub {
+            require_native_transport() if $native_only;
             local $ENV{KARR_NO_CLI_FALLBACK} = $native_only;
             my ( $work, $git ) = board_with_remote();
             set_writable( "$work/origin.git", 0 );

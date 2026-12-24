@@ -12,6 +12,10 @@
       0.065 and YAML::XS 0.67. Works with git 2.4 or newer (work trees 2.5).
       Suggests Term::Size::Any for the long help.
 
+    - Strawberry Perl 5.30 to 5.34 on a CPU without BMI1 ends `karr sync`
+      without a message. Strawberry Perl 5.34 cannot install App::karr on any
+      CPU; `karr.exe` needs no Perl (docs/install.md).
+
     - Two clones writing the board at the same moment no longer overwrite
       each other. A push replaces only a ref the remote still holds as this
       clone last saw it: `karr create` takes the next free id, `karr pick`

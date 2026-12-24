@@ -79,6 +79,7 @@ Standalone programs for Linux, macOS and Windows, which need no Perl, are
 attached to each [GitHub release](https://github.com/Getty/karr/releases).
 Download, checksums, platform notes and Windows from source:
 [docs/install.md](https://github.com/Getty/karr/blob/main/docs/install.md).
+Strawberry Perl 5.30 to 5.34 has limits, named there.
 
 Shell completion for bash, zsh and fish:
 

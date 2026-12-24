@@ -125,6 +125,16 @@ cpanm App::karr
 the Perl of Git for Windows; the `karr` script notices that it cannot load its
 modules there and hands the run over to the Perl it was installed for.
 
+Older Strawberry Perls have two limits; [`karr.exe`](#windows-binary) needs no
+Perl and has neither:
+
+- 5.30 to 5.34 on a CPU without BMI1 (before Intel Haswell): `karr sync`, and
+  anything else that talks to a remote through libgit2, ends without a message
+  (status `0xC000001D`, illegal instruction).
+- 5.34: `cpanm App::karr` fails, because `multidimensional` and
+  `bareword::filehandles`, required through `MooX::Options` and `strictures`,
+  do not link.
+
 What differs on Windows:
 
 - `karr-foundation` does not run agents: a drain needs `fork`, process groups

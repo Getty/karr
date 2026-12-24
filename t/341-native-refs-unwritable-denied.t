@@ -6,6 +6,7 @@ use lib 't/lib';
 use Cwd ();
 use lib Cwd::abs_path('lib');
 use TestGit qw( require_git_c );
+use TestClosures qw( require_native_transport );
 require_git_c();
 use TestDenied qw( new_scene run allow karr_config can_deny );
 
@@ -75,6 +76,7 @@ for my $case (
 ) {
     my ( $route, $shape, $native ) = @$case;
     subtest "$route route, remote with unwritable $shape" => sub {
+        require_native_transport() if $native;
         my $s = make_scene($shape);
         local $ENV{KARR_NO_CLI_FALLBACK} = $native ? 1 : 0;
         my $r = run( $s, 'create', 'probe' );
@@ -88,6 +90,7 @@ for my $case (
 # land and the new card ref does not. The clone could write part of the push:
 # that is a rejection of one ref, not a denial, and the clone stays writable.
 subtest 'native route, only refs/karr/tasks unwritable: partial landing is not a denial' => sub {
+    require_native_transport();
     my $s = new_scene( seed => 1 );
     my $o = $s->{origin};
     my $before = `git -C '$o' rev-parse refs/karr/meta/next-id`;

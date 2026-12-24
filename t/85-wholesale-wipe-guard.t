@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestClosures qw( closures_kill_perl require_native_transport );
 require_git_c();
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path );
@@ -96,6 +97,7 @@ sub recreate_origin {
 
 for my $transport (qw( native cli )) {
     subtest "$transport transport: a re-created origin does not wipe the board" => sub {
+        require_native_transport() if $transport eq 'native';
         my ( $work, $a, $b, $before ) = published_board($transport);
         is scalar(@$before), 6, 'B carries the whole board before the accident';
 
@@ -123,6 +125,7 @@ for my $transport (qw( native cli )) {
     };
 
     subtest "$transport transport: --prune goes through with it" => sub {
+        require_native_transport() if $transport eq 'native';
         my ( $work, $a, $b, $before ) = published_board($transport);
         recreate_origin($work);
 
@@ -135,6 +138,7 @@ for my $transport (qw( native cli )) {
     };
 
     subtest "$transport transport: a partial deletion is not the guarded case" => sub {
+        require_native_transport() if $transport eq 'native';
         my ( $work, $a, $b ) = published_board($transport);
 
         $a->delete_ref('refs/karr/tasks/2/data');
@@ -156,6 +160,7 @@ for my $transport (qw( native cli )) {
     # block the ordinary "the remote dropped the task I was editing" case on
     # any board small enough for that to be the last ref (t/73 case 4b).
     subtest "$transport transport: a parked, warned deletion is not a wipe" => sub {
+        require_native_transport() if $transport eq 'native';
         my ( $work, $a, $b ) = two_clones();
         $a->save_task_ref( task( 1, 'Only task', 'base' ) );
         ok $a->push, 'A publishes a board whose only ref is one task';
@@ -179,6 +184,7 @@ for my $transport (qw( native cli )) {
     };
 
     subtest "$transport transport: unpushed local work is not a wipe either" => sub {
+        require_native_transport() if $transport eq 'native';
         my ( $work, $a, $b ) = published_board($transport);
 
         # B has work the remote has never seen; the remote then goes wrong.

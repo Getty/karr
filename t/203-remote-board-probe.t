@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestClosures qw( require_native_transport );
 require_git_c();
 use File::Temp qw( tempdir );
 use IO::Socket::INET;
@@ -93,6 +94,7 @@ sub _legs {
 }
 
 subtest 'the native transport answers the probe on its own' => sub {
+    require_native_transport();
     my ( $work, $git ) = _fixture();
 
     # KARR_NO_CLI_FALLBACK leaves the native attempt alone, so every answer
@@ -146,6 +148,7 @@ subtest 'the CLI stays the fallback for a remote libgit2 cannot resolve' => sub 
 };
 
 subtest 'the probe budget is split between the two attempts, not spent twice' => sub {
+    require_native_transport();
     my ( $port, $server ) = _silent_port();
     plan skip_all => "cannot listen on 127.0.0.1: $!" unless $port;
 
@@ -154,6 +157,27 @@ subtest 'the probe budget is split between the two attempts, not spent twice' =>
         "git://127.0.0.1:$port/silent.git" );
 
     local $ENV{KARR_TRANSPORT_TIMEOUT} = 3;   # under the probe's 10s cap
+
+    # k386: the wall clock of a loaded machine (7.35s for a 3s budget on a
+    # smoker running six suites) cannot tell one budget from two, so look at
+    # the deadlines handed to the two attempts instead, and when.
+    my ( @native, @cli );
+    my $set_native = \&App::karr::Git::_set_native_transport_timeouts;
+    my $run_git    = \&App::karr::Git::_run_git;
+    no warnings 'redefine';
+    local *App::karr::Git::_set_native_transport_timeouts = sub {
+        push @native, [ Time::HiRes::time(), $_[0] ];
+        # 0 is libgit2's "no limit": recorded as such, but bounded here, so a
+        # probe that asks for it fails below instead of hanging on the silence.
+        return $set_native->( $_[0] || 1.5 );
+    };
+    local *App::karr::Git::_run_git = sub {
+        my ( $self, @args ) = @_;
+        # Every ls-remote, one without a deadline of its own as undef.
+        push @cli, ( ref $args[0] ? $args[0]{timeout} : undef )
+            if grep { !ref && $_ eq 'ls-remote' } @args;
+        return $run_git->( $self, @args );
+    };
 
     my $started = Time::HiRes::time();
     my $answer  = $git->remote_has_board('silent');
@@ -165,13 +189,37 @@ subtest 'the probe budget is split between the two attempts, not spent twice' =>
     cmp_ok( $elapsed, '>=', 1.5, sprintf
         'it waited for a deadline (%.2fs), so this is not an instant failure',
         $elapsed );
-    cmp_ok( $elapsed, '<', 5.4, sprintf
-        'and it waited for that deadline once (%.2fs), not once per transport',
-        $elapsed )
+
+    # _repo sets the configured timeout when it opens the repository; the
+    # probe then lowers it to its share and puts it back when the native
+    # attempt is over.
+    my ($lowered) = grep { $native[$_][1] < 3 } 0 .. $#native;
+    ok( defined $lowered && $native[$lowered][1] > 0 && $native[$lowered][1] <= 1.5,
+        'the native attempt is given a deadline, at most half of the budget' )
+        or diag explain \@native;
+
+    # What the native attempt used is gone from what the CLI may use. Both ends
+    # of that interval lie inside the probe, so load only makes this easier.
+    my $used = defined $lowered && $native[ $lowered + 1 ]
+        ? $native[ $lowered + 1 ][0] - $native[$lowered][0] : 0;
+    cmp_ok( $used, '>', 0, 'the native attempt was timed' );
+
+    # No CLI run at all is only right once the budget is used up.
+    my $unbounded = grep { !defined } @cli;
+    my $given     = 0;
+    $given += $_ // 0 for @cli;
+    ok( @cli ? !$unbounded && $given <= 3 - $used : $elapsed >= 3, sprintf
+        'the CLI gets only what is left of the budget (%s after %.2fs)',
+        join( ' + ', map { defined ? sprintf( '%.2fs', $_ ) : 'no deadline' } @cli )
+            || 'no run', $used )
         or diag _legs( $git, 3 );
+
+    # A catch for a probe that does not end at all, far above any load.
+    cmp_ok( $elapsed, '<', 60, sprintf 'it did not hang (%.2fs)', $elapsed );
 };
 
 subtest 'the probe puts the transport budget back when it is done' => sub {
+    require_native_transport();
     my ( $port, $server ) = _silent_port();
     plan skip_all => "cannot listen on 127.0.0.1: $!" unless $port;
 

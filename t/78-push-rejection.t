@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestClosures qw( closures_kill_perl require_native_transport );
 require_git_c();
 use File::Temp qw( tempdir );
 use Path::Tiny qw( path );
@@ -151,12 +152,15 @@ subtest 'native: a clean Result still succeeds, and clears earlier rejections' =
     ok !$rejected, 'the rejected push failed';
     ok @{ $git->push_rejections }, 'and left its rejections behind';
 
-    ok $git->push, 'the next push, which the remote accepts, succeeds';
-    is_deeply $git->push_rejections, [],
-        'push_rejections is per-push state, not sticky';
-    is_deeply origin_refs($work),
-        [ 'refs/karr/config', 'refs/karr/tasks/1/data' ],
-        'and the refs really reached the remote';
+    SKIP: {
+        skip $TestClosures::NO_CLOSURES, 3 if closures_kill_perl();
+        ok $git->push, 'the next push, which the remote accepts, succeeds';
+        is_deeply $git->push_rejections, [],
+            'push_rejections is per-push state, not sticky';
+        is_deeply origin_refs($work),
+            [ 'refs/karr/config', 'refs/karr/tasks/1/data' ],
+            'and the refs really reached the remote';
+    }
 };
 
 subtest 'native: a rejected push does not update the tracking mirror' => sub {
@@ -393,6 +397,7 @@ sub start_daemon {
 }
 
 subtest 'native, end to end: a real receive-pack rejection fails the push' => sub {
+    require_native_transport();
     my $work = tempdir( CLEANUP => 1 );
     system( 'git', 'init', '-q', '--bare', "$work/origin.git" );
     my $hook = path("$work/origin.git/hooks/pre-receive");

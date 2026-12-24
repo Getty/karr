@@ -33,6 +33,7 @@ use File::Basename qw( dirname );
 use File::Spec;
 use Git::Native;
 use App::karr::Git;
+use TestClosures;    # k386: every process the guard reaches needs this too
 
 our $ENV_KEY = 'KARR_TEST_PROTECTED_GITDIRS';
 

@@ -6,6 +6,7 @@ use lib 't/lib';
 use Cwd ();
 use lib Cwd::abs_path('lib');
 use TestGit qw( require_git_c );
+use TestClosures qw( require_native_transport );
 require_git_c();
 use TestDenied qw( new_scene run );
 use TestHttpStub qw( http_stub closed_port );
@@ -60,6 +61,7 @@ for my $kind ( sort keys %kinds ) {
         for my $c (@commands) {
             my ( $cmd, $argv ) = @$c;
             subtest "$kind, $rname route, karr $cmd" => sub {
+                require_native_transport() if $rname eq 'native';
                 my $url = $kinds{$kind}->();
                 plan skip_all => 'no local port / stand-in' unless $url;
                 my $s = new_scene( seed => 1 );
