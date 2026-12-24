@@ -16,7 +16,7 @@ use Path::Tiny qw( path );
 #
 #   karr create "x" --json   -> the card in the same shape `karr show --json`
 #                               uses (frontmatter plus body, one object)
-#   karr init --json         -> { "board": { "name": ... }, "gitignore": [...] }
+#   karr init --json         -> { "board": { "name": ... } }
 #   karr agent-name --json   -> { "name": "..." }
 #
 # Before the ticket all three answered "Unknown option: json" with exit 2.
@@ -102,7 +102,7 @@ subtest 'agent-name --json emits {"name":"..."} and nothing else' => sub {
     is( $rv->{stderr}, '', 'nothing on stderr' ) or diag $rv->{stderr};
 };
 
-subtest 'init --json reports board name and gitignore entries' => sub {
+subtest 'init --json reports the board name' => sub {
     my $repo = _bare_repo();
 
     my $rv = _run_karr( $repo, 'init', '--name', 'Named Board', '--json' );
@@ -111,8 +111,7 @@ subtest 'init --json reports board name and gitignore entries' => sub {
     my $data = eval { decode_json( $rv->{stdout} ) };
     is( ref $data, 'HASH', 'one JSON object' ) or diag $rv->{stdout};
     is( $data->{board}{name}, 'Named Board', 'board name reported' );
-    is_deeply( $data->{gitignore}, [ 'tasks/', 'config.yml' ],
-        'the .gitignore entries this run added' );
+    is( scalar keys %$data, 1, 'and nothing but the board' );
 
     unlike( $rv->{stdout}, qr/Initialized karr board/, 'no human line leaks into stdout' );
     is( $rv->{stderr}, '', 'nothing on stderr' ) or diag $rv->{stderr};

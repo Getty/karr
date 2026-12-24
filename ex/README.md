@@ -318,12 +318,12 @@ updated: 2026-03-12T10:00:00Z
 Task description here.
 ```
 
-This compatibility isn't nostalgia but a bridge. `karr materialize` writes the
-refs out as a file tree (`tasks/` plus `config.yml`), `karr import --yes` reads
-it back. That's the way to `kanban-md` and back, and the way for everything
-you'd rather grep than query. It's explicitly **not** a second storage format:
-the file tree is a materialized view, it always sits in `.gitignore`, and it's
-never committed. The refs are canonical.
+This compatibility isn't nostalgia but a bridge. `karr materialize ../board`
+writes the refs out as a file tree (`tasks/` plus `config.yml`),
+`karr import ../board --yes` reads it back. That's the way to `kanban-md` and
+back, and the way for everything you'd rather grep than query. It's explicitly
+**not** a second storage format: the file tree is a materialized view, best kept
+outside the repository. The refs are canonical.
 
 The compatibility also has a consequence you see in an unexpected place.
 Cross-board references (more on that later) sit on the card as a **tag**,
@@ -475,9 +475,6 @@ What happens:
    board.
 2. **It writes the refs.** `refs/karr/config` gets the sparse overrides (with
    `init --name` exactly the name), `refs/karr/meta/next-id` the counter.
-3. **It augments `.gitignore`** — namely for the materialized file view:
-   `tasks/` and `config.yml`. If these paths are already tracked by Git in the
-   repository, `init` leaves `.gitignore` alone and says so.
 
 Options: `--statuses` replaces the default status list with your own
 (comma-separated), `--claude-skill` places the two shipped skills at
@@ -489,14 +486,8 @@ earlier release.
 
 ### The `.gitignore` trap
 
-There was a bug here for a long time, and it's important enough for its own
-paragraph.
-
-`karr init` writes **only** `tasks/` and `config.yml` into `.gitignore`. That's
-the materialized file view of the board, and it's enough for that. But
-`karr-foundation` lays down four more files per repository, and `init` doesn't
-write those in — simply because `init` knows nothing about `karr-foundation`.
-Anyone using `karr-foundation` adds them by hand:
+`karr init` doesn't touch `.gitignore`. But `karr-foundation` lays down four
+files per repository, and anyone using it adds them by hand:
 
 ```gitignore
 .karr
@@ -2228,8 +2219,8 @@ an answer to a different question.
   reuses an identifier inherits unanswered questions underneath it.
 - **`karr needs` doesn't fetch.** The remote board's state is as fresh as its
   last `karr sync`.
-- **`karr init` doesn't write the foundation files into `.gitignore`.** Four
-  lines by hand, see section 2.
+- **The foundation files are not ignored for you.** Four `.gitignore` lines by
+  hand, see section 2.
 - **`git clone` doesn't fetch `refs/karr/*`.** A fresh clone needs a `karr
   sync` before it sees the board.
 - **Cross-board references live in `tags`**, so `karr edit --add-tag` can bypass

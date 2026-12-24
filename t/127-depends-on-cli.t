@@ -87,7 +87,7 @@ subtest 'the ids are numbers in the frontmatter and in --json' => sub {
   # The frontmatter must round-trip kanban-md's IntSlice: unquoted integers.
   # A Perl string "1" would dump as '1', which go-yaml then refuses to
   # unmarshal into an int.
-  is( _run_karr( $repo, 'materialize' )->{exit}, 0, 'view materialized' );
+  is( _run_karr( $repo, 'materialize', '.' )->{exit}, 0, 'view materialized' );
   my $card = path($repo)->child( 'tasks', '003-needs-both.md' )->slurp_utf8;
   like( $card, qr/^depends_on:\n- 1\n- 2$/m,
     'the file view carries unquoted integers' )

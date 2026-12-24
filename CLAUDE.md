@@ -91,12 +91,12 @@ is the single-shot daemon, and the subsystem beside it splits as follows:
 
 ### Board state (refs-first)
 
-Canonical state lives in `refs/karr/*`. The `tasks/` directory (with its
-`config.yml`) is a materialized view, not the source of truth, and is always in
-F<.gitignore> — never committed. `karr materialize` writes that file view from
-the refs (`BoardStore->materialize_to`) and `karr import --yes` reads it back in
-(`serialize_from`) — a bridge for kanban-md interop and grepping files, not a
-storage backend.
+Canonical state lives in `refs/karr/*`. A `tasks/` directory with its
+`config.yml` is a materialized view, not the source of truth. `karr materialize
+DIR` writes that file view from the refs (`BoardStore->materialize_to`) and
+`karr import DIR --yes` reads it back in (`serialize_from`) — a bridge for
+kanban-md interop and grepping files, not a storage backend. Neither command nor
+`init` touches a `.gitignore`.
 
 ## Commands (current / planned)
 

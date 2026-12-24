@@ -64,7 +64,7 @@ subtest 'import into a fresh repo seeds next-id past the imported ids' => sub {
   my $git = App::karr::Git->new( dir => $repo );
   ok( !$git->ref_exists('refs/karr/meta/next-id'), 'fresh repo has no next-id ref' );
 
-  my $imp = _run_karr( $repo, undef, 'import', '--yes' );
+  my $imp = _run_karr( $repo, undef, 'import', '.', '--yes' );
   is( $imp->{exit}, 0, 'import --yes into a boardless repo exits 0' );
 
   my $created = _run_karr( $repo, undef, 'create', 'Fresh task' );

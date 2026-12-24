@@ -200,7 +200,7 @@ subtest 'an empty board.description is present in all three, blank in the table'
     # defined-but-empty value are `karr import` and a hand-edited config.yml.
     # This is the import path, with one card so the import is not an emptying.
     is( _run_karr( $repo, 'create', 'seed card' )->{exit}, 0, 'setup: one card exists' );
-    is( _run_karr( $repo, 'materialize' )->{exit}, 0, 'setup: materialize' );
+    is( _run_karr( $repo, 'materialize', '.' )->{exit}, 0, 'setup: materialize' );
 
     my $cfg = path( $repo, 'config.yml' );
     ok( $cfg->is_file, 'setup: materialized config.yml' ) or return;
@@ -209,7 +209,7 @@ subtest 'an empty board.description is present in all three, blank in the table'
         or do { fail 'setup: could not patch config.yml'; return };
     $cfg->spew_utf8($yaml);
 
-    my $import = _run_karr( $repo, 'import', '--yes' );
+    my $import = _run_karr( $repo, 'import', '.', '--yes' );
     is( $import->{exit}, 0, 'setup: import --yes exits 0' ) or diag $import->{stderr};
 
     my $show = _run_karr( $repo, 'config', 'show' );

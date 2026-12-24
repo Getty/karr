@@ -27,14 +27,13 @@ use File::ShareDir ();
 #
 #   $ karr init --claude-skill      # share dir not found
 #   Initialized karr board in refs/karr/
-#   Added .gitignore entries for the file view: tasks/, config.yml
 #   Could not find kanban-issues-karr-coordination/SKILL.md. Is App::karr properly installed?
 #   $ ls .claude/skills
 #   kanban-issues-karr-coordination        # empty
 #
 # Now every shipped file of every skill is resolved before init writes
 # anything at all, so a failed lookup leaves the repository as it found it --
-# no board refs, no .gitignore entries, no .claude -- with the same message
+# no board refs, no .claude -- with the same message
 # and the same exit 1, and the retry works. `karr skill install` and `update`
 # already resolved the whole set before their first write; the last subtests
 # pin that, so it cannot regress into the ordering init had.

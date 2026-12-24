@@ -95,7 +95,7 @@ Imported body.
 MD
     close $fh;
 
-    is( _run_karr( $repo, 'import', '--yes' )->{exit}, 0, 'import succeeds' );
+    is( _run_karr( $repo, 'import', $repo, '--yes' )->{exit}, 0, 'import succeeds' );
     like board_id_of( App::karr::Git->new( dir => $repo ) ),
         qr/\A[0-9a-f]{32}\z/, 'an imported board is born with an identity';
 };

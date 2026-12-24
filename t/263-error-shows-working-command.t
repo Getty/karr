@@ -338,32 +338,32 @@ subtest 'needs for an id that is not on the board' => sub {
 subtest 'import spells out --yes instead of asking for it' => sub {
     my $repo = _board_repo('a card');
 
-    my $rv = _run_karr( $repo, 'import' );
+    my $rv = _run_karr( $repo, 'import', '.' );
     is( $rv->{exit}, 1, 'a refused destructive operation is still 1' )
         or diag $rv->{stdout} . $rv->{stderr};
-    _hint_is_last( $rv->{stderr}, '  karr import --yes',
+    _hint_is_last( $rv->{stderr}, '  karr import . --yes',
         'the whole command, not "re-run with --yes"' );
 };
 
 subtest 'import with no file view offers the command that writes one' => sub {
     my $repo = _board_repo('a card');
 
-    my $rv = _run_karr( $repo, 'import', '--yes' );
+    my $rv = _run_karr( $repo, 'import', '.', '--yes' );
     is( $rv->{exit}, 1, 'exit 1' ) or diag $rv->{stdout} . $rv->{stderr};
     like( $rv->{stderr}, qr/\QNo materialized task view found\E/, 'says what is missing' );
-    _hint_is_last( $rv->{stderr}, '  karr materialize', 'suggestion last' );
+    _hint_is_last( $rv->{stderr}, '  karr materialize .', 'suggestion last' );
 };
 
 subtest 'an empty file view offers both intents, in order' => sub {
     my $repo = _board_repo('a card');
     path($repo)->child('tasks')->mkpath;
 
-    my $rv = _run_karr( $repo, 'import', '--yes' );
+    my $rv = _run_karr( $repo, 'import', '.', '--yes' );
     is( $rv->{exit}, 1, 'exit 1' ) or diag $rv->{stdout} . $rv->{stderr};
     like( $rv->{stderr}, qr/\Qthe file view is empty\E/, 'says what it found' );
 
     my @lines = _lines( $rv->{stderr} );
-    is_deeply( [ @lines[ -2, -1 ] ], [ '  karr materialize', '  karr delete ID' ],
+    is_deeply( [ @lines[ -2, -1 ] ], [ '  karr materialize .', '  karr delete ID' ],
         'refresh the view first, delete deliberately second -- both last' )
         or diag $rv->{stderr};
 };
@@ -380,7 +380,7 @@ subtest 'every board-less repository gets the same message, word for word' => su
     my @argv = (
         [ 'backup' ],
         [ 'destroy', '--yes' ],
-        [ 'materialize' ],
+        [ 'materialize', '.' ],
         [ 'repair' ],
         [ 'create', 'a card' ],   # via require_board, not has_board_refs
     );

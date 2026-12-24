@@ -29,9 +29,9 @@ Das Board ist der Namensraum `refs/karr/*` im Repository. Nichts davon landet im
 | `refs/karr-foundation/*` | Chain, Run-Logs und Question-Mailbox von karr-foundation — **eigener** Namensraum |
 
 Ein Ref trägt die Karte als Blob: `git show refs/karr/tasks/12/data` liest sie. `tasks/` mit
-seiner `config.yml` ist die **materialisierte Sicht** — von `karr materialize` geschrieben, von
-`karr import --yes` zurückgelesen, eine Brücke für kanban-md-Interop und fürs Greppen. Sie steht
-in jedem Board in `.gitignore` und ist nie die Quelle der Wahrheit.
+seiner `config.yml` ist die **materialisierte Sicht** — von `karr materialize DIR` geschrieben, von
+`karr import DIR --yes` zurückgelesen, eine Brücke für kanban-md-Interop und fürs Greppen. `DIR`
+ist Pflicht; `.gitignore` fasst karr nicht an. Die Sicht ist nie die Quelle der Wahrheit.
 
 ## Die Karte
 

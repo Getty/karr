@@ -91,7 +91,7 @@ subtest 'runtime failures exit 1' => sub {
 
     # A destructive command refused for want of --yes is a runtime refusal, not
     # a usage error: the invocation was well-formed, karr just declines to act.
-    my $imp = _run_karr( $repo, 'import' );
+    my $imp = _run_karr( $repo, 'import', '.' );
     is( $imp->{exit}, 1, 'import without --yes exits 1 (runtime refusal)' );
     like( $imp->{stderr}, qr/--yes/, 'import refusal stderr mentions --yes' );
 };

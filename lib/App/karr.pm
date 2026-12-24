@@ -35,10 +35,10 @@ refs rather than in checked-in work tree files.
 The distribution is intended for repositories that want Git to remain the
 transport and source of truth. Ordinary commands read and write task cards
 directly against refs through L<App::karr::BoardStore>; no board file is ever
-written to the work tree for the lifetime of a command. C<karr materialize>
-and C<karr import> are the two dedicated bridge commands that write and read
-a disposable, gitignored F<tasks/> plus F<config.yml> view instead, for
-kanban-md interop and for grepping the board as files. This keeps the
+written to the work tree for the lifetime of a command. C<karr materialize DIR>
+and C<karr import DIR> are the two dedicated bridge commands that write and
+read a disposable F<tasks/> plus F<config.yml> view in a directory you name,
+for kanban-md interop and for grepping the board as files. This keeps the
 repository free of ordinary file-level merge conflicts for shared task
 state.
 

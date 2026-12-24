@@ -2,18 +2,14 @@
 # t/113-native-index-tracked-under.t
 #
 # Ticket #107: App::karr::Git::is_tracked_under answers "does the project
-# already own content at or under this path" -- the question `karr init` and
-# `karr materialize` ask before claiming tasks/ and config.yml in .gitignore
-# (#89, #100, #104). It used to be answered by `git ls-files` unconditionally,
+# already own content at or under this path". It used to be answered by `git ls-files` unconditionally,
 # because the Git::Native of the day exposed no index at all: not a fallback
 # from a native attempt, but the only route there was.
 #
 # CLAUDE.md describes the Git layer as local operations native via libgit2 with
 # a git-CLI fallback for remote transport, and the CLI-only route broke that in
 # a way with a visible symptom: with no `git` on PATH the run failed, the answer
-# came back "not tracked", ownership degraded to unowned and `karr init` wrote
-# .gitignore entries over paths the project owns -- undoing #89 in that
-# configuration. Git::Native::Index (Git::Native 0.005, Git::Libgit2 0.006)
+# came back "not tracked" and ownership degraded to unowned. Git::Native::Index (Git::Native 0.005, Git::Libgit2 0.006)
 # answers the same question through libgit2, so the native route needs no `git`
 # binary and the CLI is the fallback it was documented to be.
 #
@@ -27,19 +23,11 @@ use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();
-use Config;
-use Cwd qw( abs_path getcwd );
 use File::Temp qw( tempdir );
-use IPC::Open3 qw( open3 );
-use Symbol qw( gensym );
 use Path::Tiny qw( path );
 
 use App::karr::Git;
 use Git::Native;
-
-my $ROOT = abs_path('.');
-my $BIN  = "$ROOT/bin/karr";
-my $PERL = ( $^X =~ m{/} && -x $^X ) ? $^X : $Config{perlpath};
 
 # A PATH with no git on it. Empty everywhere else; on MSWin32 an empty PATH
 # also takes away the directories perl loads its DLLs from (libffi and libgit2
@@ -177,39 +165,6 @@ subtest 'no git binary on PATH: the index answers anyway' => sub {
   is( $git->is_tracked_under("$repo/tasks"), 1, 'tasks/ is still the project\'s' );
   is( $git->is_tracked_under("$repo/config.yml"), 1, 'and so is config.yml' );
   is( $git->is_tracked_under("$repo/elsewhere"), 0, 'an untracked path still answers false' );
-};
-
-subtest 'no git binary on PATH: init still leaves the project\'s .gitignore alone' => sub {
-  # The user-visible regression the CLI-only route caused. `git ls-files` could
-  # not run, is_tracked_under answered "not tracked", ownership degraded to
-  # unowned, and init wrote the entries for paths git already tracks -- exactly
-  # the misleading claim #89 removed.
-  plan skip_all => "no usable perl path to run bin/karr with an empty PATH"
-    unless defined $PERL && -x $PERL;
-
-  my $repo = repo_with('tasks/deploy-runbook.md');
-  my $old  = getcwd();
-  chdir $repo or die "chdir $repo: $!";
-
-  my ( $stdout, $exit );
-  {
-    local $ENV{PATH} = path_without_git();
-    my $stderr = gensym;
-    my $pid = open3( undef, my $out, $stderr, $PERL, "-I$ROOT/lib", $BIN,
-      'init', '--name', 'NoPath' );
-    $stdout = do { local $/; <$out> };
-    my $errtext = do { local $/; <$stderr> };
-    waitpid( $pid, 0 );
-    $exit = $? >> 8;
-    diag($errtext) if $exit && defined $errtext;
-  }
-  chdir $old or die "chdir $old: $!";
-
-  is( $exit, 0, 'init succeeds without a git binary in sight' );
-  ok( !path($repo)->child('.gitignore')->exists,
-    'and claimed nothing in .gitignore' );
-  like( $stdout // '', qr{Left \.gitignore alone},
-    'naming what it did not do' ) or diag( $stdout // '' );
 };
 
 subtest 'the git CLI answers when libgit2 declines the index' => sub {

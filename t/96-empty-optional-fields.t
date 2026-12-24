@@ -273,7 +273,7 @@ subtest 'karr import then karr pick, through the CLI' => sub {
   print {$fh} $KANBAN_CARD;
   close $fh;
 
-  my $import = run_karr( $repo, 'import', '--yes' );
+  my $import = run_karr( $repo, 'import', '.', '--yes' );
   is( $import->{exit}, 0, 'karr import --yes succeeds' )
     or diag( $import->{stderr} );
 

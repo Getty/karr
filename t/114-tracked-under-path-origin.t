@@ -14,8 +14,7 @@
 #         about `subdir/tasks` while the caller asked about `tasks`. `git
 #         ls-files` answers a pathspec that matches nothing with exit 0 and no
 #         output, which reads back as "not tracked": a project that owns tasks/
-#         would be told it does not, and `karr init` would claim the .gitignore
-#         entries #89 stopped it claiming.
+#         would be told it does not.
 #
 #   #114  the root itself is `.`, a pathspec git understands but not a path the
 #         index can hold -- entries are `tasks/a.md`, never `./tasks/a.md`, so

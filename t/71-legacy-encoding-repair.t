@@ -335,7 +335,7 @@ subtest 'init and import stamp only a board they create themselves' => sub {
   # came out of this import's character-level file reads.
   my $bootstrap = _init_repo();
   _write_view_card( $bootstrap, 1, $TITLE, $BODY );
-  is( _run_karr( $bootstrap, 'import', '--yes' )->{exit}, 0, 'import bootstraps a board' );
+  is( _run_karr( $bootstrap, 'import', '.', '--yes' )->{exit}, 0, 'import bootstraps a board' );
 
   my $born = App::karr::Git->new( dir => $bootstrap );
   is( $born->board_encoding_version, BOARD_ENCODING_VERSION,
@@ -347,8 +347,8 @@ subtest 'init and import stamp only a board they create themselves' => sub {
   # board the marker would declare double-encoded payloads clean and turn off
   # the read repair that is the only reason they still read right (#132).
   my ( $legacy_repo, $legacy_git ) = _legacy_board();
-  is( _run_karr( $legacy_repo, 'materialize' )->{exit}, 0, 'legacy board materializes' );
-  is( _run_karr( $legacy_repo, 'import', '--yes' )->{exit}, 0, 'and imports back' );
+  is( _run_karr( $legacy_repo, 'materialize', '.' )->{exit}, 0, 'legacy board materializes' );
+  is( _run_karr( $legacy_repo, 'import', '.', '--yes' )->{exit}, 0, 'and imports back' );
 
   my $after = App::karr::Git->new( dir => $legacy_repo );
   ok( $after->board_is_legacy_encoded,

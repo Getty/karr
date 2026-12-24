@@ -144,7 +144,7 @@ subtest 'from_file names the file as well as the field' => sub {
 # and stderr was the raw Perl line with the lib path.
 subtest 'a scalar list field aborts the whole import, changing nothing' => sub {
   my $repo = _init_board( 'Gate Board', 'Task one', 'Task two', 'Task three' );
-  is( _run_karr( $repo, 'materialize' )->{exit}, 0, 'view materialized' );
+  is( _run_karr( $repo, 'materialize', '.' )->{exit}, 0, 'view materialized' );
 
   my $before = _titles($repo);
   my $tasks  = path($repo)->child('tasks');
@@ -159,7 +159,7 @@ subtest 'a scalar list field aborts the whole import, changing nothing' => sub {
 
   $tasks->child('003-task-three.md')->remove;
 
-  my $rv = _run_karr( $repo, 'import', '--yes' );
+  my $rv = _run_karr( $repo, 'import', '.', '--yes' );
   isnt( $rv->{exit}, 0, 'import fails on the scalar list field' );
   like( $rv->{stderr}, qr/002-task-two\.md/, 'the offending file is named' );
   like( $rv->{stderr}, qr/Frontmatter field 'depends_on' must be a list/,

@@ -71,7 +71,7 @@ sub _slurp {
 
 # ---------------------------------------------------------------- ticket #48
 
-subtest 'materialize refuses to overwrite or delete git-tracked files' => sub {
+subtest 'materialize refuses to overwrite or delete project files' => sub {
   my $repo = _init_repo();
   my $root = path($repo);
 
@@ -87,9 +87,9 @@ subtest 'materialize refuses to overwrite or delete git-tracked files' => sub {
   is( _run_karr( $repo, 'init', '--name', 'Clobber Board' )->{exit}, 0, 'board initialized' );
   is( _run_karr( $repo, 'create', 'A task' )->{exit}, 0, 'task created' );
 
-  my $rv = _run_karr( $repo, 'materialize' );
+  my $rv = _run_karr( $repo, 'materialize', '.' );
   isnt( $rv->{exit}, 0, 'materialize refuses instead of clobbering' );
-  like( $rv->{stderr}, qr/tracked by git/, 'stderr says why it refused' );
+  like( $rv->{stderr}, qr/already holds/, 'stderr says why it refused' );
   like( $rv->{stderr}, qr/\bconfig\.yml\b/,          'the tracked config.yml is named' );
   like( $rv->{stderr}, qr/tasks\/001-legacy-card\.md/, 'the tracked card is named' );
 
@@ -115,23 +115,23 @@ subtest 'materialize --force overrides the refusal' => sub {
   is( _run_karr( $repo, 'init', '--name', 'Forced Board' )->{exit}, 0, 'board initialized' );
   is( _run_karr( $repo, 'create', 'A task' )->{exit}, 0, 'task created' );
 
-  my $rv = _run_karr( $repo, 'materialize', '--force' );
+  my $rv = _run_karr( $repo, 'materialize', '.', '--force' );
   is( $rv->{exit}, 0, 'materialize --force goes through' );
   like( $root->child('config.yml')->slurp_utf8, qr/Forced Board/,
-    'the view replaced the tracked config.yml, as asked' );
+    'the view replaced the config.yml, as asked' );
 };
 
 subtest 'the tasks/ sweep only removes card-shaped files' => sub {
   my $repo = _init_board( 'Sweep Board', 'Keep me', 'Drop me' );
   my $root = path($repo);
 
-  is( _run_karr( $repo, 'materialize' )->{exit}, 0, 'first materialize' );
+  is( _run_karr( $repo, 'materialize', '.' )->{exit}, 0, 'first materialize' );
 
-  # Untracked, so no refusal -- but it is not a card and must survive anyway.
+  # Not a card, so it must survive the --force sweep.
   $root->child('tasks')->child('deploy-runbook.md')->spew_utf8("# Runbook\n");
 
   is( _run_karr( $repo, 'delete', '2', '--yes' )->{exit}, 0, 'second task deleted from the board' );
-  is( _run_karr( $repo, 'materialize' )->{exit}, 0, 'second materialize' );
+  is( _run_karr( $repo, 'materialize', '.', '--force' )->{exit}, 0, 'second materialize' );
 
   my @left = sort map { $_->basename } $root->child('tasks')->children(qr/\.md$/);
   is_deeply( \@left, [ '001-keep-me.md', 'deploy-runbook.md' ],
@@ -142,11 +142,11 @@ subtest 'the tasks/ sweep only removes card-shaped files' => sub {
 
 subtest 'import refuses an empty tasks/ instead of emptying the board' => sub {
   my $repo = _init_board( 'Empty View Board', 'Task one', 'Task two' );
-  is( _run_karr( $repo, 'materialize' )->{exit}, 0, 'view materialized' );
+  is( _run_karr( $repo, 'materialize', '.' )->{exit}, 0, 'view materialized' );
 
   $_->remove for path($repo)->child('tasks')->children(qr/\.md$/);
 
-  my $rv = _run_karr( $repo, 'import', '--yes' );
+  my $rv = _run_karr( $repo, 'import', '.', '--yes' );
   isnt( $rv->{exit}, 0, 'import --yes fails on an empty view' );
   like( $rv->{stderr}, qr/file view is empty/, 'stderr says the view is empty' );
 
@@ -157,7 +157,7 @@ subtest 'import refuses an empty tasks/ instead of emptying the board' => sub {
 
 subtest 'the materialized config is one kanban-md can load' => sub {
   my $repo = _init_board( 'Interop Board', 'Interop task' );
-  is( _run_karr( $repo, 'materialize' )->{exit}, 0, 'view materialized' );
+  is( _run_karr( $repo, 'materialize', '.' )->{exit}, 0, 'view materialized' );
 
   my $config_file = path($repo)->child('config.yml');
   my $raw = $config_file->slurp_utf8;
@@ -190,7 +190,7 @@ subtest 'the materialized config is one kanban-md can load' => sub {
 
   # The counter stays in the ref: importing the view back must not turn it into
   # a config override.
-  is( _run_karr( $repo, 'import', '--yes' )->{exit}, 0, 'the view imports back cleanly' );
+  is( _run_karr( $repo, 'import', '.', '--yes' )->{exit}, 0, 'the view imports back cleanly' );
   my $overrides = App::karr::Git->new( dir => $repo )->read_config_ref;
   ok( !exists $overrides->{next_id}, 'import does not fold next_id into refs/karr/config' );
   is( $store->peek_next_id, $config->{next_id}, 'and the next-id ref is unchanged' );
@@ -200,7 +200,7 @@ subtest 'the materialized config is one kanban-md can load' => sub {
 
 subtest 'a malformed card aborts the whole import, changing nothing' => sub {
   my $repo = _init_board( 'Atomic Board', 'Task one', 'Task two', 'Task three' );
-  is( _run_karr( $repo, 'materialize' )->{exit}, 0, 'view materialized' );
+  is( _run_karr( $repo, 'materialize', '.' )->{exit}, 0, 'view materialized' );
 
   my $before = _titles($repo);
   my $tasks  = path($repo)->child('tasks');
@@ -213,7 +213,7 @@ subtest 'a malformed card aborts the whole import, changing nothing' => sub {
   $tasks->child('003-task-three.md')->remove;
   $tasks->child('004-broken.md')->spew_utf8("no frontmatter at all\n");
 
-  my $rv = _run_karr( $repo, 'import', '--yes' );
+  my $rv = _run_karr( $repo, 'import', '.', '--yes' );
   isnt( $rv->{exit}, 0, 'import fails on the malformed card' );
   like( $rv->{stderr}, qr/004-broken\.md/, 'the offending file is named' );
   like( $rv->{stderr}, qr/No refs were changed/, 'stderr promises the board is untouched' );
@@ -224,13 +224,13 @@ subtest 'a malformed card aborts the whole import, changing nothing' => sub {
 
 subtest 'every unparseable card is named, not just the first' => sub {
   my $repo = _init_board( 'Naming Board', 'Fine' );
-  is( _run_karr( $repo, 'materialize' )->{exit}, 0, 'view materialized' );
+  is( _run_karr( $repo, 'materialize', '.' )->{exit}, 0, 'view materialized' );
 
   my $tasks = path($repo)->child('tasks');
   $tasks->child('002-no-frontmatter.md')->spew_utf8("just prose\n");
   $tasks->child('003-no-id.md')->spew_utf8("---\ntitle: nameless\n---\n");
 
-  my $rv = _run_karr( $repo, 'import', '--yes' );
+  my $rv = _run_karr( $repo, 'import', '.', '--yes' );
   isnt( $rv->{exit}, 0, 'import fails' );
   like( $rv->{stderr}, qr/002-no-frontmatter\.md/, 'the first bad file is named' );
   like( $rv->{stderr}, qr/003-no-id\.md/,          'the second bad file is named too' );
@@ -241,13 +241,13 @@ subtest 'a CRLF card is rejected by name, not as a bare parse error' => sub {
   # Task->_parse_content requires a literal "\A---\n" for kanban-md parity, so
   # a CRLF card is invalid on purpose. What was missing was which file it was.
   my $repo = _init_board( 'CRLF Board', 'Fine' );
-  is( _run_karr( $repo, 'materialize' )->{exit}, 0, 'view materialized' );
+  is( _run_karr( $repo, 'materialize', '.' )->{exit}, 0, 'view materialized' );
 
   my $tasks = path($repo)->child('tasks');
   ( my $crlf = $tasks->child('001-fine.md')->slurp_utf8 ) =~ s/\n/\r\n/g;
   $tasks->child('002-crlf.md')->spew_utf8($crlf);
 
-  my $rv = _run_karr( $repo, 'import', '--yes' );
+  my $rv = _run_karr( $repo, 'import', '.', '--yes' );
   isnt( $rv->{exit}, 0, 'import fails' );
   like( $rv->{stderr}, qr/002-crlf\.md/, 'the CRLF file is named' );
 };

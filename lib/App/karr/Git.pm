@@ -560,8 +560,7 @@ is a subdirectory of the root (#113).
 # anything *except* these two: GIT_STATUS_WT_NEW is "untracked" and
 # GIT_STATUS_IGNORED is "untracked and matched by a .gitignore rule". An
 # unmodified tracked file reports GIT_STATUS_CURRENT (0), and ignore rules do
-# not apply to tracked files -- which is the case that matters here, because
-# `karr init` puts tasks/ and config.yml into .gitignore.
+# not apply to tracked files.
 use constant GIT_STATUS_WT_NEW  => 0x0080;
 use constant GIT_STATUS_IGNORED => 0x4000;
 
@@ -4765,7 +4764,7 @@ sub _reap_killed {
 # encoded twice in its task frontmatter, its config, and its activity log. The
 # ref is the discriminator: absent means "legacy, repair on read", 2 means
 # "written under the current contract, hands off". Boards are stamped by
-# `karr repair --yes`, and by `karr init` / `karr import --yes` when they
+# `karr repair --yes`, and by `karr init` / `karr import DIR --yes` when they
 # create the board rather than write into one that was already there -- see
 # App::karr::BoardStore/stamp_encoding_version for why that distinction is the
 # whole point (#132).
@@ -4809,8 +4808,8 @@ sub write_encoding_version {
 Stamps C<refs/karr/meta/encoding> with C<$version> (default: the current
 contract version). Invalidates the per-instance cache L</board_encoding_version>
 keeps, so the next read reflects the new value. C<karr repair --yes> calls this,
-and so do C<karr init> and C<karr import --yes> -- but only when they create the
-board instead of adding to one that already had refs, since the marker speaks
+and so do C<karr init> and C<karr import DIR --yes> -- but only when they
+create the board instead of adding to one that already had refs, since the marker speaks
 for every ref under C<refs/karr/>; see
 L<App::karr::BoardStore/stamp_encoding_version>.
 

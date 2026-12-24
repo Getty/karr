@@ -171,7 +171,7 @@ END
     path($repo)->child('config.yml')
         ->spew_utf8("version: 1\nboard:\n  name: Validation Board\n");
 
-    is( _run_karr( $repo, 'import', '--yes' )->{exit}, 0, 'import succeeds' );
+    is( _run_karr( $repo, 'import', '.', '--yes' )->{exit}, 0, 'import succeeds' );
 
     my $doc = _task_doc( $repo, 2 );
     like( $doc, qr/^blocked: true$/m,                 'blocked stays a boolean' );
@@ -300,7 +300,7 @@ defaults:
   status: nonexistent
   priority: bogus
 END
-    my $rv = _run_karr( $repo, 'import', '--yes' );
+    my $rv = _run_karr( $repo, 'import', '.', '--yes' );
     isnt( $rv->{exit}, 0, 'import fails' );
     like( $rv->{stderr}, qr/Board config is invalid: /, 'and says why' );
 

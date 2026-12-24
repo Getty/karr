@@ -929,7 +929,8 @@ kanban-md rewrites F<config.yml> the moment it loads one, migrating it to its
 own schema version and re-serializing it from its Go structs, so every key that
 schema does not know is simply gone: karr's C<foundation> and C<lock_timeout>
 among them. A board turned off with C<karr disable> came back B<on> from an
-ordinary C<karr materialize> / C<kanban list> / C<karr import --yes> round trip
+ordinary C<karr materialize DIR> / C<kanban list> / C<karr import DIR --yes>
+round trip
 (ticket #87). Reading the view as "here is what changed" rather than "here is
 the whole config" is what makes a key kanban-md never heard of survive it.
 

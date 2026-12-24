@@ -81,15 +81,14 @@ left by an earlier release -- the single skill the two replace -- is removed,
 as C<karr skill install> removes it, and the plain output says so.
 
 The bundled skills are looked up before C<init> writes anything, so an
-installation that cannot find them fails without leaving a board, a
-F<.gitignore> entry or a half-written F<.claude/skills/> behind, and the same
-command can simply be run again once the installation is fixed.
+installation that cannot find them fails without leaving a board or a
+half-written F<.claude/skills/> behind, and the same command can simply be run
+again once the installation is fixed.
 
 =item * C<--json>
 
-Emit the initialized board as one JSON object -- C<board.name> and the
-C<.gitignore> entries this run added for the file view -- and nothing else on
-stdout, so a caller can script the next step off the board name.
+Emit the initialized board as one JSON object -- C<board.name> -- and nothing
+else on stdout, so a caller can script the next step off the board name.
 
 =back
 
@@ -147,8 +146,8 @@ sub execute {
   # is written, the way `karr skill install` looks up the whole set before its
   # first write. The lookup can fail -- an install whose share dir is missing,
   # as the single binary's was until k308 -- and init used to find that out
-  # only after writing the board refs and the .gitignore entries and creating
-  # the first skill's directory: exit 1, an initialized board, an empty
+  # only after writing the board refs and creating the first skill's
+  # directory: exit 1, an initialized board, an empty
   # .claude/skills/NAME (or one skill written and the next one empty), and a
   # retry that only said "Board already exists" (k316). Asked here, a failed
   # lookup leaves the repository exactly as it found it. Since #146 the lookup
@@ -214,42 +213,14 @@ sub execute {
     }
   }
 
-  # The materialized file view (config.yml + tasks/) is a disposable view of the
-  # canonical refs and must never be committed. Ensure the board-root .gitignore
-  # covers it, appending idempotently -- kanban-md does the same at init time.
-  #
-  # Unless the project got there first: `tasks/` and `config.yml` at a
-  # repository root are perfectly ordinary names for a project to already use,
-  # and git applies no ignore rule to a file it already tracks. The entry would
-  # therefore change nothing at all while telling every later reader that karr
-  # owns a path the project owns -- and it would say so right where `karr
-  # materialize` refuses to write, for that very reason (tickets #48, #89). Say
-  # nothing rather than something untrue.
-  my @owned = $store->project_owned_view_paths($root);
-  my @ignored;
-  if (@owned) {
-    print "Left .gitignore alone: git already tracks content at "
-      . join( ', ', @owned ) . ".\n"
-      . "Those paths belong to the project, not to karr's file view, so karr is "
-      . "not\nclaiming them here.\n"
-      unless $self->json;
-  }
-  else {
-    @ignored = $store->ensure_gitignore( $root->stringify );
-    print "Added .gitignore entries for the file view: " . join( ', ', @ignored ) . "\n"
-      if @ignored && !$self->json;
-  }
-
   if ($self->claude_skill) {
     $self->_install_claude_skill( $root, \%shipped );
   }
 
-  # --json reports the board name and the .gitignore entries this run added,
-  # and nothing else on stdout (ticket #268). The remote-probe warning above
-  # goes to STDERR, so the JSON stream stays clean.
+  # --json reports the board name and nothing else on stdout (ticket #268). The
+  # remote-probe warning above goes to STDERR, so the JSON stream stays clean.
   if ($self->json) {
-    $self->print_json(
-      { board => { name => $effective->{board}{name} }, gitignore => \@ignored } );
+    $self->print_json( { board => { name => $effective->{board}{name} } } );
   }
 }
 

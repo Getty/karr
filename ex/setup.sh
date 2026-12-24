@@ -50,9 +50,9 @@ make_repo() {  # make_repo NAME
   git -C "$dir" config user.name "Demo"
   karr --dir "$dir" init --name "$name" >/dev/null
   # karr-foundation per-repo state files are machine-local (docs, section 2):
-  # init only ignores the materialized file view, so add them by hand.
+  # karr writes no .gitignore, so add them by hand.
   {
-    printf '\n# karr-foundation per-repo state — machine-local, never commit\n'
+    printf '# karr-foundation per-repo state — machine-local, never commit\n'
     printf '.karr\n.karr.state\n.karr.lock\n.karr.log\n'
   } >> "$dir/.gitignore"
   git -C "$dir" add .gitignore

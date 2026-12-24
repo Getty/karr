@@ -15,8 +15,8 @@ use App::karr::BoardStore;
 # It wrote refs/karr/meta/next-id and the task ref but never refs/karr/config,
 # and board_exists accepted next-id on its own -- so `karr create` typed in the
 # wrong directory left a half-board behind that `karr init` then refused to
-# touch for good. The board name, the statuses and the .gitignore entries could
-# never be written, and `karr destroy --yes` was the only way out.
+# touch for good. The board name and the statuses could never be written, and
+# `karr destroy --yes` was the only way out.
 
 sub _git_ok {
     my (@cmd) = @_;
@@ -203,7 +203,7 @@ Imported body.
 MD
     close $fh;
 
-    is( _run_karr( $repo, 'import', '--yes' )->{exit}, 0, 'import succeeds' );
+    is( _run_karr( $repo, 'import', '.', '--yes' )->{exit}, 0, 'import succeeds' );
 
     my $git = App::karr::Git->new( dir => $repo );
     ok( $git->ref_exists('refs/karr/config'),
@@ -223,7 +223,7 @@ subtest 'the cleanup commands still work on a half-board' => sub {
 
     is( _run_karr( $repo, 'backup', '--output', $out )->{exit}, 0, 'backup works' );
     ok( -s $out, 'and wrote something' );
-    is( _run_karr( $repo, 'materialize' )->{exit}, 0, 'materialize works' );
+    is( _run_karr( $repo, 'materialize', '.' )->{exit}, 0, 'materialize works' );
 
     is( _run_karr( $repo, 'destroy', '--yes' )->{exit}, 0, 'destroy works' );
     is_deeply( [ _karr_refs($repo) ], [], 'and removed the half-board' );
@@ -231,8 +231,9 @@ subtest 'the cleanup commands still work on a half-board' => sub {
 
 subtest 'the cleanup commands still refuse an empty repository' => sub {
     my $repo = _bare_repo();
-    for my $cmd (qw( backup materialize )) {
-        my $rv = _run_karr( $repo, $cmd );
+    for my $argv ( ['backup'], [ 'materialize', '.' ] ) {
+        my $cmd = $argv->[0];
+        my $rv  = _run_karr( $repo, @$argv );
         isnt( $rv->{exit}, 0, "karr $cmd refuses with nothing under refs/karr/" );
         like( $rv->{stderr}, qr/No karr board found/, "karr $cmd says why" );
     }

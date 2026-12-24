@@ -150,7 +150,7 @@ subtest 'ref to file view and back: materialize, import, ref' => sub {
   );
   my $before = _blob( $repo, 'refs/karr/tasks/1/data' );
 
-  is( _run_karr( $repo, 'materialize' )->{exit}, 0, 'materialize exits 0' );
+  is( _run_karr( $repo, 'materialize', '.' )->{exit}, 0, 'materialize exits 0' );
 
   my ($card) = path($repo)->child('tasks')->children(qr/\.md$/);
   ok( $card, 'a card was written' );
@@ -167,7 +167,7 @@ subtest 'ref to file view and back: materialize, import, ref' => sub {
 
   is( App::karr::Task->from_file($card)->title, $TITLE, 'the file parses back to the characters' );
 
-  is( _run_karr( $repo, 'import', '--yes' )->{exit}, 0, 'import --yes exits 0' );
+  is( _run_karr( $repo, 'import', '.', '--yes' )->{exit}, 0, 'import --yes exits 0' );
   is( _blob( $repo, 'refs/karr/tasks/1/data' ), $before,
     'materialize then import leaves the ref byte-identical' );
 };
@@ -203,7 +203,7 @@ subtest 'karr reads a task file written by kanban-md' => sub {
   is( $direct->body,  $BODY,  'from_file decodes a kanban-md body' );
   is_deeply( $direct->tags, [$TAG], 'from_file decodes a kanban-md tag' );
 
-  my $rv = _run_karr( $repo, 'import', '--yes' );
+  my $rv = _run_karr( $repo, 'import', '.', '--yes' );
   is( $rv->{exit}, 0, 'import --yes succeeds on a kanban-md view' ) or diag $rv->{stderr};
   unlike( $rv->{stderr}, qr/invalid trailing UTF-8 octet/, 'no YAML::XS decode error' );
 

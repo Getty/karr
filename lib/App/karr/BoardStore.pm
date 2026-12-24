@@ -8,6 +8,7 @@ use YAML::XS qw( LoadFile );
 use Time::Piece;
 use App::karr::Config;
 use App::karr::Task;
+use App::karr::Error qw( command_hint user_error clean_error );
 use App::karr::Encoding qw( yaml_dump );
 
 has git => (
@@ -55,7 +56,7 @@ thing: C<refs/karr/config> is there. It used to accept C<refs/karr/meta/next-id>
 on its own as well, and that is how a stray C<karr create> in the wrong
 directory produced a board that C<karr init> then refused to touch for good --
 the half-board counted as existing, so the name, the statuses and the
-F<.gitignore> entries could never be written (#62).
+board could never be completed (#62).
 
     my $whole = $store->board_exists;
 
@@ -614,26 +615,53 @@ sub materialize_to {
     my $tasks_dir   = $board_dir->child('tasks');
     my $config_file = $board_dir->child('config.yml');
 
-    my @stale = $self->_materialized_cards($tasks_dir);
-
-    # Ticket #48: the view is written into the working tree, and `tasks/` and
-    # `config.yml` at a repository root are perfectly ordinary names for a
-    # project to already use. Overwriting or deleting a file Git tracks is data
-    # loss from a command that only reads the board, so check before writing
-    # anything at all -- not even the directories are created on this path.
-    unless ( $args{force} ) {
-        my @tracked = grep { $self->git->is_tracked($_) } $config_file, @stale;
-        die "Refusing to materialize into $board_dir: "
-            . scalar(@tracked)
-            . " file(s) there are tracked by git and would be overwritten or deleted:\n"
-            . join( '', map { '  ' . $_->relative($board_dir) . "\n" } @tracked )
-            . "The file view is disposable board state, not project content. Move those files\n"
-            . "aside, or re-run with --force to replace them.\n"
-            if @tracked;
+    for my $dir ( $board_dir, $tasks_dir ) {
+        die "Refusing to materialize: $dir exists and is not a directory.\n"
+            if $dir->exists && !$dir->is_dir;
     }
 
-    $board_dir->mkpath;
-    $tasks_dir->mkpath;
+    my @stale = $self->_materialized_cards($tasks_dir);
+    my @tasks = $self->load_tasks;
+
+    # Every path written or removed below. The targets are asked for one by
+    # one too: a filesystem that ignores case holds 001-a.md as 001-a.MD,
+    # which the scan for old cards does not list.
+    my %stale   = map { $_ => 1 } @stale;
+    my @targets = grep { !$stale{$_} }
+        map { $tasks_dir->child( $_->filename ) } @tasks;
+
+    for my $file ( $config_file, @stale, @targets ) {
+        die "Refusing to materialize: $file is a directory.\n"
+            if -d "$file" && !-l "$file";
+    }
+
+    # Ticket #48: what is already there is not karr's to replace, tracked by
+    # git or not. Refuse before anything is written -- not even the
+    # directories are created on this path. -l: a dangling symlink is someone's
+    # file too.
+    unless ( $args{force} ) {
+        my @present = (
+            ( grep { $_->exists || -l "$_" } $config_file ),
+            @stale,
+            ( grep { $_->exists || -l "$_" } @targets ),
+        );
+        my $arg = "$board_dir" =~ /\A-/ ? "./$board_dir" : "$board_dir";
+        die "Refusing to materialize into $board_dir, which already holds:\n"
+            . join( '', map { '  ' . $_->relative($board_dir) . "\n" } @present )
+            . "Name another directory, or replace them with --force:\n"
+            . command_hint( 'materialize', $arg, '--force' ) . "\n"
+            if @present;
+    }
+
+    for my $dir ( $board_dir, $tasks_dir ) {
+        eval { $dir->mkpath; 1 }
+            or user_error( "Could not create $dir: ", clean_error($@) );
+    }
+
+    # A symlink is replaced, never written through: its target is not ours.
+    for my $link ( grep { -l "$_" } $config_file, @targets ) {
+        $link->remove;
+    }
 
     {
         # kanban-md's schema types several config keys as Go bools and rejects
@@ -653,7 +681,7 @@ sub materialize_to {
 
     $_->remove for @stale;
 
-    for my $task ( $self->load_tasks ) {
+    for my $task ( @tasks ) {
         $task->save($tasks_dir);
     }
 
@@ -663,15 +691,17 @@ sub materialize_to {
 =method materialize_to
 
 Writes the board out to C<$board_dir> as a kanban-md file view: a F<config.yml>
-plus a F<tasks/> directory of cards. Stale cards from an earlier run are swept
-first, but only files named the way karr and kanban-md name them
-(C<NNN-slug.md>) -- anything else in F<tasks/> belongs to the project.
+plus a F<tasks/> directory of cards, creating the directory when needed.
 
-Dies without writing anything when the view would overwrite or delete a file
-Git tracks, naming each one; C<< force => 1 >> proceeds anyway (ticket #48).
+Dies without writing anything when C<$board_dir> already holds a F<config.yml>
+or a card (C<tasks/NNN-slug.md>, the way karr and kanban-md name them), naming
+each one. C<< force => 1 >> replaces them and removes the old cards first. Any
+other file is left alone. A symlink at a path to be written is replaced, not
+followed. A directory where a file belongs, or a directory that cannot be
+created, is refused with or without C<force>.
 
-    $store->materialize_to( $git_root );
-    $store->materialize_to( $git_root, force => 1 );
+    $store->materialize_to($dir);
+    $store->materialize_to( $dir, force => 1 );
 
 =cut
 
@@ -686,119 +716,6 @@ sub _materialized_cards {
     return sort { $a->basename cmp $b->basename }
         $tasks_dir->children(qr/\A\d+-.*\.md\z/);
 }
-
-sub file_view_gitignore_entries {
-    # The disposable file view materialize_to writes: config.yml + tasks/*.md.
-    # These must always be gitignored -- refs/karr/* is the canonical state and
-    # the view is never committed. Mirror the exact names used by materialize_to.
-    return ( 'tasks/', 'config.yml' );
-}
-
-=method file_view_gitignore_entries
-
-Returns the exact two path entries the materialized file view claims --
-C<tasks/> and C<config.yml>, named exactly as L</materialize_to> writes them.
-The single source of truth for those two strings, shared by
-L</ensure_gitignore> (what to append) and L</project_owned_view_paths> (what
-to check for project-tracked content) so the two can never drift apart -- see
-that method for why the check matters (tickets #48, #89, #100, #104).
-
-    my @entries = $store->file_view_gitignore_entries;   # ('tasks/', 'config.yml')
-
-=cut
-
-sub project_owned_view_paths {
-    my ( $self, $board_dir ) = @_;
-    $board_dir = path($board_dir);
-    return grep { $self->git->is_tracked_under( $board_dir->child( $_ =~ s{/\z}{}r ) ) }
-        $self->file_view_gitignore_entries;
-}
-
-=method project_owned_view_paths
-
-Which of the C<file_view_gitignore_entries> the project already has content of
-its own at, named exactly as F<.gitignore> would have named them. Empty is the
-ordinary case, and means the file view owns those paths.
-
-    my @owned = $store->project_owned_view_paths($git_root);
-    $store->ensure_gitignore($git_root) unless @owned;
-
-F<tasks/> and F<config.yml> at a repository root are perfectly ordinary names
-for a project to already use, and git applies no ignore rule to a file it
-already tracks. An entry for such a path would therefore change nothing at all
-while telling every later reader that karr owns a path the project owns -- and
-it would say so right where L</materialize_to> refuses to write, for that very
-reason (tickets #48, #89). C<init> asks before writing the entries, and
-C<materialize> asks before topping them up (#100).
-
-L<App::karr::Git/is_tracked_under> answers the whole question in one index
-read, for a file or a directory alike -- F<tasks/notes/old.md> makes
-F<tasks/> just as owned as F<tasks/README.md> would. It used to be answered by
-walking the working tree and asking L<App::karr::Git/is_tracked> per file
-found, which cost one status call per card and, more importantly, could not
-find a path git tracks but that is currently missing from the working tree --
-there is no file there to walk onto. Both are fixed by asking the index
-directly instead (#104).
-
-=cut
-
-sub ensure_gitignore {
-    my ( $self, $board_dir ) = @_;
-    $board_dir = path($board_dir);
-    my $gitignore = $board_dir->child('.gitignore');
-
-    my @entries  = $self->file_view_gitignore_entries;
-    my $existing = $gitignore->exists ? $gitignore->slurp_utf8 : '';
-
-    # Line-exact presence (whitespace-insensitive), so we never duplicate an
-    # entry -- or our header -- that is already there.
-    my %present;
-    for my $line ( split /\n/, $existing ) {
-        $line =~ s/^\s+//;
-        $line =~ s/\s+$//;
-        $present{$line} = 1 if length $line;
-    }
-
-    my @missing = grep { !$present{$_} } @entries;
-    return () unless @missing;
-
-    my $header         = '# karr materialized task view -- never commit';
-    my $header_present = $present{$header} ? 1 : 0;
-
-    # Idempotent append that keeps the existing file intact: terminate a
-    # dangling last line, separate a fresh karr block with a blank line, and
-    # only emit the header when starting one.
-    my $append = '';
-    if ( length $existing ) {
-        $append .= "\n" unless $existing =~ /\n\z/;
-        $append .= "\n" unless $header_present;
-    }
-    $append .= "$header\n" unless $header_present;
-    $append .= "$_\n" for @missing;
-
-    $gitignore->append_utf8($append);
-    return @missing;
-}
-
-=method ensure_gitignore
-
-Idempotently appends any of L</file_view_gitignore_entries> missing from
-F<$board_dir/.gitignore> (creating the file, and a header comment, on first
-use). Returns the list of entries actually added -- empty when the file
-already covers everything.
-
-This method does B<not> itself check whether the project already tracks
-content at those paths; it only ever appends. The check is
-L</project_owned_view_paths>, a separate call so a caller can ask before
-writing anything: C<karr init> and C<karr materialize> both call it first and
-skip C<ensure_gitignore> entirely when it returns anything, because appending
-an entry for a path git already tracks would be inert at best and misleading
-at worst (tickets #48, #89, #100, #104, #107).
-
-    my @owned = $store->project_owned_view_paths($board_dir);
-    my @added = @owned ? () : $store->ensure_gitignore($board_dir);
-
-=cut
 
 sub serialize_from {
     my ( $self, $board_dir ) = @_;

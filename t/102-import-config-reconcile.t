@@ -55,7 +55,7 @@ sub _materialized_board {
   is( _run_karr( $repo, 'init', '--name', 'Round Trip' )->{exit}, 0, 'board initialized' );
   is( _run_karr( $repo, 'create', 'A card' )->{exit},             0, 'card created' );
   is( _run_karr( $repo, @$_ )->{exit}, 0, "karr @$_" ) for @karr_setup;
-  is( _run_karr( $repo, 'materialize' )->{exit}, 0, 'materialized' );
+  is( _run_karr( $repo, 'materialize', '.' )->{exit}, 0, 'materialized' );
   return $repo;
 }
 
@@ -132,7 +132,7 @@ subtest '#87 a kanban-md round trip cannot re-enable a disabled board' => sub {
   my $repo = _materialized_board( [ 'disable', '--reason', 'abandoned driver' ] );
   _kanban_md_rewrote($repo);
 
-  is( _run_karr( $repo, 'import', '--yes' )->{exit}, 0, 'import --yes exits 0' );
+  is( _run_karr( $repo, 'import', '.', '--yes' )->{exit}, 0, 'import --yes exits 0' );
 
   is( _foundation_enabled($repo), 0,
     'karr-foundation still sees a board it must not touch' )
@@ -150,7 +150,7 @@ subtest '#88 a round trip records no override the user did not make' => sub {
   my $before = _overrides($repo);
   _kanban_md_rewrote($repo);
 
-  is( _run_karr( $repo, 'import', '--yes' )->{exit}, 0, 'import --yes exits 0' );
+  is( _run_karr( $repo, 'import', '.', '--yes' )->{exit}, 0, 'import --yes exits 0' );
 
   is_deeply( _overrides($repo), $before,
     'the sparse overrides come back exactly as they went in' )
@@ -171,7 +171,7 @@ subtest 'a karr-only override the view cannot carry survives the round trip' => 
   my $repo = _materialized_board( [ 'config', 'set', 'lock_timeout', '30m' ] );
   _kanban_md_rewrote($repo);
 
-  is( _run_karr( $repo, 'import', '--yes' )->{exit}, 0, 'import --yes exits 0' );
+  is( _run_karr( $repo, 'import', '.', '--yes' )->{exit}, 0, 'import --yes exits 0' );
   is( _overrides($repo)->{lock_timeout}, '30m',
     'the lock_timeout override is not reset to the default' );
 };
@@ -188,7 +188,7 @@ subtest 'a real edit in the file view still lands' => sub {
     or die 'fixture no longer carries defaults.priority';
   $config->spew_utf8($yaml);
 
-  is( _run_karr( $repo, 'import', '--yes' )->{exit}, 0, 'import --yes exits 0' );
+  is( _run_karr( $repo, 'import', '.', '--yes' )->{exit}, 0, 'import --yes exits 0' );
 
   my $after = _overrides($repo);
   is( $after->{board}{name}, 'Renamed By Hand', 'the renamed board lands' );
@@ -203,7 +203,7 @@ subtest 'a config.yml that is not a mapping is still refused' => sub {
   my $repo = _materialized_board();
   path($repo)->child('config.yml')->spew_utf8("- not\n- a mapping\n");
 
-  my $rv = _run_karr( $repo, 'import', '--yes' );
+  my $rv = _run_karr( $repo, 'import', '.', '--yes' );
   isnt( $rv->{exit}, 0, 'import fails' );
   like( $rv->{stderr}, qr/its config\.yml is not a mapping/,
     'and says what is wrong with the view, not "Not a HASH reference"' );

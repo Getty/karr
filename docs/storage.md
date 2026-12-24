@@ -75,11 +75,14 @@ updated: 2026-03-12T10:05:00Z
 Task description here.
 ```
 
-The format is kanban-md's. `karr materialize` writes the board as `config.yml`
-and `tasks/*.md` to grep or to hand to kanban-md, and `karr import --yes` reads
-it back, deleting cards that have no file. The view is git-ignored and never the
-source of truth. kanban-md's `parent` field survives the round trip, but karr
-does not use it: relate cards with `depends_on` and `needs`.
+The format is kanban-md's. `karr materialize ../board` writes the board there as
+`config.yml` and `tasks/*.md` to grep or to hand to kanban-md, and
+`karr import ../board --yes` reads it back, deleting cards that have no file.
+The directory is required; `materialize` refuses one that already holds a
+`config.yml` or cards unless `--force` is given, and leaves other files alone.
+The view is never the source of truth. kanban-md's `parent` field survives the
+round trip, but karr does not use it: relate cards with `depends_on` and
+`needs`.
 
 ## Helper refs
 

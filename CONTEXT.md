@@ -1,7 +1,7 @@
 # App::karr
 
 Git-native, file-compatible kanban board for multi-agent workflows. Canonical
-state lives in `refs/karr/*`; the `tasks/` directory is a materialized view.
+state lives in `refs/karr/*`; a `tasks/` directory is a materialized view.
 
 ## Language
 

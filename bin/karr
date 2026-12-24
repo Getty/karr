@@ -85,9 +85,9 @@ optional helper payloads in non-protected refs outside that namespace.
 Run it from inside a Git repository. Commands discover the repository root,
 pull the current board refs, and read and write task cards directly against
 those refs -- no board files ever touch the work tree for an ordinary
-command. C<karr materialize> and C<karr import> are the two bridge commands
-that write and read a disposable, gitignored F<tasks/> plus F<config.yml>
-view instead, for kanban-md interop and for grepping the board as files.
+command. C<karr materialize DIR> and C<karr import DIR> are the two bridge
+commands that write and read a disposable F<tasks/> plus F<config.yml> view in
+a directory you name, for kanban-md interop and for grepping the board as files.
 
 The script is the best starting point when you want to understand the CLI as a
 user. For architecture notes, Docker background, and Perl-facing examples, see
@@ -283,12 +283,12 @@ already current.
 
 =item * L<App::karr::Cmd::Materialize>
 
-Writes the current C<refs/karr/*> board out as a F<tasks/> file view -- a
+Writes the current C<refs/karr/*> board into C<DIR> as a F<tasks/> file view -- a
 bridge for kanban-md interop and grepping task files, not a storage backend.
 
 =item * L<App::karr::Cmd::Import>
 
-Reads a materialized F<tasks/> file view back into C<refs/karr/*>, the
+Reads the F<tasks/> file view in C<DIR> back into C<refs/karr/*>, the
 reverse of Materialize.
 
 =back

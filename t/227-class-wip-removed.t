@@ -192,7 +192,7 @@ subtest '(b+c) a board that carries the key keeps working, and keeps the key' =>
     # the boolean list even though karr no longer writes it, because a board that
     # carries it materializes it -- and go-yaml refuses to unmarshal `1` into a
     # Go bool, which would make the whole view unreadable to kanban-md (#60).
-    is( _run_karr( $repo, 'materialize' )->{exit}, 0, 'materialize exits 0' );
+    is( _run_karr( $repo, 'materialize', '.' )->{exit}, 0, 'materialize exits 0' );
     my $raw = path($repo)->child('config.yml')->slurp_utf8;
     like( $raw, qr/^\s*(?:-\s*)?bypass_column_wip:\s*true\s*$/m,
         'the leftover boolean is written as a YAML boolean, not as 1' );
@@ -207,7 +207,7 @@ subtest '(d) a file view cannot put the key back in' => sub {
     is( _run_karr( $repo, 'create', '--title', 'A card' )->{exit}, 0, 'setup: one card' );
     my $before = _overrides($repo);
 
-    is( _run_karr( $repo, 'materialize' )->{exit}, 0, 'materialize exits 0' );
+    is( _run_karr( $repo, 'materialize', '.' )->{exit}, 0, 'materialize exits 0' );
     my $config = path($repo)->child('config.yml');
     my $yaml   = $config->slurp_utf8;
     unlike( $yaml, qr/wip/, 'the view karr writes carries no WIP key of its own' );
@@ -219,7 +219,7 @@ subtest '(d) a file view cannot put the key back in' => sub {
         or die 'fixture no longer carries a bare expedite class';
     $config->spew_utf8($yaml);
 
-    is( _run_karr( $repo, 'import', '--yes' )->{exit}, 0, 'import --yes exits 0' );
+    is( _run_karr( $repo, 'import', '.', '--yes' )->{exit}, 0, 'import --yes exits 0' );
     is_deeply( _overrides($repo), $before,
         "kanban-md's class WIP defaults are not adopted as a board override" )
         or diag explain _overrides($repo);
