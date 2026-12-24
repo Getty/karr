@@ -1,0 +1,29 @@
+---
+claimed_at: 2026-12-24T02:30:00Z
+claimed_by: abbau-k380
+class: standard
+completed: 2026-12-24T02:29:48Z
+created: 2026-12-22T07:38:48Z
+id: 380
+priority: medium
+started: 2026-12-24T00:30:39Z
+status: done
+tags:
+- sync
+title: karr sync without git user.email pulls nothing and exits 0
+updated: 2026-12-24T02:30:00Z
+---
+
+In a repository without git user.email, "karr sync" (also --pull and --push) prints "No git user.email configured. Run: git config --global user.email ..." on stdout and returns: nothing is pulled or pushed and the exit code is 0. A script or CI step takes that for a successful sync; a release workflow check passed vacuously this way (seen on Windows, k363).
+
+Not documented: neither the POD of karr sync, README.md nor docs/ say that sync needs an identity; only lib/App/karr/Cmd/Sync.pm (execute) does it. See the exit-code ADR in docs/adr before choosing: fail with a non-zero exit, or sync with the fallback identity karr already uses elsewhere (karr / karr@localhost).
+
+2026-12-24 00:30 Decision (session, not maintainer): sync runs with the fallback identity (karr / karr@localhost) instead of failing. Every writing command already pushes that way and the transport needs no identity, so refusing would make sync the odd one out.
+
+Fixed in the tree (uncommitted): karr sync runs under the fallback identity (new App::karr::Git/signature_identity, also used for commits); User: line shows the identity in use; the unreachable 'Not a git repository. Skipping sync.' branch is removed (discovery already exits 1). Test t/380-sync-without-identity.t was red before (4 of 5 subtests), green after. prove -l t/380 t/15 t/56 t/60 t/157 t/291 t/328 t/332 passed; t/57 passed in a separate run with TMPDIR outside any repository (its non-repo case cannot work with TMPDIR inside the checkout). Full suite not run. Proposed commit: 'Sync: run without git user.email under the fallback identity (k380)'. Proposed Changes entry: 'karr sync without git user.email now pulls and pushes (as karr <karr@localhost>) instead of doing nothing and exiting 0.'
+
+Finding for this board, not filed (domain karr-board-worker): every clone without user.email writes the activity log to refs/karr/log/<role>/unknown, so two such clones conflict on it (parked under refs/karr-conflict/ with a warning on the next pull). The new test keeps its two clones on different roles for that reason.
+
+2026-12-24 01:16 Follow-up: the full suite was red only in t/183 because its git double lacked signature_identity. Double updated (assertions unchanged, uncommitted). prove -l t/183 t/380 t/181 passed, 28 tests.
+
+2026-12-24 02:30 Done in 5629eeb. Full suite on the committed state: 298 files, 2338 tests, PASS; dzil build clean. On local main, not pushed. The activity log finding above is k385 (its cause is a shared identity, not the missing email).
