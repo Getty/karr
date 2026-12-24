@@ -1,0 +1,31 @@
+---
+claimed_at: 2026-12-24T02:30:23Z
+claimed_by: abbau-k383
+class: standard
+completed: 2026-12-24T02:30:12Z
+created: 2026-12-23T02:54:36Z
+id: 383
+priority: medium
+started: 2026-12-24T00:30:59Z
+status: done
+tags:
+- cli
+- docs
+title: 'Empty arguments: comment and error text follow MooX::Cmd 1.002'
+updated: 2026-12-24T02:30:23Z
+---
+
+MooX::Cmd 1.002 hands empty string arguments on as given (its k14). lib/App/karr/Dispatch.pm refuses them before that and explains it with the old behaviour: the comment above the check (shellwords round trip) and the message "An empty argument is dropped before any command sees it" are no longer true. The refusal itself still protects `karr move "$IDS" todo` with an unset variable.
+
+Done looks like: decide whether the refusal stays (suggestion: yes, with a text that says an empty argument is not accepted), comment, message and tests agree with it.
+
+2026-12-24 00:31 Decision (session, not maintainer): the refusal stays; comment, message and test texts say that an empty argument is not accepted.
+
+Refusal stays (exit 2). lib/App/karr/Dispatch.pm: comment and message now say karr does not accept an empty argument. t/243-empty-argument.t: comments updated, two new assertions per the move case. t/247 and t/256 unchanged, their wording still holds. Only perl -c run (both OK): tests not run by the worker, run by the reviewer (load guard had no free slot). Red run expected: new assertions against the old Dispatch.pm. Targeted: t/243 t/247 t/255 t/256 t/57 t/76.
+Probe in a throwaway repo with the check disabled: show with an empty id prints a card (exit 0); list with an empty --status, --claimed-by or --search applies no filter; config set board.description with an empty value stores it.
+Proposed commit: Empty arguments: say karr does not accept them (k383)
+Proposed Changes entry: The usage error for an empty argument no longer claims the argument was dropped; it says karr does not accept one.
+
+2026-12-24 00:57 Correction to the handoff note above: t/243-empty-argument.t had NOT been changed at that time (the command holding the edit was refused by the load guard and the diff was not checked). The edit is in the worktree now and was run: red with the old Dispatch.pm (prove -I.tmp/old -Ilib t/243-empty-argument.t: exactly the two new assertions fail), green with prove -l t/243-empty-argument.t t/247-abbreviated-option-value.t (23 tests, PASS). t/255 t/256 t/57 t/76 not run by the worker.
+
+2026-12-24 02:30 Done in e865671. Full suite on the committed state: 298 files, 2338 tests, PASS; dzil build clean. On local main, not pushed.
