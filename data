@@ -1,0 +1,19 @@
+---
+class: standard
+completed: 2026-12-24T00:18:35Z
+created: 2026-12-23T21:42:22Z
+id: 384
+priority: medium
+started: 2026-12-24T00:18:35Z
+status: done
+tags:
+- windows
+- sync
+title: 'Windows: karr sync --pull hangs with Strawberry Perl although git fetch takes
+  1.2 s'
+updated: 2026-12-24T00:18:35Z
+---
+
+Seen 2026-12-23 on a Windows 11 VM with karr 0.602, in an ssh session. With Strawberry Perl first in PATH, `karr sync --pull` in a fresh clone of a public repository hangs while fetching: stopped after 45 s, once after more than 200 s, although the refs are already there. The same `git fetch` alone takes 1.2 s. With Git's own Perl first in PATH, karr.bat ends with `Cannot locate App/karr/SyncGuard.pm`. Cause not investigated; not checked outside an ssh session.
+
+2026-12-24 00:18 Reproduced on Windows (Strawberry 5.42, ssh session, fresh clone, two runs each, side by side): 0.602 hangs in 'Pulling refs/karr/' and is stopped after 100 s with no task ref; 0.700 (3df8058) finishes and has all 378 task refs. Matches the reworked git reader in Git.pm: IO::Select on pipes does not work on Windows. Fixed by 0.700. Not examined: 'Cannot locate App/karr/SyncGuard.pm' with Git's own Perl first in PATH.
