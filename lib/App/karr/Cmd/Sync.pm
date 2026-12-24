@@ -55,6 +55,12 @@ missing a second later. This is the command karr points every
 failed sync at, and until #183 it was the only one that pushed once and gave
 up.
 
+No git identity is needed: the transport asks for none, and whatever commit
+karr writes on the way takes the fallback C<karr> / C<karr@localhost> for an
+unset C<user.name> or C<user.email>
+(L<App::karr::Git/signature_identity>). The C<User:> line names the identity
+in use.
+
 In a clone that is read-only for the board (L<App::karr::CloneState>) it is
 the one command that still pushes, or decides not to:
 
@@ -147,19 +153,8 @@ sub execute {
 
     my $git = $self->git;
 
-    unless ( $git->is_repo ) {
-        say "Not a git repository. Skipping sync.";
-        return;
-    }
-
-    my $email = $git->git_user_email;
-    my $name = $git->git_user_name;
-    unless ($email) {
-        say q(No git user.email configured. Run: git config --global user.email 'you@example.com');
-        return;
-    }
-
-    say "User: $name <$email>";
+    my %identity = $git->signature_identity;
+    say "User: $identity{name} <$identity{email}>";
 
     my $push_only = $self->push && !$self->pull;
     my $pull_only = $self->pull && !$self->push;

@@ -45,8 +45,8 @@ sub task {
     );
 }
 
-# A git double shaped like the one #181 drives the role with, plus the three
-# things Cmd::Sync asks before it syncs anything. pull records the options it
+# A git double shaped like the one #181 drives the role with, plus the identity
+# Cmd::Sync asks for before it syncs anything. pull records the options it
 # was handed on every attempt, which is how the safety valves are checked.
 {
     package SyncGit;
@@ -63,9 +63,7 @@ sub task {
             pull_opts    => [],
         }, $class;
     }
-    sub is_repo         { 1 }
-    sub git_user_email  { 'agent@karr.test' }
-    sub git_user_name   { 'agent' }
+    sub signature_identity { ( name => 'agent', email => 'agent@karr.test' ) }
 
     sub pull {
         my ( $self, $remote, %opt ) = @_;

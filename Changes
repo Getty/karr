@@ -22,7 +22,9 @@
       card and pushes again. Republishing over an empty or foreign remote is
       `karr sync --push --force`. A pull that does not finish no longer
       costs cards; a clone left half-pulled by 0.602 or earlier needs
-      `refs/karr-remote/` deleted once, then `karr sync`.
+      `refs/karr-remote/` deleted once, then `karr sync`. `karr sync` needs
+      no git identity: an unset `user.name` or `user.email` is taken as
+      `karr` / `karr@localhost`.
 
     - A push the remote refuses for lack of write access is not retried:
       the command's writes are taken back and the clone becomes read-only

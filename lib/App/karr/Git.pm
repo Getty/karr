@@ -434,6 +434,24 @@ sub _set_native_transport_timeouts {
     return;
 }
 
+sub signature_identity {
+    my ($self) = @_;
+    return (
+        name  => $self->git_user_name  || 'karr',
+        email => $self->git_user_email || 'karr@localhost',
+    );
+}
+
+=method signature_identity
+
+    my %id = $git->signature_identity;   # ( name => ..., email => ... )
+
+The identity karr's own commits are written under: the configured
+C<user.name> and C<user.email>, each replaced on its own by C<karr> and
+C<karr@localhost> when unset.
+
+=cut
+
 # The identity is read from git config once per process. The timestamp is not,
 # and that is the point: libgit2 stamps a signature at the moment the
 # git_signature is allocated, so a signature cached for the life of the process
@@ -449,10 +467,7 @@ sub _signature {
     my ($self) = @_;
     unless ( $self->{_sig_identity} ) {
         $self->_repo or return;
-        $self->{_sig_identity} = {
-            name  => $self->git_user_name  || 'karr',
-            email => $self->git_user_email || 'karr@localhost',
-        };
+        $self->{_sig_identity} = { $self->signature_identity };
     }
     return Git::Native::Signature->new(
         %{ $self->{_sig_identity} },
