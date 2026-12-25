@@ -1,0 +1,29 @@
+---
+claimed_at: 2026-12-25T01:12:36Z
+claimed_by: hub
+class: standard
+completed: 2026-12-25T01:12:43Z
+created: 2026-12-24T19:34:22Z
+id: 389
+priority: high
+started: 2026-12-25T01:12:43Z
+status: done
+tags:
+- tests
+- windows
+title: 'Tests: old Role::Tiny and Strawberry Perl 5.20'
+updated: 2026-12-25T01:12:43Z
+---
+
+Full suite of 9bd0ee2 on Windows, Strawberry 5.20 to 5.42. Green on 5.30, 5.32, 5.36 to 5.42. Two causes of red, both in the tests:
+
+1. t/140-dependency-role-split.t: _subs_of reads non_methods from %Role::Tiny::INFO. Role::Tiny 2.000001 to 2.000006 (bundled with Strawberry 5.20 to 5.28) does not have that key, so the role sugar (after around before has meta requires with) counts as methods. Any platform with an old Role::Tiny is hit; App::karr sets no minimum.
+2. Strawberry 5.20: "List form of pipe open not implemented" (added for Win32 in perl 5.22). t/lib/TestShell.pm uses it in its readpipe replacement, 209 files die there with exit 25; t/360 fails on the same line. Further test files use the list form themselves (t/13, 46, 70, 71, 76, 86, 87, 155, 157, 216, 349, 369, 380) and will fail next.
+
+lib/ and bin/ do not use the list form. With the tests dying this early, karr itself is unproven on Windows 5.20.
+
+Done: t/140 passes with Role::Tiny 2.000001 and the current one and still fails when a method sits in both roles; the suite passes on Strawberry 5.20.
+
+Tests only, uncommitted tree: t/140 independent of Role::Tiny internals; TestShell capture()/capture_raw() replaces list-form pipes. Full suite PASS on Linux and on Strawberry 5.20 (299 files); t/140 + t/360 PASS on 5.28 and 5.42.
+
+2026-12-25 01:12 Reviewed, committed as e1fca0c
