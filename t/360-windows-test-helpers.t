@@ -36,6 +36,35 @@ subtest 'find_exe on a POSIX PATH' => sub {
     is( TestShell::find_exe( 'git', "/no/such:$d", 'linux' ), "$d/git", 'executable: found, `:` splits' );
 };
 
+# The test files read a command's stdout through capture(), which on
+# MSWin32 before perl 5.22 goes through a file instead of a list-form pipe.
+# Both ways have to behave alike, so both run here.
+subtest 'capture: stdout, exit status and arguments as given' => sub {
+    my $dir  = path( tempdir( CLEANUP => 1 ) );
+    my $code = $dir->child('echo.pl');
+    $code->spew_raw(<<'PERL');
+binmode STDOUT;
+print map {"<$_>\r\n"} @ARGV;
+exit 3;
+PERL
+    my @args = ( 'a b', 'say "x"', '%(refname) %(objectname)', 'x&y|z' );
+    my $want = join '', map {"<$_>\n"} @args;
+
+    for my $by_file ( 0, 1 ) {
+        # The real pipe is what an old MSWin32 perl lacks.
+        next if !$by_file && $TestShell::PIPE_BY_FILE;
+        local $TestShell::PIPE_BY_FILE = $by_file;
+        my $how = $by_file ? 'through a file' : 'through a pipe';
+        $? = 0;
+        ( my $raw = $want ) =~ s/\n/\r\n/g;
+        is( TestShell::capture_raw( $^X, "$code", @args ), $raw, "$how: the octets" );
+        is( $?, 3 << 8, "$how: the exit status" );
+        my $text = TestShell::capture( $^X, "$code", @args );
+        is( $text, $^O eq 'MSWin32' ? $want : $raw, "$how: the platform's line ends" );
+        is( TestShell::capture( $^X, '-e', 'print 1' ), '1', "$how: a later call starts clean" );
+    }
+};
+
 # k361: pushes are counted from git's own GIT_TRACE file, not from a git shim on
 # PATH, which Perl's Win32 spawn never starts. The trace lines are what git
 # prints on every platform; Windows writes them with CRLF.

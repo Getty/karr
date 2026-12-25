@@ -29,6 +29,7 @@ BEGIN {
 
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestShell ();
 require_git_c();
 use TestKarr qw( run_karr );
 
@@ -47,13 +48,10 @@ git_ok( 'clone', '-q', $origin, $_ ) for $alice, $bob;
 # What karr itself reads, in a fresh process.
 sub config_seen_by_karr {
     my ( $dir, $method ) = @_;
-    open my $fh, '-|', $^X, '-MApp::karr::Git', '-e',
-        "print App::karr::Git->new(dir => \$ARGV[0])->$method", $dir
-        or die "spawn: $!";
-    local $/;
-    my $out = <$fh>;
-    close $fh or die "child for $method failed";
-    return $out // '';
+    my $out = TestShell::capture( $^X, '-MApp::karr::Git', '-e',
+        "print App::karr::Git->new(dir => \$ARGV[0])->$method", $dir );
+    die "child for $method failed" if $?;
+    return $out;
 }
 
 for my $dir ( $alice, $bob ) {

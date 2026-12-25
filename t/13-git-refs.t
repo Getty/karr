@@ -5,6 +5,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestShell ();
 require_git_c();
 use Path::Tiny qw( path tempdir );
 
@@ -61,12 +62,8 @@ subtest 'ref points to commit object' => sub {
     $git->write_ref('refs/karr/test/obj', 'hello');
 
     # Verify the ref points to a commit, not a blob
-    # List-form pipe open, not a forking open($fh, '-|'): MSWin32 has no such
-    # thing (k328).
-    open( my $fh, '-|', 'git', '-C', $tmpdir->stringify,
-        'cat-file', '-t', 'refs/karr/test/obj' ) or die "git cat-file: $!";
-    my $type = do { local $/; <$fh> };
-    close $fh;
+    my $type = TestShell::capture( 'git', '-C', $tmpdir->stringify,
+        'cat-file', '-t', 'refs/karr/test/obj' );
     chomp $type;
     is($type, 'commit', 'ref points to a commit object');
 };

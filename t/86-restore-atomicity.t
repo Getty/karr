@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestShell ();
 require_git_c();
 use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
@@ -34,10 +35,7 @@ sub _run_karr { return run_karr(@_) }
 
 sub _refs {
     my (@cmd) = @_;
-    open my $fh, '-|', @cmd or die "cannot run @cmd: $!";
-    my @refs = <$fh>;
-    close $fh;
-    chomp @refs;
+    my @refs = split /\n/, TestShell::capture(@cmd);
     return sort @refs;
 }
 

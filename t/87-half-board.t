@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestShell ();
 require_git_c();
 use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
@@ -32,11 +33,8 @@ sub _run_karr { return run_karr(@_) }
 
 sub _karr_refs {
     my ($repo) = @_;
-    open my $fh, '-|', 'git', '-C', $repo, 'for-each-ref', '--format=%(refname)', 'refs/karr/'
-        or die "cannot list refs: $!";
-    my @refs = <$fh>;
-    close $fh;
-    chomp @refs;
+    my @refs = split /\n/,
+        TestShell::capture( 'git', '-C', $repo, 'for-each-ref', '--format=%(refname)', 'refs/karr/' );
     return sort @refs;
 }
 

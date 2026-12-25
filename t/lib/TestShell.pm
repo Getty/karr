@@ -1,6 +1,7 @@
 package TestShell;
 use strict;
 use warnings;
+use IO::Handle ();
 
 # k328: the test files set their repositories up with shell strings written
 # for sh -- system("git clone -q '$a' '$b' 2>/dev/null"), `printf ... | git
@@ -77,6 +78,59 @@ sub _quote_arg {
     $arg =~ s{(\\*)"}{$1$1\\"}g;
     $arg =~ s{(\\+)\z}{$1$1};
     return qq{"$arg"};
+}
+
+# `open $fh, '-|', @list` is "not implemented" on MSWin32 before perl 5.22, so
+# the test files read a command's stdout through capture() or capture_raw().
+our $PIPE_BY_FILE = $^O eq 'MSWin32' && $] < 5.022;
+
+# Runs the command list without a shell and returns its stdout as one string,
+# leaving $? as close() on the pipe would. capture() reads with the platform's
+# layers, as a fresh pipe does (CRLF becomes LF on MSWin32); capture_raw()
+# returns the octets.
+sub capture     { return _capture( 0, @_ ) }
+sub capture_raw { return _capture( 1, @_ ) }
+
+sub _capture {
+    my ( $raw, @cmd ) = @_;
+    # A list-form pipe on MSWin32 leaves quotes inside an argument unescaped, as
+    # system() does (see below), so such a command goes through the file too.
+    my $fh = $PIPE_BY_FILE || ( $^O eq 'MSWin32' && grep { /"/ } @cmd ) ? _run_into_file(@cmd) : undef;
+    unless ($fh) {
+        open $fh, '-|', @cmd or die "cannot run @cmd: $!";
+    }
+    binmode $fh if $raw;
+    local $/;
+    my $out = <$fh>;
+    close $fh;
+    return $out // '';
+}
+
+# The same without a pipe: descriptor 1 points at a file while the command runs,
+# so it does not matter what STDOUT is in this process. Returns the file, open
+# for reading.
+sub _run_into_file {
+    my (@cmd) = @_;
+    require File::Temp;
+    require POSIX;
+    my ( $write, $file ) = File::Temp::tempfile( 'karr-out-XXXXXXXX', TMPDIR => 1, UNLINK => 1 );
+    STDOUT->flush if defined fileno STDOUT;
+    my $saved = POSIX::dup(1);
+    POSIX::dup2( fileno($write), 1 ) // die "dup2: $!";
+    if ( $^O eq 'MSWin32' ) { _spawn_exact(@cmd) }
+    else                    { CORE::system { $cmd[0] } @cmd }
+    my $status = $?;
+    if ( defined $saved ) {
+        POSIX::dup2( $saved, 1 ) // die "dup2: $!";
+        POSIX::close($saved);
+    }
+    else {
+        POSIX::close(1);
+    }
+    close $write;
+    open my $read, '<', $file or die "reopen $file: $!";
+    $? = $status;
+    return $read;
 }
 
 # A list-form system() whose arguments carry double quotes: perl's own Win32
@@ -215,11 +269,8 @@ sub install {
         my $file = ( caller 0 )[1];
         return CORE::readpipe($cmd)
             unless defined $cmd && _from_test($file) && _wants_sh($cmd);
-        open my $pipe, '-|', $SH, _script_for($cmd) or return;
-        binmode $pipe;
-        my @lines = <$pipe>;
-        close $pipe;
-        return wantarray ? @lines : join '', @lines;
+        my $out = capture_raw( $SH, _script_for($cmd) );
+        return wantarray ? split( /(?<=\n)/, $out ) : $out;
     };
     return 1;
 }

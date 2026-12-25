@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestShell ();
 require_git_c();
 use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
@@ -88,11 +89,7 @@ sub _refs_dump {
     my ($repo) = @_;
     my @cmd = ( 'git', '-C', $repo, 'for-each-ref',
         '--format=%(refname) %(objectname)', 'refs/karr' );
-    open( my $fh, '-|', @cmd ) or die "can't run @cmd: $!";
-    local $/;
-    my $out = <$fh>;
-    close $fh;
-    return defined $out ? $out : '';
+    return TestShell::capture(@cmd);
 }
 
 # Fresh isolated git repo + karr board, deliberately WITHOUT a remote (so

@@ -6,6 +6,7 @@ use Test::More;
 BEGIN { plan skip_all => 'the ex/ sandbox needs bash and a karr-foundation drain' if $^O eq 'MSWin32' }
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestShell ();
 require_git_c();
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path getcwd );
@@ -119,11 +120,7 @@ sub _foundation {
 # checks don't depend on karr's own code at all.
 sub _git_lines {
   my (@cmd) = @_;
-  open( my $fh, '-|', @cmd ) or die "can't run @cmd: $!";
-  my @lines = <$fh>;
-  close $fh;
-  chomp @lines;
-  return @lines;
+  return split /\n/, TestShell::capture(@cmd);
 }
 
 # True iff $token is actually runnable: a path (has a '/') that exists and is

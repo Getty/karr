@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestShell ();
 require_git_c();
 use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
@@ -63,12 +64,7 @@ sub _init_repo {
 # The stored bytes, straight out of git and untouched by any karr code path.
 sub _blob {
   my ( $repo, $ref ) = @_;
-  open my $fh, '-|', 'git', '-C', $repo, 'cat-file', '-p', "$ref:data"
-    or die "git cat-file: $!";
-  binmode $fh;
-  my $raw = do { local $/; <$fh> };
-  close $fh;
-  return defined $raw ? $raw : '';
+  return TestShell::capture_raw( 'git', '-C', $repo, 'cat-file', '-p', "$ref:data" );
 }
 
 # "Encoded exactly once" as an assertion: the text is present as UTF-8 octets,

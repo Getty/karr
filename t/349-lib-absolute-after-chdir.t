@@ -9,6 +9,7 @@ use Config ();
 my $LIB = Cwd::abs_path('lib');
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestShell ();
 require_git_c();
 use File::Temp qw( tempdir );
 
@@ -39,7 +40,7 @@ print "inc=", $inc, "\n";
 CHILD
 
 # k358: the program goes to the child as a file, never through -e. On MSWin32
-# perl joins a list-form pipe open into one command line for cmd.exe, which
+# perl joins a list-form command into one command line for cmd.exe, which
 # drops what follows a newline and mangles the double quotes of a multi-line -e.
 my $code_file = File::Temp->new( SUFFIX => '.pl', TMPDIR => 1, UNLINK => 1 );
 print {$code_file} $code;
@@ -58,10 +59,8 @@ for my $mode ( 0, 1 ) {
         delete local $ENV{PERL5OPT};
         my $repo = tempdir( CLEANUP => 1 );
         system( 'git', '-C', $repo, 'init', '-q' ) == 0 or BAIL_OUT('git init');
-        open my $fh, '-|', $^X, '-Ilib', '-It/lib', $code_file->filename, $repo
-            or die "spawn: $!";
-        my %got = map { /\A(\w+)=(.*)\n?\z/ ? ( $1 => $2 ) : () } <$fh>;
-        close $fh;
+        my %got = map { /\A(\w+)=(.*)\z/ ? ( $1 => $2 ) : () } split /\n/,
+            TestShell::capture( $^X, '-Ilib', '-It/lib', $code_file->filename, $repo );
         is( $got{relative}, '', 'TestKarr leaves no relative entry in @INC' );
         is( $got{init}, 0, 'init in the temp repo' );
         if ($mode) {

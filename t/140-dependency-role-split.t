@@ -136,18 +136,26 @@ subtest 'the mutation role carries the reporting half only' => sub {
         'and not DependencyArgs' );
 };
 
-# What a role actually composes into a consumer: everything in its symbol table
-# except the sugar Moo::Role put there, which Role::Tiny itself tracks under
-# non_methods. `has` generates its accessor into the role package too, so
+# What a role composes into a consumer: every sub in its package except the
+# sugar `use Moo::Role` puts there, which a role that declares nothing lists.
+# Role::Tiny's own record of the sugar is private and differs between versions.
+# `has` generates its accessor into the role package too, so
 # _dependency_warnings comes out of this the same way a `sub` does.
-sub _subs_of {
-    my ($pkg)   = @_;
-    my $non     = $Role::Tiny::INFO{$pkg}{non_methods} || {};
+{
+    package T140::BareRole;
+    use Moo::Role;
+}
+
+sub _defined_subs {
+    my ($pkg) = @_;
     no strict 'refs';
-    return map { $_ => 1 }
-      grep { !$non->{$_} }
-      grep { defined &{"${pkg}::$_"} }
-      keys %{"${pkg}::"};
+    return grep { defined &{"${pkg}::$_"} } keys %{"${pkg}::"};
+}
+
+sub _subs_of {
+    my ($pkg) = @_;
+    my %sugar = map { $_ => 1 } _defined_subs('T140::BareRole');
+    return map { $_ => 1 } grep { !$sugar{$_} } _defined_subs($pkg);
 }
 
 done_testing;

@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestShell ();
 require_git_c();
 use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
@@ -65,11 +66,7 @@ sub _init_repo {
 
 sub _blob {
   my ( $repo, $ref ) = @_;
-  open my $fh, '-|', 'git', '-C', $repo, 'cat-file', '-p', "$ref:data" or die "git cat-file: $!";
-  binmode $fh;
-  my $raw = do { local $/; <$fh> };
-  close $fh;
-  return defined $raw ? $raw : '';
+  return TestShell::capture_raw( 'git', '-C', $repo, 'cat-file', '-p', "$ref:data" );
 }
 
 sub _oid {

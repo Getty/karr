@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c git_at_least );
+use TestShell ();
 require_git_c();
 use TestKarr qw( run_karr );
 use Cwd qw( abs_path getcwd );
@@ -76,10 +77,7 @@ sub helper {
     chdir $cwd or die "chdir $cwd: $!";
     delete local $ENV{KARR_TEST_PROTECTED_GITDIRS};
     local $ENV{KARR_TEST_SUBPROC} = $opt{subproc} ? 1 : 0;
-    open my $fh, '-|', $^X, "-I$LIB", "-I$TLIB", $code_file, $target
-        or die "start helper: $!";
-    my $out = do { local $/; <$fh> } // '';
-    close $fh;
+    my $out = TestShell::capture( $^X, "-I$LIB", "-I$TLIB", $code_file, $target );
     chdir $old or die "chdir $old: $!";
     my ($exit) = $out =~ /^exit=(\d+)$/m;
     return ( $exit, $out );

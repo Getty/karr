@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
+use TestShell ();
 require_git_c();
 use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
@@ -76,11 +77,8 @@ sub _board_repo {
 # depends on the discovery path under test.
 sub _helper_refs {
     my ($repo) = @_;
-    open( my $fh, '-|', 'git', '-C', $repo, 'for-each-ref', '--format=%(refname)' )
-        or die "can't run git for-each-ref: $!";
-    my @refs = grep { !m{^refs/karr/} } map { chomp; $_ } <$fh>;
-    close $fh;
-    return @refs;
+    return grep { !m{^refs/karr/} } split /\n/,
+        TestShell::capture( 'git', '-C', $repo, 'for-each-ref', '--format=%(refname)' );
 }
 
 # --------------------------------------------------------------- ticket #71
