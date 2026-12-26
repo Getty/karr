@@ -1,6 +1,6 @@
 ---
 name: kanban-issues-karr-coordination
-description: Use when reading a karr board, picking or claiming cards, creating cards, handing cards to subagents, filing on another repository's board, or configuring and syncing karr. For working one card you were handed: kanban-issues-karr-ticket.
+description: "Use when reading a karr board, picking or claiming cards, creating cards, handing cards to subagents, filing on another repository's board, or configuring and syncing karr. For working one card you were handed: kanban-issues-karr-ticket."
 ---
 
 # karr — Kanban Assignment & Responsibility Registry

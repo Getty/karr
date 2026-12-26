@@ -93,6 +93,9 @@
       and storage examples match the commands. README, POD and CONTEXT.md use
       `--release` likewise.
 
+    - The `kanban-issues-karr-coordination` skill installed by
+      `karr skill install` has valid YAML frontmatter; strict parsers accept it.
+
     - `ex/setup.sh` and the demo agents run with the perl named by `PERL`.
 
     - Windows: `karr` and `karr-foundation` start from Git Bash, the home
