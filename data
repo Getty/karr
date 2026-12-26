@@ -1,0 +1,42 @@
+---
+claimed_at: 2026-12-26T05:15:13Z
+claimed_by: board-review-390
+class: standard
+completed: 2026-12-26T05:15:22Z
+created: 2026-12-26T02:38:07Z
+id: 400
+priority: low
+started: 2026-12-26T03:24:22Z
+status: done
+tags:
+- docs
+- skills
+- maintenance
+- review-2026-12-26
+title: CLAUDE.md assumes all shipped skill files are hardlinked but four pairs are
+  independent in this checkout
+updated: 2026-12-26T05:15:22Z
+---
+
+Observed on main e1fca0c in the shared development checkout. CLAUDE.md:193ff says the two shipped skills under .claude/skills/ and share/ are hardlinked file for file and that editing one copy edits the other. The content is currently identical in all nine pairs. Only five pairs actually share an inode here.
+
+Observed independent files, relative to each root
+- kanban-issues-karr-coordination/SKILL.md
+- kanban-issues-karr-coordination/references/claims.md
+- kanban-issues-karr-coordination/references/storage.md
+- kanban-issues-karr-ticket/SKILL.md
+
+Verification
+For each tracked Markdown file under share/ compare it with .claude/skills/ plus its path relative to share/. Check contents with cmp and device/inode with stat or Perl stat. The four pairs above had different inode numbers and link count 1 on each side. Other pairs had identical device/inode and link count 2. No edits were made during inspection.
+
+Why it matters
+An in-place write preserves a link that exists. It cannot update a separate copy. Git tracks file contents and paths but cannot guarantee this local layout on fresh checkouts or after replacement writes. t/62-skill-doc-sync.t compares the file sets and bodies after stripping frontmatter. Its successful result does not establish a hardlink. t/144 and t/146 cover different install-time behavior.
+
+Acceptance
+- Make CLAUDE.md's editing workflow reliable with both linked and separate pairs. Include a pre-edit check and a post-edit parity check, and how to keep two independent copies synchronized. Document any optional link setup separately.
+- If providing a link helper, never discard divergent content or frontmatter. Keep fresh checkouts and packaged distributions usable without hardlinks. Avoid requiring inode equality in portable CI.
+- Verify the instructions on independent files and on a linked pair in a scratch directory. Ensure t/62 still detects a changed body and a one-sided addition.
+
+2026-12-26 03:41 Documented pre-edit safety checks and post-edit parity for independent and linked skill pairs. Verified scratch pairs and both t/62 negative controls; all nine pairs byte-identical.
+
+2026-12-26 05:15 Committed locally as e714798.
