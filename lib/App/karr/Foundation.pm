@@ -980,13 +980,19 @@ C<--force> is documented to override, and unlike the cooldown and the agent
 availability the cap is not time-bounded and does not end by itself -- so it
 needs a way out, and the operator is it.
 
-B<Coordinator and overview.> Agent execution is opt-in -- a board runs an agent
-only via C<command>, a named C<agent> or C<< claude: true >>. When B<no> board
-has an agent configured, the default action is a read-only B<overview> of every
-board (status counts, in-progress/blocked tasks, lock and cooldown state, which
-agent a board uses and whether it currently works); a human can use foundation
-purely to coordinate their own work. C<--status> forces the overview regardless
-of configuration.
+B<Coordinator and overview.> Agent execution is opt-in per board. Its local
+configuration can come from C<--command>, C<default_command>, the F<.karr>
+C<command> or C<agent>, C<default_agent>, effective C<< claude: true >>, or a
+nonempty assignment chain for that repository, including C<WAIT>. C<--force>
+alone is not an opt-in. Command resolution follows the precedence above.
+
+On a regular tick, a locally disabled board with that opt-in is refreshed once
+before deciding whether to show the overview; if remotely enabled, it can run
+in that tick without a second refresh. A failed pull or reconciliation exception
+skips that board. C<--status>, C<--dry-run>, a board with no local opt-in and a
+read-only clone do not perform this refresh. If no board will run, the default
+action is an overview; C<--status> forces the read-only overview regardless of
+configuration.
 
 B<Live output.> When run interactively (TTY) or with C<--verbose>, the agent's
 output is streamed to the terminal in real time as foundation reads it; it is
@@ -1154,12 +1160,14 @@ sub run {
   # runner needs the agent name out of the same resolution to bucket its
   # per-agent limits, and resolving twice would be two chances to disagree.
   my @plan = $self->_plan_repos( @repos );
+  return 0 unless @plan;  # Every board failed its refresh and was reported.
   unless ( grep { $_->{runs_agent} } @plan ) {
     print "No agent will run on any board. Showing overview "
         . "(set 'command:', 'agent:' or 'claude: true' in a .karr file to "
         . "enable agents; a board disabled with 'karr disable', or one this "
         . "clone is read-only for, never runs one).\n\n";
-    $self->_print_overview( \@repos );
+    # The overview resolves agents too: never feed it a partially pulled board.
+    $self->_print_overview( [ map { $_->{repo} } @plan ] );
     # And still the one call the tick may make (#210): a fleet whose boards
     # are routed by an assignment that does not exist yet reaches exactly this
     # branch -- no board resolves an agent, because nothing has said which one
@@ -1194,7 +1202,7 @@ sub run {
     $self->_run_concurrent( \@plan, $concurrent );
   }
   else {
-    $self->_run_serially( map { $_->{repo} } @plan );
+    $self->_run_serially( @plan );
   }
 
   # The judgement layer, last and once (#210). Last, because a planner called
@@ -1245,8 +1253,17 @@ sub _namespace_sync {
   my ( $self, $verb ) = @_;
   my $git = $self->_hub_git or return;
   if ( $verb eq 'push' ) {
-    my ( undef, $denial ) = $self->_push_hub( $git );
-    user_error( $denial ) if defined $denial;
+    my ( undef, $error ) = $self->_push_hub( $git );
+    if ( defined $error ) {
+      # A losing plan must not leave new steps to leak out on the next
+      # sync. The journal excludes any refs the remote did accept (k390).
+      if ( @{ $git->push_stale } ) {
+        my $took = $git->take_back_journal;
+        $error .= "\nCould not take back: " . join( ', ', @{ $took->{left} } )
+          if @{ $took->{left} };
+      }
+      user_error( $error );
+    }
     return;
   }
   my $method = "${verb}_foundation";
@@ -1299,9 +1316,10 @@ sub _start_hub_journal {
   return;
 }
 
-# Pushes the hub's refs/karr-foundation/*. Returns ( $ok, $denial ): $ok as
-# push_foundation answers, and on a push denied write access the denial
-# message, after the journalled writes were taken back and the hub clone
+# Pushes the hub's refs/karr-foundation/*. Returns ( $ok, $error ): $ok as
+# push_foundation answers, and on a stale push a request to reconcile rather
+# than reporting a successful write. On a denial, the denial message follows
+# after the journalled writes were taken back and the hub clone
 # learned it is read-only (App::karr::CloneState/denied_push). A push that
 # landed tells the clone state so -- which forgets an earlier failure and, when
 # the push really sent something, drops a state recorded for an older push URL
@@ -1330,6 +1348,10 @@ sub _push_hub {
     return ( 1 );
   }
   my $failure = $git->push_failure;
+  if ( @{ $git->push_stale } ) {
+    return ( 0, 'karr-foundation: stale push: ' . $git->last_error
+      . ".\nRun 'karr sync' in the hub to reconcile before trying again." );
+  }
   unless ( $failure && ( $failure->{class} // '' ) eq 'denied' ) {
     my $saved = try { App::karr::CloneState->failed_push( $git ) } catch { undef };
     my $retry = ( $failure && ( $failure->{class} // '' ) eq 'unreachable' )
@@ -1573,6 +1595,24 @@ sub _run_answer {
   return 0;
 }
 
+# Does this board opt in to execution locally, apart from its shared disable
+# flag? Check only the sources of _resolve_agent: even route() can request a
+# coordinator run, and a disabled board must not do that. A non-empty assignment
+# (including WAIT) counts just as it does for an enabled board.
+sub _has_run_config {
+  my ( $self, $repo, $karr ) = @_;
+  my $cfg = $self->_config_data;
+  for my $value ( $self->command, $cfg->{default_command}, $karr->{command},
+                  $karr->{agent} // $cfg->{default_agent} ) {
+    return 1 if defined $value && length $value;
+  }
+  return 1 if ( exists $karr->{claude} ? $karr->{claude} : $cfg->{claude} );
+
+  my $key = try { $repo->realpath } catch { "$repo" };
+  my $chain = $self->_coordinator->assignment->{repos}{$key};
+  return $chain && @$chain;
+}
+
 # What each discovered repo is going to do this tick, decided once in the
 # parent: whether it is disabled, whether an agent is meant to run on it at
 # all, and -- where the command came from a named definition -- which agent,
@@ -1585,12 +1625,26 @@ sub _plan_repos {
   my @plan;
   for my $repo ( @repos ) {
     my %p = ( repo => $repo );
-    push( @plan, \%p ), next if $self->_board_disabled( $repo );
+    my $disabled = $self->_board_disabled( $repo );
     # A board this clone is read-only for (k333) runs no agent either, and,
     # unlike a board in cooldown, the state does not end by itself.
     push( @plan, \%p ), next if $self->_board_read_only( $repo );
+
+    # Learn a remote enable before even a fleet of only disabled boards would
+    # fall back to the overview. A failed pull may already have changed the
+    # flag: omit the board altogether rather than let either runner retry it.
+    my $karr;
+    if ( $disabled ) {
+      push( @plan, \%p ), next if $self->dry_run;
+      $karr = $self->_load_karr( $repo );
+      push( @plan, \%p ), next unless $self->_has_run_config( $repo, $karr );
+      next unless $self->_refresh_board( $repo );
+      $p{refreshed} = 1;
+      push( @plan, \%p ), next if $self->_board_disabled( $repo );
+    }
     try {
-      my ( $cmd, $inv, $wait ) = $self->_resolve_agent( $repo, $self->_load_karr( $repo ) );
+      $karr //= $self->_load_karr( $repo );
+      my ( $cmd, $inv, $wait ) = $self->_resolve_agent( $repo, $karr );
       if ( defined $wait ) {
         # An agent board whose assignment says wait (#210). It counts as an
         # agent board -- it is one, and the overview fallback is for a config
@@ -1619,10 +1673,11 @@ sub _plan_repos {
 }
 
 sub _run_serially {
-  my ( $self, @repos ) = @_;
-  for my $repo ( @repos ) {
+  my ( $self, @plan ) = @_;
+  for my $item ( @plan ) {
+    my $repo = $item->{repo};
     try {
-      $self->_process_repo( $repo );
+      $self->_process_repo( $repo, refreshed => $item->{refreshed} );
     } catch {
       warn "karr-foundation: error in $repo: $_\n";
     };
@@ -1656,7 +1711,7 @@ sub _run_concurrent {
   my @queue;
   for my $item ( @$plan ) {
     push( @queue, $item ), next if $item->{fork};
-    $self->_run_serially( $item->{repo} );
+    $self->_run_serially( $item );
   }
 
   my $live = $self->_live_children;
@@ -1734,7 +1789,7 @@ sub _spawn_repo {
   $self->_live_agent( undef );
 
   my $ok = try {
-    $self->_process_repo( $repo );
+    $self->_process_repo( $repo, refreshed => $item->{refreshed} );
     1;
   } catch {
     warn "karr-foundation: error in $repo: $_\n";
@@ -1859,13 +1914,10 @@ C<warn>ed and skipped, never propagated, so one broken board cannot stop the
 rest of the run.
 
 With C<--status> it prints L<App::karr::Foundation::Overview>'s read-only
-overview and returns without touching any board. Without it, C<run> first
-checks whether B<any> repo has an agent configured at all (per repo,
-C<_agent_command>, excluding boards disabled via C<karr disable> and boards
-this clone is read-only for); if none
-do, it falls back to the same overview instead of doing nothing, since
-agent execution is opt-in and a config with no agents configured is a
-legitimate way to use foundation purely as a status board. Otherwise it calls
+overview and returns without refreshing any board. A regular tick plans each
+repo, refreshing locally disabled boards with local opt-in as described under
+Coordinator and overview; a failed refresh skips that repo. If no repo will run
+an agent, it falls back to the overview, since agent execution is opt-in. Otherwise it calls
 C<_process_repo> for each repo, which is what applies the disable flag, the
 read-only state, the
 lock, the cooldown, the change/actionability check, and finally the drain loop
@@ -1961,7 +2013,8 @@ sub _is_karr_board_root {
 # whose clone became read-only for the board during a run (k333) hands back
 # the same shape, for the same reason.
 #
-# %opt is the chain's half of the contract, and only the chain passes it:
+# `refreshed` means the planner already pulled this board for the tick.
+# The remaining options belong to the chain:
 # `ticket` names the card this run is about (which forces ticket mode -- the
 # plan has already decided what this run is, whatever the .karr file's `mode`
 # says, and a chain step that named a card is by construction work to do, so it
@@ -2052,26 +2105,10 @@ sub _process_repo {
       reason => "agent '$agent->{name}' is failing, next attempt in ${wait}s" };
   }
 
-  # Pull latest refs. A pull that refuses -- the wholesale-wipe guard, the
-  # board-identity guard, and (since #154) the unapplied-refs guard all die
-  # rather than return false -- must not abort the drain loop. The other
-  # per-repo step that can die (_drain_repo below) is wrapped in its own
-  # try and turned into a structured error result; the pull sits at the same
-  # level and is isolated the same way, so a refusal from one board warns
-  # and is skipped here while the rest of run() continues to the next.
-  # The pull happens before the lock is taken, so "release whatever it
-  # holds" is a no-op today; the wrap is for the structural isolation
-  # (clean separation, karr-shaped error message) and is forward-compatible
-  # with any future caller that takes the lock before pulling.
-  my $pull_ok = try {
-    $self->_sync_pull( $repo );
-    1;
-  } catch {
-    warn "karr-foundation: pull error in $repo: $_\n";
-    0;
-  };
+  # A board re-enabled during planning was already pulled for this tick.
+  my $refreshed = delete $opt{refreshed};
   return { outcome => 'skipped', reason => 'the board could not be pulled' }
-    unless $pull_ok;
+    unless $refreshed || $self->_refresh_board( $repo );
 
   # The pull may have just brought the disable flag in from another machine —
   # re-check before committing to a drain, so a board disabled elsewhere is
@@ -2314,13 +2351,30 @@ sub _run_on_drained {
 # Sync
 # ---------------------------------------------------------------------------
 
+# A dry run and a .karr directory outside git have nothing to fetch. Git's
+# own pull likewise succeeds for a local repository with no remote.
 sub _sync_pull {
   my ( $self, $repo ) = @_;
   $self->_say_verbose("sync --pull $repo");
-  return if $self->dry_run;
+  return 1 if $self->dry_run;
   my $git = App::karr::Git->new( dir => "$repo" );
-  return unless $git->is_repo;
-  $git->pull;
+  return 1 unless $git->is_repo;
+  return 1 if $git->pull;
+  warn "karr-foundation: pull failed in $repo: "
+    . clean_error( $git->last_error // 'could not fetch the board' ) . "\n";
+  return 0;
+}
+
+# A transport failure returns false; reconciliation refusals throw. Both
+# skip just this board, whether planning, draining or checking a chain step.
+sub _refresh_board {
+  my ( $self, $repo ) = @_;
+  return try {
+    $self->_sync_pull( $repo );
+  } catch {
+    warn "karr-foundation: pull error in $repo: " . clean_error($_) . "\n";
+    0;
+  };
 }
 
 # The fleet's own namespace, refs/karr-foundation/*, from the hub repository

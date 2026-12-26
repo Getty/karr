@@ -87,12 +87,12 @@ Only fetches remote C<refs/karr/*>.
 
 =item * C<--push>
 
-Only pushes local C<refs/karr/*> state to the configured remote. Like every
-board push it sends only what this clone changed since it last synced, and
-each ref only while the remote still holds what this clone last saw there
-(L<App::karr::Git/push>). A ref another clone published in the meantime is
-pulled in first -- a conflict parked under C<refs/karr-conflict/> and reported,
-as on any pull -- and the push goes again; it is never written over.
+Pushes local board and fleet changes to the configured remote. Each namespace
+uses its own mirror to guard the refs it sends (L<App::karr::Git/push>,
+L<App::karr::Git/push_foundation>). A stale push requires reconciliation. On
+board pull, proven activity-log appends are joined; an unsafe log merge or
+another board conflict reports it and parks any local version. Fleet conflicts
+follow the fleet reconciliation rules instead of board conflict parking.
 
 =item * C<--force>
 

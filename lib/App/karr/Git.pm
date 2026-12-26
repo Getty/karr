@@ -20,8 +20,10 @@ use App::karr::Error qw( clean_error strip_userinfo );
 use App::karr::Home qw( home_dir );
 use App::karr::Encoding qw(
     BOARD_ENCODING_VERSION
-    to_octets from_octets yaml_dump yaml_load repair_mojibake
+    to_octets from_octets yaml_dump yaml_load json_decode repair_mojibake
 );
+use App::karr::ActivityLog;
+use App::karr::Config;
 use Git::Native;
 use Git::Native::Signature;
 use Git::Native::Credential;
@@ -43,9 +45,10 @@ delete of refs, blobs, trees, commits) run natively via L<Git::Native> (FFI
 to libgit2) with no fork/exec. SSH-agent and HTTPS-token credentials are
 supplied through the libgit2 credential-acquire callback.
 
-Network fetch/push (C<fetch>, C<pull>, C<push>, C<push_ref>, C<pull_ref>)
-also try the native libgit2 transport first. If that transport fails, they
-fall back to the system C<git> CLI (via L<IPC::Open3>). What the fallback is
+Network fetches and unguarded refspec pushes normally try native libgit2
+first and fall back to the system C<git> CLI (via L<IPC::Open3>). Guarded
+board and fleet pushes use the CLI first, with native transport as fallback
+(L</push>). What the CLI route is
 there for is C<~/.ssh/config>, which libgit2 does not read: a C<Host> alias,
 the C<IdentityFile>, C<User> or C<Port> written under it, and a
 C<ProxyCommand> all take effect through the CLI and nowhere else. libssh2
@@ -110,15 +113,20 @@ C<refs/karr-remote/> -- the remote state this board was last brought in line
 with -- as the third point. That mirror is what tells a ref the remote
 I<deleted> apart from one that only exists locally because it has not been
 pushed yet -- the first is deleted here as well, the second is kept. It moves
-one ref at a time, and only once the board holds what it says, so a pull that
-stops anywhere -- a transport failure, a killed process -- leaves a mirror the
-next pull can still decide from. Where both sides changed the same ref the remote version takes the slot,
-the local one is parked under C<refs/karr-conflict/>, and a warning names
-both. Neither extra namespace is ever pushed.
+one ref at a time after the corresponding reconciliation, so an interrupted
+pull can decide the remaining refs again. Where both sides changed the same
+ref, the remote version normally takes the slot, the local one is parked under
+C<refs/karr-conflict/>, and a warning names both. Neither extra namespace is
+ever pushed.
 
-The id counter C<refs/karr/meta/next-id> is the one exception to
-last-writer-wins: it is merged forward rather than adopted, because a counter
-that moves backwards hands out an id a card already holds (#172).
+Two board ref types have special reconciliation. The id counter
+C<refs/karr/meta/next-id> only moves forward. Activity log segments join
+proven complete-record appends from both sides of the mirror: the remote
+content comes first, followed by the local suffix, with repeated entries kept.
+The mirror records the remote version, leaving the joined local suffix to be
+pushed. A rewrite, missing common base, invalid record or equal first lines
+after the base cannot be safely joined; the ordinary park-and-warn conflict
+path applies instead.
 
 A reconciliation that would delete I<every> remaining board ref is refused
 with an exception instead of being applied, and the mirror stays as it was:
@@ -1339,7 +1347,7 @@ sub read_ref_with_oid {
 # commit says without going through a ref that may have moved since the plan
 # was made (#172). Takes an OID object or a hex string.
 sub _content_at_oid {
-    my ( $self, $repo, $oid ) = @_;
+    my ( $self, $repo, $oid, %opt ) = @_;
     my $content = try {
         my $commit = $repo->commit($oid);
         my $tree   = $commit->tree;
@@ -1347,10 +1355,14 @@ sub _content_at_oid {
         return '' unless $entry;
         return $repo->blob( $entry->{oid} )->content;
     } catch { '' };
-    $content = from_octets($content);
+    my $chars = from_octets($content);
+    # A log join must see every line boundary, and must not re-encode a
+    # malformed blob that from_octets passed through unchanged.
+    return defined $chars && to_octets($chars) eq $content ? $chars : ''
+        if $opt{exact};
     # Match historical CLI behaviour: cat-file's trailing newline was chomped.
-    chomp $content if defined $content;
-    return $content;
+    chomp $chars if defined $chars;
+    return $chars;
 }
 
 =method read_ref_with_oid
@@ -1593,9 +1605,6 @@ use constant TOMBSTONE_ROOT => 'refs/karr-local/deleted';
 # seen here -- off the remote, which is #178 one namespace over and with more
 # writers.
 use constant FOUNDATION_ROOT => 'refs/karr-foundation/';
-
-use constant FOUNDATION_REFSPEC =>
-    '+refs/karr-foundation/*:refs/karr-foundation/*';
 
 # Both under refs/karr-local/, the namespace nothing pushes or fetches and the
 # one namespace `karr set-refs` cannot reach (validate_helper_ref). The board's
@@ -2611,20 +2620,34 @@ by ref, and a clone that could write part of the push can write.
 =cut
 
 sub push_sent {
-    my ($self) = @_;
-    return $self->{_push_sent} // 0;
+    my ( $self, $ref ) = @_;
+    # Guarded pushes know the exact destinations; a wildcard push has
+    # only a count. A sent ref need not have changed (porcelain '=').
+    my $sent = $self->{_push_sent} // 0;
+    return ref $sent && exists $sent->{$ref} ? 1 : 0 if defined $ref;
+    return 0 if $self->{_push_failure};
+    return ref $sent ? scalar keys %$sent : $sent;
 }
 
 =method push_sent
 
     my $n = $git->push_sent;
+    my $sent = $git->push_sent('refs/karr-foundation/chain/step/1');
 
-How many refs the most recent L</push>, L</push_ref> or L</push_foundation>
-put on the remote, counting deletions. C<0> after a push that failed, and
-after one that succeeded without sending anything -- no remote configured, or
-nothing this clone has that the remote's last known state lacks. Only a push
-with a count here proved that this clone can write the remote, which is what
-lifts a denied read-only state (L<App::karr::CloneState/note_push_landed>).
+Without an argument, reports the number of refs selected by the most recent
+successful guarded L</push> or L</push_foundation>, including deletions. A
+successful custom refspec or L</push_ref> reports C<1> rather than an expanded
+count; a forced board push reports its unmirrored count. C<0> means the push
+failed or no work was sent. A non-atomic failed push can still have updated
+some refs; L</push_updated> reports those.
+
+With a ref argument, returns true if the guarded push selected that exact ref,
+even when the push failed. Without an argument the failed push still reports
+C<0>. The ref query returns false for an omitted ref and when the push recorded
+only a count rather than exact refs. Selection does not mean the ref changed:
+a sent ref can already be up to date. L</push_updated> distinguishes an actual
+update. A successful push with a nonzero count can lift a denied read-only state
+(L<App::karr::CloneState/note_push_landed>).
 
 =cut
 
@@ -2782,7 +2805,7 @@ sub unpublished_refs {
         for my $ref ( keys %$tombstones ) {
             next if exists $local->{$ref};
             # Never on the remote as far as this clone knows: no deletion to
-            # publish (see _push_board_guarded).
+            # publish (see _push_namespace_guarded).
             next unless defined $seen->($ref);
             $out{$ref} = 'deleted';
         }
@@ -3030,6 +3053,7 @@ sub push {
     $refspec //= BOARD_REFSPEC;
     my $board = $refspec eq BOARD_REFSPEC;
     $self->{_push_stale}      = [];
+    $self->{_push_updated}    = [];
     $self->{_push_rejections} = [];
 
     # No remote is no debt. A tombstone is the record of a deletion this clone
@@ -3058,7 +3082,7 @@ sub push {
 
     my $ok = !$board     ? $self->_push_refspecs( $remote, [$refspec] )
            : $opt{force} ? $self->_push_board_forced($remote)
-           :               $self->_push_board_guarded($remote);
+           :               $self->_push_namespace_guarded( $remote, BOARD_ROOT, MIRROR_ROOT );
     # A custom refspec is sent as given and nobody counts what it expanded to.
     $self->{_push_sent} = 1 if $ok && !$board;
     return $self->_settle_push( $remote, $ok );
@@ -3147,14 +3171,21 @@ sub _count_unmirrored {
 # nothing the remote has not seen, and sending them anyway is exactly the write
 # over a version this clone has never seen. Since k324 the mirror only claims
 # what the board has taken, so "agrees with the mirror" means "nothing to say".
-sub _push_board_guarded {
-    my ( $self, $remote ) = @_;
+# The fleet has the same guard, against its own mirror and tombstones (k390).
+sub _push_namespace_guarded {
+    my ( $self, $remote, $root, $mirror_root ) = @_;
 
-    my $local      = $self->ref_oids(BOARD_ROOT) || {};
-    my $prefix     = $self->_mirror_prefix($remote);
+    # Take the tombstones before the mirror. A concurrent publisher can
+    # publish a new ref and delete it locally; its new tombstone must not
+    # be discarded as unseen on the strength of an older mirror.
+    my $tombstones = $self->_pending_deletes($root);
+    # Read the lease before the local value. A concurrent pull adopts the
+    # remote ref before advancing its mirror; the other order could pair
+    # an old local value with a new lease and rewind the remote.
+    my $prefix     = $self->_mirror_prefix( $remote, $mirror_root );
     my $tracked    = $self->ref_oids($prefix) || {};
-    my $tombstones = $self->_pending_deletes;
-    my $seen = sub { $tracked->{ $prefix . substr( $_[0], length BOARD_ROOT ) } };
+    my $local      = $self->ref_oids($root) || {};
+    my $seen = sub { $tracked->{ $prefix . substr( $_[0], length $root ) } };
 
     my ( %send, %expect, @unseen );
     for my $ref ( keys %$local ) {
@@ -3181,34 +3212,42 @@ sub _push_board_guarded {
         return 1;
     }
 
-    unless ( $self->_push_guarded( $remote, \%send, \%expect ) ) {
-        # Whatever part of it landed is on the remote all the same (the native
-        # route is not atomic, k348, nor is the CLI's against a server without
-        # atomic pushes, k367): the mirror follows that part, so the
-        # report names only the refused refs as not on the remote, and the
-        # next push does not send the landed ones again under an expectation
-        # the remote no longer meets.
-        my @deletes = $self->_mirror_sent( $remote, \%send, $self->{_push_landed} );
-        $self->_clear_pending_deletes( $tombstones, \@deletes ) if @deletes;
-        return 0;
+    # The native route is not atomic (k348), nor is the CLI's against a
+    # server without atomic pushes (k367). Mirror exactly what landed, so
+    # the next push does not send it again under a broken expectation.
+    # Keep the selection even on failure: a rejected log push need not
+    # have included the step at all. The success count stays zero then.
+    $self->{_push_sent} = \%send;
+    my $ok = $self->_push_guarded( $remote, \%send, \%expect );
+    my $landed = $ok ? [ keys %send ] : $self->{_push_landed};
+    my @deletes = $self->_mirror_sent( $remote, \%send, $landed, $root, $mirror_root );
+    if ($ok) {
+        $self->_clear_pending_deletes( $tombstones, [ @deletes, @unseen ] );
+        return 1;
     }
-    $self->{_push_sent} = scalar keys %send;
+    $self->_clear_pending_deletes( $tombstones, \@deletes ) if @deletes;
 
-    my @deletes = $self->_mirror_sent( $remote, \%send, [ keys %send ] );
-    $self->_clear_pending_deletes( $tombstones, [ @deletes, @unseen ] );
-    return 1;
+    # A tick can push again after a partial failure. Its next take-back
+    # must not turn a published step or log into an edit in reverse.
+    if ( $root eq FOUNDATION_ROOT && ( my $journal = $self->{_journal} ) ) {
+        for my $ref (@$landed) {
+            delete $journal->{$ref}
+                if $journal->{$ref} && _same_oid( $journal->{$ref}[1], $send{$ref} );
+        }
+    }
+    return 0;
 }
 
 # Move the mirror to what a guarded push put on the remote: @$landed, the refs
 # of %$send that landed, at the value sent, and the deletions among them off
 # it. Returns those deletions, whose tombstones the caller clears.
 sub _mirror_sent {
-    my ( $self, $remote, $send, $landed ) = @_;
+    my ( $self, $remote, $send, $landed, $root, $mirror_root ) = @_;
     return unless $landed && @$landed;
     my @deletes = grep { !defined $send->{$_} } sort @$landed;
     $self->_mirror_local_state( $remote,
         { map { $_ => $send->{$_} } grep { defined $send->{$_} } @$landed },
-        \@deletes );
+        \@deletes, $root, $mirror_root );
     return @deletes;
 }
 
@@ -3283,6 +3322,9 @@ sub _push_guarded_cli {
             _classify_push_error( $self->{_last_error}, $self->_push_context($remote) ) );
         return 0;
     }
+    # Like the native result's updated list, this is evidence of a write.
+    # An '=' line is good enough to mirror but not to win a step claim.
+    $self->{_push_updated} = _push_porcelain_accepted( $run->{out}, 1 );
     return 1 unless $run->{status} >> 8;
 
     # Denied before the refusals are settled: a remote this clone may not
@@ -3432,12 +3474,32 @@ sub _settle_guarded_rejections {
 sub _report_stale {
     my ( $self, $remote, $stale ) = @_;
     $self->{_push_stale} = [ sort @$stale ];
-    my $names = join ', ', map { substr $_, length BOARD_ROOT } @{ $self->{_push_stale} };
+    my $names = join ', ', map {
+        index( $_, BOARD_ROOT ) == 0 ? substr( $_, length BOARD_ROOT ) : $_
+    } @{ $self->{_push_stale} };
     $self->{_last_error} = "the remote '$remote' changed $names since this "
       . "clone last synced";
     $self->_note_push_failure( $remote, stale => $self->{_last_error} );
     return 0;
 }
+
+# Which ref this guarded push actually changed, even on a partial failure.
+# Neither an empty push nor an already up-to-date ref grants a claim (k390).
+sub push_updated {
+    my ( $self, $ref ) = @_;
+    return scalar grep { $_ eq $ref } @{ $self->{_push_updated} || [] };
+}
+
+=method push_updated
+
+    my $changed = $git->push_updated('refs/karr-foundation/chain/step/1');
+
+True when the most recent push actually updated the named remote ref, including
+a ref that landed in a partially failed non-atomic push. An empty push or an
+already up-to-date ref is not an update. The result is reset on the next push;
+it does not prove that a later concurrent update has not changed the ref.
+
+=cut
 
 sub push_stale {
     my ($self) = @_;
@@ -3448,11 +3510,11 @@ sub push_stale {
 
     my $stale = $git->push_stale;   # [ 'refs/karr/tasks/12/data', ... ]
 
-The board refs the most recent L</push> did not send because the remote no
-longer holds what this clone last saw there: another clone published them in
-the meantime. Empty after a push that landed, after one that failed for any
-other reason, and after any push that is not the board's. Reset at the start
-of every push.
+The board or fleet refs the most recent guarded L</push> or
+L</push_foundation> could not publish because the remote no longer holds the
+expected value. Empty after success or a failure classified for another reason;
+reset at the start of each push. On a non-atomic route, other refs may have
+landed even though the push reports stale.
 
 A stale ref is neither a transport failure nor a rejection, and the same push
 again cannot land it. What it needs is a pull, which brings the other clone's
@@ -3480,7 +3542,7 @@ so the record outlives the process that made the deletion). Each of them goes
 out on a condition: the remote must still hold what the mirror says it held,
 and a ref the mirror does not have must not exist there at all, so a new card
 is created and never written over somebody else's. When a condition fails
-nothing is sent and L</push_stale> names the refs; when the far side refuses a
+L</push_stale> names the refs; on a non-atomic route other refs may land; when the far side refuses a
 ref outright, L</push_rejections> does. The mirror follows what the push
 published. It does I<not> prune -- a ref on the remote that this clone has
 never seen is another agent's card, not a leftover, and pruning it is how a
@@ -3554,11 +3616,13 @@ sub pull {
 Fetches the remote's board state into C<refs/karr-local/fetched/E<lt>remoteE<gt>/>
 and reconciles the local board against it, using the
 C<refs/karr-remote/E<lt>remoteE<gt>/> mirror as the last reconciled state (see
-L</DESCRIPTION> for the full algorithm and the four cases it resolves). One ref is not reconciled
-last-writer-wins: the id counter C<refs/karr/meta/next-id> only ever moves
-forward, so a remote value behind the local one is left where it is and
-published by the next push instead (#172), and a counter that ends up at or
-below the highest task id is moved past it. Returns C<1> when C<$remote>
+L</DESCRIPTION> for the full algorithm and its exceptions). The id counter
+C<refs/karr/meta/next-id> only moves forward, including past the highest task
+id. Divergent activity-log segments are joined only when both sides are
+provable complete-record appends to the mirror and their first new lines differ.
+The remote content precedes the local suffix; the mirror tracks the remote
+version. A missing base, rewrite, invalid record or ambiguous equal first
+lines falls back to reporting the conflict and parking any local version. Returns C<1> when C<$remote>
 isn't configured (a no-op) or reconciliation completes, C<0> on a transport
 failure. Three situations C<die> rather than returning C<0>: a reconciliation
 that would delete every remaining board ref (pass C<accept_wipe =E<gt> 1> --
@@ -3679,11 +3743,10 @@ sub _check_board_identity {
 #                          local deletion too, which must stay deleted rather
 #                          than being restored from a remote that has not been
 #                          told about it yet.
-#   L != T, R != T         both sides moved. Last-writer-wins still applies
-#                          and R takes the slot -- including when R is a
-#                          deletion -- but the local version is parked and the
-#                          user is told, instead of it disappearing without a
-#                          word.
+#   L != T, R != T         both sides moved. Join proven activity log appends
+#                          and keep the further id counter. Otherwise R takes
+#                          the slot -- including when R is a deletion -- but
+#                          the local version is parked and the user is told.
 #
 # A clone that predates the mirror has T empty everywhere, so every ref reads
 # as "changed locally". That degrades to the right outcome: refs that already
@@ -3696,7 +3759,7 @@ sub _check_board_identity {
 # not of a single ref, and it has to fire before the first deletion lands.
 sub _reconcile_with_mirror {
     my ( $self, $remote, $accept_wipe ) = @_;
-    return unless $self->_repo;
+    my $repo = $self->_repo or return;
 
     my $prefix = $self->_mirror_prefix($remote);
     my ( $plan, $survivors, $deletes, $settled ) =
@@ -3710,25 +3773,42 @@ sub _reconcile_with_mirror {
     # is behind -- the other half of a pull that stopped partway (k324).
     $self->_advance_mirror_ref( $prefix, BOARD_ROOT, @$_ ) for @$settled;
 
-    my ( @conflicts, @unapplied );
+    my ( @conflicts, @unapplied, @unmirrored );
     for my $step (@plan) {
-        my ( $ref, $oid, $displaced, $conflict ) = @$step;
+        my ( $ref, $oid, $local, $conflict, $base ) = @$step;
+        # Segment zero and its rotated siblings. Guard even a plain adoption:
+        # an append after planning can turn that into a conflict too.
+        my $log = $ref =~ m{\Arefs/karr/log/[A-Za-z0-9._%-]+/[A-Za-z0-9._%-]+(?:\+[0-9]{6,})?\z};
+        my $joined = $log && $conflict
+            ? $self->_joined_log_oid( $repo, $base, $local, $oid ) : undef;
+        $conflict = 0 if defined $joined;
+
         # Nothing to park when the local side of a conflict is a deletion:
         # there is no commit left to keep reachable, but the clone that made
         # that deletion is still told the remote undid it. A park that did not
         # land counts as the step failing: half-applying it would drop the
         # local commit with nowhere to point the report at.
-        my $parked = defined $displaced
-            ? $self->_park_conflicting_local( $remote, $ref, $displaced )
+        my $parked = $conflict && defined $local
+            ? $self->_park_conflicting_local( $remote, $ref, $local )
             : 1;
 
-        my $applied = $parked && $self->_adopt_remote_ref( $ref, $oid );
+        my $applied = $parked && $self->_adopt_remote_ref( $ref, $joined // $oid,
+            $log ? ( expected_old => $local ) : () );
         if ($applied) {
-            # Only now, with the remote's answer in place here, does the
-            # mirror say so. KEPT_LOCAL counts: the remote's value was seen
-            # and decided on, and the further local counter is unpushed work
-            # measured against it.
-            $self->_advance_mirror_ref( $prefix, BOARD_ROOT, $ref, $oid );
+            # Always mirror R, not the join: the local suffix (like a further
+            # id counter) is still unpushed work against that exact revision.
+            my $advanced = $self->_advance_mirror_ref( $prefix, BOARD_ROOT, $ref, $oid,
+                $log ? ( expected_old => $base ) : () );
+            if ( $log && !$advanced ) {
+                # With T still behind, a retry cannot tell our join from
+                # independent equal appends. Restore L only while the mirror
+                # still has T and the live ref still holds our exact join.
+                my $slot = $prefix . substr( $ref, length BOARD_ROOT );
+                my $restored = defined $joined && _same_oid( $self->_ref_oid($slot), $base )
+                    && $self->_write_ref_untracked( $ref, $local, expected_old => $joined );
+                CORE::push @unmirrored, defined $joined && !$restored
+                    ? "$ref (could not undo the join)" : $ref;
+            }
             # KEPT_LOCAL is the counter declining the remote's older value
             # (see _adopt_next_id_ref). It is not a conflict to report: the
             # warning says the remote version is now in place and the local
@@ -3748,7 +3828,48 @@ sub _reconcile_with_mirror {
     # the way to the failure below.
     $self->_warn_conflicts( $remote, \@conflicts ) if @conflicts;
     die $self->_unapplied_refs_error( $remote, \@unapplied ) if @unapplied;
+    die "karr: could not update the mirror of '$remote' for " . join( ', ', @unmirrored )
+      . ". The pull stopped before pushing. Run 'karr sync' again.\n" if @unmirrored;
     return;
+}
+
+# A missing base (including two independently opened segments), a rewrite or
+# anything other than complete activity records leaves the usual park in force.
+# Decode only to validate: neither re-encoding nor sorting by time preserves
+# the original lines of two writers logging in the same second (k385).
+sub _joined_log_oid {
+    my ( $self, $repo, $base_oid, $local_oid, $remote_oid ) = @_;
+    return unless defined $base_oid && defined $local_oid && defined $remote_oid;
+    my ( $base, $local, $remote ) = map { $self->_content_at_oid( $repo, $_, exact => 1 ) }
+        ( $base_oid, $local_oid, $remote_oid );
+    return unless length $base && index( $local, $base . "\n" ) == 0
+                               && index( $remote, $base . "\n" ) == 0;
+
+    # Only T is known to be shared. Equal first lines after T could be
+    # independent events, or the remote prefix of an interrupted join whose
+    # mirror never moved. Neither dropping one nor keeping both is safe.
+    my $start = length($base) + 1;
+    my $suffix = substr( $local, $start );
+    my ($left)  = split /\n/, $suffix, 2;
+    my ($right) = split /\n/, substr( $remote, $start ), 2;
+    return unless defined $left && defined $right && $left ne $right;
+
+    # R must itself be a prefix on the next pull. Keep every line after
+    # the fork, including repetitions within and across the two tails.
+    my $joined = $remote . "\n" . $suffix;
+    my %actions = map { $_ => 1 } App::karr::ActivityLog->ACTIONS;
+    for my $line ( split /\n/, $joined, -1 ) {
+        my $entry = eval { json_decode($line) };
+        return unless ref $entry eq 'HASH';
+        return if grep { ref $entry->{$_} } qw( ts action agent task_id detail );
+        return unless $actions{ $entry->{action} // '' } && length( $entry->{agent} // '' )
+            && ( $entry->{task_id} // '' ) =~ /\A[1-9][0-9]*\z/;
+        my ($date) = ( $entry->{ts} // '' ) =~
+            /\A([0-9]{4}-[0-9]{2}-[0-9]{2})T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z\z/;
+        return unless defined $date && eval { App::karr::Config->validate_due($date); 1 };
+    }
+
+    return _oid_hex( $self->_commit_for_content( $repo, $joined ) );
 }
 
 # The four cases above, decided for every ref of one namespace and for none of
@@ -3757,8 +3878,9 @@ sub _reconcile_with_mirror {
 # current state.
 #
 # Returns ( \@plan, $survivors, $deletes, \@settled ), where a plan entry is
-# [ ref, remote oid (undef = delete), local oid displaced (undef = none),
-# is a conflict ]. The two counts are the wipe guard's evidence (#82); a caller
+# [ ref, remote oid (undef = delete), local oid, is a conflict, mirror oid ].
+# Keep all three OIDs: a log join must use the exact inputs of this decision.
+# The two counts are the wipe guard's evidence (#82); a caller
 # with no wipe guard -- the fleet namespace, see FOUNDATION_ROOT -- ignores them.
 # @settled lists [ ref, remote oid ] for the refs that need no step because the
 # board already holds the remote's version, but whose mirror entry does not say
@@ -3794,7 +3916,7 @@ sub _mirror_plan {
         }
 
         if ( _same_oid( $l, $t ) ) {
-            CORE::push @plan, [ $ref, $r, undef, 0 ];
+            CORE::push @plan, [ $ref, $r, $l, 0, $t ];
             # What the wipe guard counts, and why only here: this branch is
             # the deletion the clone cannot see coming and cannot undo -- it
             # holds nothing of its own for this ref, so nothing is parked and
@@ -3810,7 +3932,7 @@ sub _mirror_plan {
             $survivors++ if defined $l;
         }
         else {
-            CORE::push @plan, [ $ref, $r, $l, 1 ];
+            CORE::push @plan, [ $ref, $r, $l, 1, $t ];
             $survivors++ if defined $r;
         }
     }
@@ -3829,15 +3951,15 @@ sub _mirror_plan {
 # -- and the push wrote it over the remote's newer card, in every clone, at
 # exit 0 (#154, k324).
 #
-# A write that does not land is not reported. It leaves the entry behind the
-# board, which is the direction that converges: the next pull finds L == R for
-# that ref and comes back here.
+# Normally a miss leaves L == R, so the next pull comes back here. A log
+# join instead leaves an unpublished suffix: its caller checks the result
+# before pushing, and _joined_log_oid recognises the prefix on retry.
 sub _advance_mirror_ref {
-    my ( $self, $prefix, $root, $ref, $oid ) = @_;
+    my ( $self, $prefix, $root, $ref, $oid, %guard ) = @_;
     my $name = $prefix . substr( $ref, length $root );
     return defined $oid
-        ? $self->_write_ref_untracked( $name, $oid )
-        : $self->_delete_ref_untracked($name);
+        ? $self->_write_ref_untracked( $name, $oid, %guard )
+        : $self->_delete_ref_untracked( $name, %guard );
 }
 
 # A pull that decided what the remote says and could not put some of it in
@@ -3897,12 +4019,12 @@ sub _refuse_wholesale_wipe {
 # remote's answer too: it means the ref is gone there. Returns whether the
 # answer is now in place -- the caller has to act on that, see #154.
 sub _adopt_remote_ref {
-    my ( $self, $ref, $oid ) = @_;
+    my ( $self, $ref, $oid, %guard ) = @_;
     return $self->_adopt_next_id_ref($oid)
         if $ref eq NEXT_ID_REF && defined $oid;
     return defined $oid
-        ? $self->_write_ref_untracked( $ref, $oid )
-        : $self->_delete_ref_untracked($ref);
+        ? $self->_write_ref_untracked( $ref, $oid, %guard )
+        : $self->_delete_ref_untracked( $ref, %guard );
 }
 
 # The id counter is the one board ref whose value may only ever move forward,
@@ -3994,8 +4116,9 @@ sub _retry_untracked {
 }
 
 sub _write_ref_untracked {
-    my ( $self, $ref, $oid ) = @_;
+    my ( $self, $ref, $oid, %guard ) = @_;
     my $repo = $self->_repo or return 0;
+    my %update = %guard ? %guard : ( force => 1 );
 
     # Only the failing outcome reaches last_error: a collision that cleared on
     # the second attempt is not something the next command that reads it
@@ -4003,12 +4126,16 @@ sub _write_ref_untracked {
     my $why;
     my $ok = $self->_retry_untracked( sub {
         my $wrote = try {
-            $repo->reference_create( $ref, $oid, force => 1 );
+            $repo->reference_create( $ref, $oid, %update );
             1;
         } catch {
             $why = _ref_error( 'write', $ref, $_ );
-            return _is_contended_ref_error( $_, 0 ) ? undef : 0;
+            return _is_contended_ref_error( $_, defined $guard{expected_old} ) ? undef : 0;
         };
+        # Retry a busy lock, not a stale plan. Never switch to a forced
+        # write or take a new expected OID without recomputing the join.
+        return 0 if !defined $wrote && %guard
+            && !_same_oid( $self->_ref_oid($ref), $guard{expected_old} );
         return () unless defined $wrote;    # contended: not attempted yet
         return $wrote;
     } );
@@ -4020,14 +4147,23 @@ sub _write_ref_untracked {
 # and not a failure to report -- unlike delete_ref, whose 0 answers the
 # different question of whether this call was the one that removed it (#119).
 sub _delete_ref_untracked {
-    my ( $self, $ref ) = @_;
+    my ( $self, $ref, %guard ) = @_;
     my $repo = $self->_repo or return 0;
 
     my $why;
     my $ok = $self->_retry_untracked( sub {
         return 1 unless $repo->reference_exists($ref);
         my $deleted = try {
-            $repo->reference_delete($ref);
+            if (%guard) {
+                # As in delete_ref_cas, delete the reference we checked, not
+                # its name. A pull must not leave a deletion tombstone.
+                my $reference = $repo->reference($ref);
+                return 0 unless _same_oid( $reference->target->hex, $guard{expected_old} );
+                $reference->delete;
+            }
+            else {
+                $repo->reference_delete($ref);
+            }
             1;
         } catch {
             $why = _ref_error( 'delete', $ref, $_ );
@@ -4137,7 +4273,7 @@ sub _note_pending_delete {
 }
 
 # The refs of one namespace this clone has deleted and not yet published, as
-# { ref => tombstone ref }. $root defaults to the board's.
+# { ref => [ tombstone ref, its OID ] }. $root defaults to the board's.
 sub _pending_deletes {
     my ( $self, $root ) = @_;
     $root //= BOARD_ROOT;
@@ -4145,9 +4281,10 @@ sub _pending_deletes {
     return {} unless $ns;
 
     my $prefix = $ns->[1] . '/';
+    my $oids = $self->ref_oids($prefix) || {};
     my %pending;
-    for my $name ( $self->list_refs($prefix) ) {
-        $pending{ $root . substr( $name, length $prefix ) } = $name;
+    for my $name ( keys %$oids ) {
+        $pending{ $root . substr( $name, length $prefix ) } = [ $name, $oids->{$name} ];
     }
     return \%pending;
 }
@@ -4167,7 +4304,8 @@ sub _clear_pending_deletes {
     my %published = map { $_ => 1 } @{ $published || [] };
     for my $ref ( sort keys %{ $tombstones || {} } ) {
         next if !$published{$ref} && !$self->ref_exists($ref);
-        $self->_delete_ref_untracked( $tombstones->{$ref} );
+        my ( $name, $oid ) = @{ $tombstones->{$ref} };
+        $self->_delete_ref_untracked( $name, expected_old => $oid );
     }
     return;
 }
@@ -4221,6 +4359,7 @@ sub push_ref {
     $self->{_push_failure}    = undef;
     $self->{_push_sent}       = 0;
     $self->{_push_stale}      = [];
+    $self->{_push_updated}    = [];
     $self->{_push_rejections} = [];
     $ref = $self->validate_helper_ref($ref);
     my $repo = $self->_repo or return $self->_settle_push( $remote, 0 );
@@ -4319,6 +4458,7 @@ sub push_foundation {
     $self->{_push_failure}    = undef;
     $self->{_push_sent}       = 0;
     $self->{_push_stale}      = [];
+    $self->{_push_updated}    = [];
     $self->{_push_rejections} = [];
     my $repo = $self->_repo or return $self->_settle_push( $remote, 0 );
 
@@ -4329,43 +4469,21 @@ sub push_foundation {
         return 1;
     }
 
-    # Read before the push, never after -- see L</push>: a ref written in
-    # between is published without being in the snapshot, which leaves the
-    # mirror lagging the remote, the direction that converges harmlessly.
-    my $local      = $self->ref_oids(FOUNDATION_ROOT) || {};
-    my $tombstones = $self->_pending_deletes(FOUNDATION_ROOT);
-    # A tombstone whose ref is back in the namespace is stale, not a deletion.
-    my @deletes = grep { !exists $local->{$_} } sort keys %$tombstones;
-
-    # Nothing here and nothing deleted is nothing to say, and saying it would
-    # be an error: a wildcard refspec matching no local ref, sent on its own,
-    # makes git exit non-zero ("No refs in common and none specified"), so
-    # every repository that is not the hub would end `karr sync` complaining
-    # about a namespace it does not have. This is also what keeps the second
-    # round trip off the boards that never carry fleet state.
-    return 1 unless %$local || @deletes;
-
-    my @refspecs = ( FOUNDATION_REFSPEC, map { ":$_" } @deletes );
-    return $self->_settle_push( $remote, 0 )
-        unless $self->_push_refspecs( $remote, \@refspecs );
-
-    $self->{_push_sent} =
-        $self->_count_unmirrored( $remote, $local, FOUNDATION_ROOT ) + @deletes;
-    $self->_mirror_local_state( $remote, $local, \@deletes,
-        FOUNDATION_ROOT, FOUNDATION_MIRROR_ROOT );
-    $self->_clear_pending_deletes( $tombstones, \@deletes );
-    # The native attempt may have failed on the way to a CLI push that landed.
-    return $self->_settle_push( $remote, 1 );
+    return $self->_settle_push( $remote,
+        $self->_push_namespace_guarded( $remote, FOUNDATION_ROOT, FOUNDATION_MIRROR_ROOT ) );
 }
 
 =method push_foundation
 
     my $ok = $git->push_foundation($remote);   # default 'origin'
 
-Publishes C<refs/karr-foundation/*> under a forced, B<non-pruning> refspec,
-plus one delete refspec for every ref of that namespace this clone deleted and
-has not published yet, and then updates the mirror. Same return contract as
-L</push>.
+Publishes locally changed C<refs/karr-foundation/*> refs and known pending
+deletions without pruning. Each is guarded against the fleet's own per-remote
+mirror C<refs/karr-local/foundation-remote/E<lt>remoteE<gt>/>; a ref absent
+from the mirror must still be absent remotely. A stale expectation is reported
+through L</push_stale>, and only refs that landed advance the mirror. As for
+L</push>, native pushes and CLI pushes to servers without atomic support can
+land only part of a push. Same return contract as L</push>.
 
 The deletions are the point. C<refs/karr-foundation/*> is written from more
 machines than a board is, and its retention really removes refs
@@ -4554,9 +4672,10 @@ sub _count_push_porcelain_accepted {
 # _count_push_porcelain_accepted -- ' ' fast-forward, '+' forced, '-' deleted,
 # '*' new, '=' already up to date -- sorted and unique.
 sub _push_porcelain_accepted {
-    my ($out) = @_;
+    my ( $out, $changed_only ) = @_;
     my %accepted;
     for my $line ( split /\n/, $out // '' ) {
+        next if $changed_only && $line =~ /\A=/;
         next unless $line =~ /\A[ +\-*=]\t([^\t]*)\t/;
         my $refspec = $1;
         $accepted{ $refspec =~ /:([^:]*)\z/ ? $1 : $refspec } = 1;

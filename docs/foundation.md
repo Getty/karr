@@ -9,9 +9,9 @@ moving. Start it from cron or a systemd timer:
 */5 * * * * karr-foundation
 ```
 
-Agent execution is opt-in. `karr-foundation --status` is a read-only overview of
-every board and never starts anything; a plain tick on a fleet without any agent
-configured prints the same overview.
+Agent execution is opt-in per board. `karr-foundation --status` is a read-only
+overview and never refreshes boards or starts agents. A plain tick with no board
+set to run falls back to an overview.
 
 To try everything on one machine, without a server or credentials, use the
 [sandbox](../ex/README.md):
@@ -171,7 +171,10 @@ You can write that file by hand. The first working agent in the list is used.
 
 The command for a board comes from the first of these: `--command`,
 `default_command`, the `.karr` `command`, the `.karr` `agent`, the assignment,
-`default_agent`, `claude: true`.
+`default_agent`, `claude: true`. For a locally disabled board, local opt-in
+includes any of those command or agent settings, effective `claude: true`, or a
+matching nonempty assignment chain, including `WAIT`. `--force` alone is not
+an opt-in.
 
 ## Chain and plan
 
@@ -210,7 +213,18 @@ repository's lock), `question` (waits for an answer) and `plan`, which is not
 executed but handed to the planner.
 
 A step whose `precheck` no longer holds is marked stale and not run; a failed
-step stops its own branch only. The facts a precheck can use are in
+step stops its own branch only. The executor refreshes the fleet before reading
+and the target board before measuring facts. If the board pull returns false or
+throws, that step stays pending. With a remote, the executor starts work when
+its claim actually updated the step ref and still belongs to this run. If the
+guarded push omitted the step ref, another process in the same clone may have
+published that claim. A fresh pull must confirm the same step OID, mirror
+agreement, chain and run ownership, even if another ref, such as the log, was
+rejected. A denied push does not permit this confirmation. A sent ref reported
+as already up to date is not this omitted-ref case. A stale push is reconciled,
+not treated as a claim; if refresh fails and stops the tick, the executor first
+rolls back its own still-unpublished claim if the step was not updated. With no
+remote, the local claim suffices. The facts a precheck can use are in
 `perldoc App::karr::Foundation::Executor`. Each run writes a log ref in the hub,
 read with `karr get-refs refs/karr-foundation/log/<run>`.
 
@@ -239,8 +253,12 @@ karr enable
 ```
 
 This is board state, so every machine honours it. A disabled board runs nothing,
-whatever any configuration or `--force` says. A clone that is
-[read-only](storage.md#read-only-clones) is skipped the same way.
+whatever any configuration or `--force` says. On each regular tick, a locally
+disabled board with local opt-in is refreshed once before the overview decision,
+so a remote enable can take effect in that tick. A failed pull or reconciliation
+exception skips the board. `--status`, `--dry-run`, unconfigured boards and
+[read-only clones](storage.md#read-only-clones) do not refresh it. A board
+still disabled after refresh stays skipped.
 
 ## Reference
 

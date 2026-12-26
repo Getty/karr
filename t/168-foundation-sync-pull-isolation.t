@@ -5,6 +5,8 @@ use Test::More;
 # k328: karr-foundation refuses a drain on MSWin32 -- no fork, process groups or /bin/sh there.
 BEGIN { plan skip_all => 'karr-foundation cannot run agents on MSWin32' if $^O eq 'MSWin32' }
 use lib q{t/lib};
+use TestSandbox;
+use TestEnv;
 use TestGit qw( require_git_c );
 require_git_c();
 use Path::Tiny qw( path tempdir );
@@ -15,6 +17,9 @@ use YAML::XS ();
 use App::karr::Foundation;
 use App::karr::Git;
 use App::karr::Task;
+
+my $home = tempdir( CLEANUP => 1 );
+local $ENV{HOME} = $home;
 
 # ---------------------------------------------------------------------------
 # Ticket #168: Foundation::_sync_pull aborts the whole run when one repo's
@@ -216,9 +221,6 @@ subtest '_process_repo: a failing pull is isolated, the rest of the function is 
         . "on_idle: always-run\n"
         . "max_runtime: 5\n" );
 
-    # Isolate HOME so the default ~/.config/karr-foundation/config.yml path
-    # cannot resolve to a real file on the machine running the tests.
-    local $ENV{HOME} = tempdir( CLEANUP => 1 );
     my $f = App::karr::Foundation->new();
     my @warnings;
     my $died = !do {
@@ -232,6 +234,47 @@ subtest '_process_repo: a failing pull is isolated, the rest of the function is 
     ok scalar @warnings, 'and the refusal was reported as a warning, not a die';
 
     unlink $lock;
+};
+
+subtest 'unreachable remote is isolated and can recover' => sub {
+    my $work = tempdir( CLEANUP => 1 );
+    my $remote = "$work/origin.git";
+    _sys( 'git', 'init', '-q', '--bare', $remote );
+    my $bad = "$work/stale";
+    my $good = "$work/healthy";
+    for my $repo ( $bad, $good ) {
+        _sys( 'git', 'clone', '-q', $remote, $repo );
+        _sys( 'git', '-C', $repo, 'config', 'user.email', 'agent@example.invalid' );
+        _sys( 'git', '-C', $repo, 'config', 'user.name', 'test' );
+    }
+    my $git = App::karr::Git->new( dir => $bad );
+    $git->write_config_ref( { board => { name => 'Test Board' } } );
+    $git->save_task_ref( _task( 1, 'Ready work' ) );
+    ok $git->push, 'publish the board';
+    ok( App::karr::Git->new( dir => $good )->pull, 'healthy clone has the board' );
+    for my $repo ( $bad, $good ) {
+        path("$repo/.karr")->spew_utf8(
+            "command: touch $repo/agent-ran\non_idle: always-run\n"
+            . "on_drained: touch $repo/hook-ran\nmax_runtime: 5\n" );
+    }
+    _sys( 'git', '-C', $bad, 'remote', 'set-url', 'origin', "$work/missing.git" );
+    my $pulled = eval { App::karr::Git->new( dir => $bad )->pull };
+    is $@, '', 'the transport failure does not throw';
+    ok !$pulled, 'the real transport failure returns false';
+    my $cfg = path("$work/config.yml");
+    $cfg->spew_utf8( "dirs:\n  - $bad\n  - $good\n" );
+    my ( $exit, $warnings ) = _run_capturing( "$cfg", force => 1 );
+    is $exit, 0, 'failure does not abort the fleet';
+    ok !path("$bad/agent-ran")->exists, 'stale board starts no agent';
+    ok !path("$bad/hook-ran")->exists, 'stale board starts no drained hook';
+    ok path("$good/agent-ran")->exists, 'independent healthy board runs';
+    ok scalar( grep { index( $_, $bad ) >= 0 } @$warnings ), 'failure names the affected board';
+    ok !App::karr::Git->new( dir => $bad )->load_task_ref(1)->has_blocked,
+        'the stale task is not auto-blocked';
+    path("$bad/agent-ran")->remove if path("$bad/agent-ran")->exists;
+    _sys( 'git', '-C', $bad, 'remote', 'set-url', 'origin', $remote );
+    _run_capturing( "$cfg", force => 1 );
+    ok path("$bad/agent-ran")->exists, 'recovered board runs on the next tick';
 };
 
 done_testing;

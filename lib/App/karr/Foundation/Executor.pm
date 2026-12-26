@@ -51,22 +51,31 @@ them, and ticket mode stays a unit that can be tested on its own.
 The compare-and-swap on a step (L<App::karr::Foundation::ChainStore/update_step>)
 is the B<second> line of defence, not the first. Two machines that never
 exchange refs would each read C<pending> out of their own clone and each win
-their own local CAS, so the ordering is what actually keeps one step to one
-machine:
+their own local CAS. The ordering combines that local CAS with a guarded
+remote push before a step may run:
 
 =over 4
 
-=item * B<pull first>, and refuse the tick when the pull fails. Everywhere else
-in F<karr-foundation> a failed fetch is a warning, because the fallback is this
-machine's own view and that is the safe direction. Here the fallback is running
-a step somebody else is already running, so the tick stops instead.
+=item * B<pull first>, and refuse the chain tick when the fleet pull fails. A
+step's target board is also refreshed before its facts are measured; a failed
+pull or a reconciliation exception skips that board and leaves the step pending.
+An ordinary board tick likewise skips a board it cannot refresh rather than
+running against a stale view.
 
 =item * B<push the claim before the work starts.> The window that matters is
 the length of the step, not the length of the write: a claim published after a
 half-hour agent run would have left the step readable as C<pending> for that
-half hour. A claim that cannot be published is rolled back to C<pending>
-locally -- no other machine ever saw it -- and the step is left for the next
-tick.
+half hour. With a remote, a successful push alone is not proof of ownership:
+the step ref must actually have been updated and still belong to this run. If
+the guarded push omitted the step ref, another process in the same clone may
+already have published this run's claim. A fresh pull must confirm the same
+step OID, mirror agreement, chain and run ownership, even if a different ref,
+such as the log, was rejected. A denied push never permits that confirmation.
+A sent ref reported as already up to date is not this omitted-ref case. A stale
+push is reconciled, not treated as a win; if that refresh fails and stops the
+tick, the executor first rolls back its own still-unpublished claim, provided
+the step was not updated. Without a remote the local claim is used. A
+non-atomic push can publish the step even if another ref failed.
 
 =item * B<push the result, and the run log with it.> That push is best-effort:
 the work has already happened, the state is written locally, and the next tick
@@ -641,9 +650,8 @@ sub _do_step {
 # The claim and the publication of it, shared by every kind that writes a step
 # back. A method rather than the inline block it started as because the
 # ordering it implements -- compare-and-swap, then publish, then work -- is what
-# actually keeps one step to one machine (see L</Pull before reading, push
-# before working>), and a second copy of it would be a second place to get it
-# wrong. Returns true when this tick owns the step; a decline has already been
+# coordinates a step claim (see L</Pull before reading, push before working>),
+# and a second copy of it would be a second place to get it wrong. Returns true when this tick owns the step; a decline has already been
 # said out loud. %entry is whatever the kind wants in the run log beside the
 # claim: a repo, a ticket, or for a question nothing at all.
 sub _claim {
@@ -658,6 +666,9 @@ sub _claim {
     $current->{state}    = 'running';
     $current->{started}  = _now();
     $current->{attempts} = ( $current->{attempts} // 0 ) + 1;
+    # Two clones can share a git identity and claim in the same second.
+    # Put the run on the step itself, not just in a separate log ref (k390).
+    $current->{result}   = { run => $run };
     return $current;
   } );
   unless ( $claimed ) {
@@ -669,21 +680,53 @@ sub _claim {
   $store->log_run( $run, event => 'step', step => "$id",
     kind => ( $step->{kind} // '' ), state => 'running', %entry );
 
-  return 1 if $self->_push;
+  my $git = $store->git;
+  my $ref = $store->STEP_ROOT . $id;
+  # A failed refresh after a stale push stops the tick, but must still
+  # pass through the same guarded claim rollback before the error escapes.
+  my $error;
+  my $ok = try { $self->_push } catch { $error = $_; 0 };
+  my $updated = $git->push_updated($ref);
+  unless ( defined $error ) {
+    # A non-atomic push can publish the step but not the log, or vice versa.
+    return 0 if !$ok && ( $self->_hub_denied
+      || ( ( $git->push_failure || {} )->{class} // '' ) eq 'denied' );
+    my $published = $updated || ( $ok && !$git->has_remote );
+    if ( !$published && !$git->push_sent($ref) ) {
+      # Another process in this clone may have published our claim before
+      # we even logged it. If this push omitted the step (not a sent ref
+      # returned as '='), confirm that the exact step survives a fresh pull
+      # and agrees with the mirror, even if the log was refused.
+      my ( $oid ) = $git->read_ref_with_oid($ref);
+      $published = defined $oid && $self->_pull && !$git->unpublished_refs->{$ref}
+        && ( ( $git->read_ref_with_oid($ref) )[0] // '' ) eq $oid;
+    }
+    return 1 if $published && $self->_owns_claim( $store->step($id), $step, $run );
+  }
 
-  # Nobody else ever saw this claim, so taking it back costs nothing and
-  # leaving it would park the step as `running` on a machine that is not
-  # running it.
-  $store->update_step( $id, sub {
-    my ( $current ) = @_;
-    return undef unless ( $current->{state} // '' ) eq 'running';
-    $current->{state} = 'pending';
-    delete $current->{started};
-    return $current;
-  } );
-  $self->_say( $self->_describe($step)
-    . ": claim could not be published -- left for the next tick" );
+  # Never rewrite a winner that the stale pull just brought in, nor a
+  # published claim. Only our own still-unpublished write can be undone.
+  if ( !$ok && !$updated && $git->unpublished_refs->{$ref} ) {
+    $store->update_step( $id, sub {
+      my ( $current ) = @_;
+      return undef unless $self->_owns_claim( $current, $step, $run );
+      $current->{state} = 'pending';
+      delete $current->{started};
+      delete $current->{result};
+      $current->{result} = $step->{result} if exists $step->{result};
+      return $current;
+    } );
+  }
+  user_error($error) if defined $error;
+  $self->_say( $self->_describe($step) . ': claim not won -- not executing' );
   return 0;
+}
+
+sub _owns_claim {
+  my ( $self, $current, $step, $run ) = @_;
+  return $current && ( $current->{state} // '' ) eq 'running'
+    && ( $current->{chain} // '' ) eq ( $step->{chain} // '' )
+    && ref $current->{result} eq 'HASH' && ( $current->{result}{run} // '' ) eq $run;
 }
 
 # ---------------------------------------------------------------------------
@@ -936,7 +979,7 @@ sub _finish {
 
   $store->update_step( $id, sub {
     my ( $current ) = @_;
-    return undef unless ( $current->{state} // '' ) eq 'running';
+    return undef unless $self->_owns_claim( $current, $step, $run );
     $current->{state}    = $state;
     $current->{finished} = _now();
     $current->{result}   = {
@@ -979,7 +1022,7 @@ sub _requeue {
 
   $store->update_step( $id, sub {
     my ( $current ) = @_;
-    return undef if ( $current->{state} // 'pending' ) eq 'pending';
+    return undef unless $self->_owns_claim( $current, $step, $run );
     $current->{state} = 'pending';
     delete $current->{started};
     $current->{result} = { at => _now(), run => $run, detail => $detail };
@@ -999,7 +1042,8 @@ sub _requeue {
 sub _stale {
   my ( $self, $run, $step, $reason, $summary ) = @_;
   my $store = $self->store;
-  $store->mark_stale( $step->{id}, $reason );
+  return { state => 'declined' }
+    unless $store->mark_stale( $step->{id}, $reason, chain => $step->{chain} );
   $store->log_run( $run, event => 'step', step => "$step->{id}",
     state => 'stale', detail => $reason );
   $store->log_run( $run, event => 'planner', step => "$step->{id}",
@@ -1192,8 +1236,15 @@ sub _pull {
 # (_hub_denied).
 sub _push {
   my ( $self ) = @_;
-  my ( $ok, $denial ) = $self->foundation->_push_hub( $self->store->git );
-  warn "$denial\n" if defined $denial;
+  my $git = $self->store->git;
+  my ( $ok, $error ) = $self->foundation->_push_hub( $git );
+  warn "$error\n" if defined $error;
+  # The tick may push again, even if only to close its log. Reconcile
+  # first, or stop: never send the same losing claim again.
+  if ( @{ $git->push_stale } ) {
+    user_error( 'Cannot refresh the hub after a stale push; stopping this tick.' )
+      unless $self->_pull;
+  }
   return $ok ? 1 : 0;
 }
 
@@ -1213,13 +1264,7 @@ sub _hub_denied {
 # half of the trade: the alternative is a precheck decided on stale refs.
 sub _pull_board {
   my ( $self, $repo ) = @_;
-  return try {
-    $self->foundation->_sync_pull( $repo );
-    1;
-  } catch {
-    warn "karr-foundation: pull error in $repo: " . clean_error($_) . "\n";
-    0;
-  };
+  return $self->foundation->_refresh_board( $repo );
 }
 
 1;

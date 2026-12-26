@@ -681,13 +681,19 @@ included, since it is the same remote answering. A denial takes nothing back
 same (L<App::karr::CloneState>) and the message is the same one: the remote
 denies this clone write access, whichever namespace asked.
 
+The fleet push is guarded against the fleet's own remote mirror. A stale
+expectation is reported separately from a remote rejection: this method stops
+and asks the caller to reconcile with C<karr sync>, rather than retrying the
+unchanged losing update. As with the board transport, a non-atomic route can
+publish some refs before a different ref is refused.
+
 =cut
 
 sub sync_push_foundation {
     my ($self) = @_;
     my $git = $self->_sync_git;
 
-    my ( $ok, $rejected, undef, $denied ) = $self->_sync_attempts( 'Push', $git,
+    my ( $ok, $rejected, $stale, $denied ) = $self->_sync_attempts( 'Push', $git,
         sub { $git->push_foundation }, check_rejection => 1 );
     if ($ok) {
         my $state = App::karr::CloneState->for_git($git);
@@ -699,6 +705,10 @@ sub sync_push_foundation {
       if $denied;
 
     my $saved = App::karr::CloneState->failed_push($git);
+
+    App::karr::Error::user_error(
+        'Stale push: ' . $git->last_error . ".\n$saved\n"
+      . "Run 'karr sync' to reconcile the fleet before pushing again." ) if $stale;
 
     App::karr::Error::user_error(
         "Push of refs/karr-foundation/ was rejected by the remote.\n$saved\n"

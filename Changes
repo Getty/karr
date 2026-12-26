@@ -30,13 +30,16 @@
       the next card, every other command fails with exit 1 and names the
       card that changed. `karr create` never reuses an existing card's id.
 
-    - `karr sync --push` pulls other clones' changes in, parks a conflicting
-      card and pushes again. Republishing over an empty or foreign remote is
-      `karr sync --push --force`. A pull that does not finish no longer
-      costs cards; a clone left half-pulled by 0.602 or earlier needs
+    - When a board push is stale, `karr sync --push` pulls other clones'
+      changes, parks conflicting cards and retries. A stale fleet push needs
+      `karr sync` to reconcile before retrying. Republishing over an empty or
+      foreign remote is `karr sync --push --force`. A pull that does not finish
+      no longer costs cards; a clone left half-pulled by 0.602 or earlier needs
       `refs/karr-remote/` deleted once, then `karr sync`. `karr sync` needs
       no git identity: an unset `user.name` or `user.email` is taken as
-      `karr` / `karr@localhost`.
+      `karr` / `karr@localhost`. Independent appends to the same activity log
+      are merged on pull when they can be joined without loss; otherwise karr
+      warns and parks the local version if one exists.
 
     - A push the remote refuses for lack of write access is not retried:
       the command's writes are taken back and the clone becomes read-only
@@ -79,7 +82,10 @@
     - `karr-foundation` skips read-only boards, refuses ask, answer, plan
       and chain on a read-only hub, reports a failed push of its refs on
       STDERR, writes the TIMEOUT line for every run reaching `max_runtime`
-      and stops promptly on SIGTERM.
+      and stops promptly on SIGTERM. Fleet pushes protect remote changes and
+      a lost claim is not executed. A board that cannot be refreshed is
+      skipped without stopping healthy boards; configured automatic ticks
+      refresh disabled boards so a remote enable can take effect.
 
     - The shipped karr skills say the board is the exchange between agents:
       board writes and their push need no go-ahead, handoffs use

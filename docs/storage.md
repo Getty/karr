@@ -21,7 +21,14 @@ fetch and push.
 When the remote cannot be reached, the change stays in the clone, marked
 `(saved in this clone, not on the remote)`, until `karr sync` lands it. The
 refusals that protect a board against a swapped or emptied remote are described
-in `perldoc App::karr::Cmd::Sync`.
+in `perldoc App::karr::Cmd::Sync`. Fleet refs under `refs/karr-foundation/*`
+have a separate remote mirror and a guarded push; a stale fleet push requires
+reconciliation before retrying. The native route and the CLI route to a server
+without atomic-push support can publish only part of a multi-ref push. On board
+pull, proven activity-log appends are joined, remote content first and local
+new lines after it. A missing base, rewrite, invalid record or ambiguous equal
+first new lines falls back to reporting the conflict and parking any local
+version.
 
 ## Read-only clones
 
