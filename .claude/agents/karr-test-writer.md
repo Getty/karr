@@ -18,4 +18,6 @@ karr-specific rules:
 - The `tasks/` directory is a materialized view, not source of truth; don't assert against it unless the test is specifically about `karr materialize`.
 - Match the existing `t/` layout and style (`Test::More`, `done_testing`). Read a neighbouring test before adding one.
 - Reproduce a bug as a failing test first, then confirm the fix makes it pass. Test the public CLI/behaviour, not internal implementation details.
-- Run `prove -l t/` (or the single file) until clean before handing back.
+- Run only the smallest relevant test files (`prove -l t/NN-name.t`) until clean before handing
+  back. The reviewer alone runs the full suite (`prove -lr t/`), once, at the end; never start
+  a full run yourself.

@@ -16,7 +16,7 @@ is this README, `setup.sh`, `bin/`, `scripts/` and the article below.
 
 - Perl (5.20+) with the dependencies of this checkout installed. From the
   repository root, `cpanm --installdeps .` or whatever your
-  [Dist::Zilla](https://dzil.org) setup prefers; running `prove -l t/` once
+  [Dist::Zilla](https://dzil.org) setup prefers; running `prove -lr t/` once
   from the root is a good sanity check.
 - `git` on `PATH`.
 - Nothing else: no server, no network, no credentials.

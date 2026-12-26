@@ -153,7 +153,7 @@ kanban-md interop and grepping files, not a storage backend. Neither command nor
 ## Building and testing
 
 ```bash
-prove -l t/                    # Run all tests
+prove -lr t/                   # Run all tests
 prove -l t/01-task.t           # Run specific test
 dzil test                      # Full Dist::Zilla test
 dzil build                     # Build distribution

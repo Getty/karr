@@ -45,12 +45,14 @@ inside and octets cross only through `App::karr::Encoding`.
 
 When a ticket id is supplied, inspect it with `karr show ID` (or
 `perl -Ilib bin/karr show ID` when needed), reproduce before fixing, and handoff with the
-exact test command and result. New storage failures discovered out of scope become separate
-`karr create` tickets.
+exact test command and result. New storage failures discovered out of scope go in a note on
+your card.
 
 Every test must use an isolated temporary Git repository. Never point destructive commands,
-ref deletion, restore, or remote sync at the developer's real board. Run the narrow test,
-then `prove -l t/`. Never run `dzil release` or upload to CPAN.
+ref deletion, restore, or remote sync at the developer's real board. Run only the smallest
+relevant test files (`prove -l t/NN-name.t`). The reviewer alone runs the full suite
+(`prove -lr t/`), once, at the end; never start a full run yourself.
+Never run `dzil release` or upload to CPAN.
 
 Work the karr card you were handed: note progress on it, block it with a reason when
 stuck, hand it to `review` when done. Never `done`, never create cards — drift you

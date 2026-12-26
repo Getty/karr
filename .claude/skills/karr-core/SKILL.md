@@ -196,11 +196,14 @@ Board-Zustand, kein Maschinenzustand, er synct mit und schlägt jedes `--command
 ## Tests
 
 ```bash
-prove -l t/                 # die ganze Suite
 prove -l t/01-task.t        # eine Datei
-dzil test                   # Dist::Zilla
+prove -lr t/                # die ganze Suite (nur Reviewer)
+dzil test                   # Dist::Zilla, ganze Suite (nur Reviewer)
 dzil build                  # Bauen
 ```
+
+Implementer und Test-Writer lassen nur die kleinsten relevanten Testdateien laufen. Die ganze
+Suite läuft einmal am Ende beim Reviewer, nie in zwei Läufen gleichzeitig.
 
 Die Suite läuft offline gegen die Helfer unter `t/lib/` (`TestGit`, `MockStore`, `TestEnv`,
 `TestKarr`, `TestShell`) — kein Netzzugriff, kein Live-Board. `t/` ist nummeriert und wächst mit

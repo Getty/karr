@@ -41,12 +41,13 @@ Read the immediate callers and the store contract before changing semantics.
 
 When a ticket id is supplied, inspect it with `karr show ID` (or
 `perl -Ilib bin/karr show ID` when `karr` is not installed), reproduce before fixing, and
-handoff with the exact test command and result. Use `karr create` only for genuinely separate
-drift; do not expand the assigned ticket.
+handoff with the exact test command and result. Put genuinely separate drift in a note on your
+card; do not expand the assigned ticket.
 
 Tests must use temporary repositories and must never mutate the developer's real board.
-Run the smallest relevant test first, then `prove -l t/`. Never run `dzil release` or upload
-to CPAN.
+Run only the smallest relevant test files (`prove -l t/NN-name.t`). The reviewer alone runs the full
+suite (`prove -lr t/`), once, at the end; never start a full run yourself.
+Never run `dzil release` or upload to CPAN.
 
 Work the karr card you were handed: note progress on it, block it with a reason when
 stuck, hand it to `review` when done. Never `done`, never create cards — drift you
