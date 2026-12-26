@@ -28,7 +28,8 @@ Das Board ist der Namensraum `refs/karr/*` im Repository. Nichts davon landet im
 | `refs/karr-local/deleted/` | Tombstones gelöschter Refs, die noch nicht veröffentlicht sind |
 | `refs/karr-foundation/*` | Chain, Run-Logs und Question-Mailbox von karr-foundation — **eigener** Namensraum |
 
-Ein Ref trägt die Karte als Blob: `git show refs/karr/tasks/12/data` liest sie. `tasks/` mit
+Der Ref zeigt auf einen Commit mit der Datei `data`: `git show refs/karr/tasks/12/data:data`
+liest den rohen Karteninhalt; ohne `:data` zeigt `git show` den Commit und Patch. `tasks/` mit
 seiner `config.yml` ist die **materialisierte Sicht** — von `karr materialize DIR` geschrieben, von
 `karr import DIR --yes` zurückgelesen, eine Brücke für kanban-md-Interop und fürs Greppen. `DIR`
 ist Pflicht; `.gitignore` fasst karr nicht an. Die Sicht ist nie die Quelle der Wahrheit.
@@ -67,7 +68,8 @@ die Neukarte-Vorgaben `backlog` / `medium` / `standard`.
 `save_config` schreibt **nur** die Differenz zurück — ein Board, das `lock_timeout` nie
 angefasst hat, trägt keine eingefrorene Kopie davon. Der Zähler `next_id` gehört **nicht** in
 die Config, sondern in `refs/karr/meta/next-id`; `materialize` kopiert ihn in die Datei-Sicht
-(kanban-md verlangt `next_id >= 1`), `import` lässt ihn dort wieder fallen.
+(kanban-md verlangt `next_id >= 1`). `import` übernimmt `next_id` nicht als Config-Override,
+nutzt den Dateiwert aber neben bestehenden und importierten IDs als Untergrenze für den Zähler.
 
 ## Die Schichten
 
@@ -106,13 +108,21 @@ bin/karr  →  App::karr (MooX::Cmd-Wurzel)  →  Cmd/*.pm  →  Role/BoardAcces
   SSH-`pushurl` schreibt problemlos). `Dispatch::lasting_warnings` druckt auf STDERR die
   Dauerwarnung (Zustand `denied`; Änderungen, die noch nicht auf der Remote sind) nach jedem
   Kommando, das ein Repository gefunden hat — STDOUT bleibt unberührt. ADR 0009.
-- **`Role/SyncGuard`** — die Versicherung: endet ein Schreibkommando mit einem Fehler, wird der
-  lokale Stand trotzdem gepusht, damit kein Board-Stand verloren geht.
+- **`SyncGuard`** (`lib/App/karr/SyncGuard.pm`) — die Versicherung: endet ein Schreibkommando
+  mit einem Fehler, versucht sie den Board-Push. Der normale Board-Push nutzt Erwartungen aus
+  `refs/karr-remote/<remote>/*` (ADR 0008). CLI-Pushes sind nur bei Server-Unterstützung
+  atomar; der native Fallback und CLI-Pushes ohne diese Unterstützung sind es nicht.
+  `refs/karr-foundation/*` ist ein eigener Fleet-Namensraum mit eigenem Mirror
+  `refs/karr-local/foundation-remote/<remote>/*`; auch sein Push prüft diesen
+  Mirror als Erwartung und meldet veraltete Refs statt sie zu überschreiben.
 - **`BoardStore`** — die Ref-Persistenz: `load_tasks`, `save_task`, `effective_config`,
   `allocate_next_id`, `materialize_to`, `serialize_from`.
-- **`Git`** — der Transport. Lokal nativ über `Git::Native` (libgit2), für den Remote-Transport
-  ein git-CLI-Fallback, weil libgit2 kein `~/.ssh/config` liest: `Host`-Alias, `ProxyCommand`
-  und `ssh://`-URLs wirken nur über die CLI.
+- **`Git`** — der Transport. Lokal nativ über `Git::Native` (libgit2), beim Fetch mit
+  git-CLI-Fallback für `~/.ssh/config`; bewachte Board- und Fleet-Pushes nutzen zuerst die CLI.
+  Beim Board-Pull werden nachweisbare Activity-Log-Appends ab dem Mirror zusammengeführt:
+  Remote-Inhalt zuerst, lokale neue Zeilen danach, Wiederholungen bleiben erhalten. Fehlende
+  Basis, Umschreiben, ungültige Einträge oder gleiche erste neue Zeilen sind nicht sicher
+  zusammenführbar: eine vorhandene lokale Version wird geparkt und der Konflikt gemeldet.
 - **`Task`** — eine Karte: YAML-Frontmatter plus Markdown-Body, lesen und schreiben.
 - **`Encoding`** — die Zeichen/Oktett-Grenze: argv, Std-Handles, Ref-Blobs, YAML, JSON. Nichts
   außerhalb dieser Datei darf `Encode::encode`/`decode`, `YAML::XS::Dump`/`Load` oder
@@ -139,11 +149,14 @@ abgeschnitten, und karrs Hauptleser sind Agenten.
 
 - **Ein Board braucht ein Git-Repo.** `karr` in einem Verzeichnis ohne Repository bricht mit
   `Not a git repository. karr requires Git.` ab.
-- **Ein veralteter `next-id` überschreibt still eine Karte.** `refs/karr/meta/next-id` ist die
-  einzige Autorität für die ID-Vergabe; steht sie hinter einer vergebenen ID, vergibt `karr
-  create` diese ID erneut — und `save_task` schreibt **ohne** Compare-and-swap, die Karte ist
-  weg. `karr import` zieht den Zähler nicht mit; `ensure_next_id` und `serialize_from` setzen
-  eine Untergrenze. Nach `create` die ID gegenchecken.
+- **ID-Vergabe und Import unterscheiden.** Früher konnte ein veralteter `next-id` bei `create`
+  eine Karte überschreiben. Heute hebt die Vergabe den Zähler über die höchste vorhandene ID und
+  aktualisiert ihn per CAS; `create_task` verlangt zusätzlich eine noch nicht vorhandene Karten-Ref.
+  `import` ist ein eigener, schreibender Vorgang: Er ersetzt vorhandene Karten-Refs und entfernt
+  Karten, die in der Sicht fehlen. Er lehnt ungültige oder doppelte Karten-IDs vor dem ersten
+  Ref-Write ab; IDs müssen kanonische positive Dezimalzahlen sein.
+  Reproduktionen und Experimente laufen nur in einem eigenen Scratch-Repository mit
+  `TestSandbox` und `--dir`, nie gegen dieses Board oder einen Worktree davon.
 - **`sync --push` braucht Zugangsdaten.** libgit2 zieht den SSH-Key aus dem Agenten oder
   `~/.ssh/id_ed25519`/`id_rsa`, ein HTTPS-Board aus einem Token; ein `~/.ssh/config` mit
   `Host`-Alias oder `ProxyCommand` erreicht libgit2 nicht, dafür gibt es den CLI-Fallback.

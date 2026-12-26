@@ -189,14 +189,22 @@ Agent/skill/rule material lives under `.claude/`:
   `getty-perl-core`, `getty-perl-moo`, `perl-release-dist-ini`) and two that come with
   the `getty-cpan-dist` bundle (`getty-perl-pod`, `getty-perl-release-author-getty`);
   they change in their source. Keep the skill names stable.
-  `kanban-issues-karr-coordination` and `kanban-issues-karr-ticket` are each
-  hardlinked file-for-file to their directory under `share/`
-  (`share/kanban-issues-karr-coordination/`, `share/kanban-issues-karr-ticket/` —
-  what `karr skill install` ships: `SKILL.md` plus `references/*.md`), so editing
-  one edits the other. Edit them with a shell redirect
-  (`cat > .claude/skills/<skill>/SKILL.md`), which keeps the shared inode. A new
-  file under either directory has to be linked into the other by hand:
-  `ln <canonical> <other>` (t/62).
+  `kanban-issues-karr-coordination` and `kanban-issues-karr-ticket` each have copies
+  under `.claude/skills/` and `share/`; `karr skill install` ships the `share/`
+  copies. Git does not preserve hardlinks: a pair may be independent, linked to
+  each other, or linked into other checkouts. Before editing, compare each pair's
+  contents and frontmatter and inspect `ls -li` (device/inode and link count;
+  use `stat` to compare devices). Preserve any intentional frontmatter differences
+  and resolve body divergence before editing; do not overwrite either copy blindly.
+  For a pair with the same device/inode and link count exactly two, write in place
+  (for example `cat > path` with complete reviewed content) to preserve that link.
+  If either file has additional or unknown links, stop and establish their owners
+  before editing: an in-place write also changes those copies. Apply the same body
+  changes separately to independent copies when safe; add new files to both directories.
+  Afterwards check `ls -li`, compare file sets
+  and bodies, and run `prove -l t/62-skill-doc-sync.t`: t/62 checks body parity
+  after stripping frontmatter, not inode equality. Hardlinks are optional, not a
+  requirement for a checkout or packaged distribution.
 
 Two more documents carry decisions rather than instructions:
 - `CONTEXT.md` — the domain vocabulary (Claim vs. Assignee vs. Lock, Activity

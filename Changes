@@ -88,8 +88,10 @@
       refresh disabled boards so a remote enable can take effect.
 
     - The shipped karr skills say the board is the exchange between agents:
-      board writes and their push need no go-ahead, handoffs use
-      `--release`. README, POD and CONTEXT.md use `--release` likewise.
+      board writes and their push need no go-ahead, handoffs use `--release`,
+      and review examples include cards handed off without a claim. Their claim
+      and storage examples match the commands. README, POD and CONTEXT.md use
+      `--release` likewise.
 
     - `ex/setup.sh` and the demo agents run with the perl named by `PERL`.
 
