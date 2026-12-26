@@ -70,6 +70,12 @@
     - `claim_timeout 0` and `lock_timeout 0` mean never expire, like `0s`.
       A blocked card is stored as `blocked: true` on every perl.
 
+    - `karr list` and `karr pick` respect string filters set to `0`;
+      `--limit 0` still means no limit.
+
+    - `karr --dir DIR agent-name` derives the claim name from the selected
+      directory.
+
     - `karr-foundation` skips read-only boards, refuses ask, answer, plan
       and chain on a read-only hub, reports a failed push of its refs on
       STDERR, writes the TIMEOUT line for every run reaching `max_runtime`

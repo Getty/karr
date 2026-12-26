@@ -9,19 +9,21 @@ use MooX::Options (
 );
 use App::karr::AgentName qw( agent_name );
 use App::karr::Role::CliArgs;
-use App::karr::Role::ExitCodes;
+use App::karr::Role::BoardDiscovery;
 use App::karr::Role::Output;
 
-# Unknown option / bad option value exits 2, not 1 (ADR 0002 exit-code
-# contract). This board-less command has no BoardDiscovery to inherit it from.
+# BoardDiscovery supplies the shared --dir resolution without requiring a board:
+# its repository and store accessors remain lazy and are not used here.
 with 'App::karr::Role::CliArgs';
-with 'App::karr::Role::ExitCodes';
+with 'App::karr::Role::BoardDiscovery';
 with 'App::karr::Role::Output';
 
 =head1 SYNOPSIS
 
     # The claim name for this checkout -- stable, so every call agrees:
     karr agent-name                 # -> karr, graphify-fix, wt1, ...
+    karr --dir path/to/checkout agent-name
+    karr agent-name --dir path/to/checkout
 
     # Export it once; every nested karr call in the session claims as it:
     export KARR_CLAIM=$(karr agent-name)
@@ -39,7 +41,9 @@ to a single C<-> and the ends trimmed. The agent working the C<karr> checkout
 is C<karr>; the one in a worktree at C<.../graphify-fix> is C<graphify-fix>. The
 source is the worktree root (libgit2's C<workdir>, what C<git rev-parse
 --show-toplevel> reports), so it does not matter which subdirectory the command
-runs in; outside a work tree it falls back to the current directory's basename.
+runs in. C<--dir> selects the starting directory for that discovery, in either
+the root or subcommand position; without it the current directory is used.
+Outside a work tree the basename of that starting directory is used instead.
 
 ADR 0005 makes this the value C<KARR_CLAIM> carries. Every command that takes
 C<--claim> (L<App::karr::Cmd::Move>, L<App::karr::Cmd::Handoff>,
@@ -101,7 +105,7 @@ option unique => (
 sub execute {
   my ($self, $args_ref, $chain_ref) = @_;
 
-  my $name = agent_name( unique => $self->unique );
+  my $name = agent_name( dir => $self->_effective_dir, unique => $self->unique );
   if ($self->json) {
     $self->print_json( { name => $name } );
   } else {

@@ -386,16 +386,14 @@ sub _nothing_picked {
 # ranking and the re-read under the lock have to ask the identical question, or
 # moving the test inside the lock buys nothing (#86).
 #
-# Truthiness decides whether a filter applies, which is what `if ($self->status)`
-# meant here before: an unset option leaves the key out, and leaving it out is
-# not the same as passing an empty list -- no `statuses` means "anything but a
-# terminal status", `statuses => []` would mean nothing qualifies at all.
+# A nonempty string enables a filter, including the literal "0". An unset or
+# empty option leaves the key out; an empty list would match no candidates.
 sub _pick_filter {
   my ($self, $timeout) = @_;
   return (
     timeout => $timeout,
-    ( $self->status ? ( statuses => [ split /,/, $self->status ] ) : () ),
-    ( $self->tags   ? ( tags     => [ split /,/, $self->tags   ] ) : () ),
+    ( defined $self->status && length $self->status ? ( statuses => [ split /,/, $self->status ] ) : () ),
+    ( defined $self->tags   && length $self->tags   ? ( tags     => [ split /,/, $self->tags   ] ) : () ),
   );
 }
 
@@ -441,7 +439,7 @@ sub _claim_under_lock {
     # anything (ticket #123).
     $self->check_dependencies( $task, $self->move // $task->status );
 
-    if ($self->move) {
+    if (defined $self->move) {
       my $old_status = $task->status;
       $task->status($self->move);
       # Same lifecycle rules as every other status change (ticket #68); the

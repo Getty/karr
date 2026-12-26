@@ -18,9 +18,9 @@ use App::karr::Config;
 
 # Every command that composes this role (directly or via BoardAccess) inherits
 # the exit-code contract's option-parse half: an unknown option / bad option
-# value exits 2, not 1. See App::karr::Role::ExitCodes and ADR 0002. The four
-# board-less commands (agent-name, get-refs, set-refs, skill) compose ExitCodes
-# on their own.
+# value exits 2, not 1. See App::karr::Role::ExitCodes and ADR 0002.
+# Board-less commands that do not compose this role (get-refs, set-refs, skill)
+# compose ExitCodes on their own; agent-name composes BoardDiscovery for --dir.
 with 'App::karr::Role::ExitCodes';
 
 =head1 DESCRIPTION

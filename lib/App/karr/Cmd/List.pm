@@ -392,7 +392,7 @@ sub execute {
   # `karr board`'s footer prints, computed by the same helper (ticket #275).
   # The gate is the default filter itself: --status and --archived replace it,
   # so nothing was hidden by it, and the hint would be a lie.
-  if ( !$self->status && !$self->archived ) {
+  if ( !defined $self->status && !$self->archived ) {
     my $final_status = $board->final_status;
     my $hidden = defined $final_status ? $board->hidden_done_count( \@all_tasks ) : 0;
     if ($hidden) {
@@ -475,9 +475,8 @@ sub _validate_options {
   # Both orders reach this line. `--unclaimed --claimed-by NAME` did not until
   # #256 -- a bare boolean in front of a dashed option ate its name, so that
   # spelling died as `Unknown option: claimed-by` before the check could speak.
-  # `defined`, like the --class check below and unlike the truthy guard the
-  # filter itself uses: a value the caller typed is a value the caller typed
-  # (#153, #239, #244), even when it is empty.
+  # The explicit option is checked even when it contains a false-valued string
+  # (#153, #239, #244).
   $self->usage_error('cannot use --unclaimed and --claimed-by together')
     if $self->unclaimed && defined $self->claimed_by;
 
@@ -555,7 +554,7 @@ sub _filter {
   my $wanted;
   if ($self->archived) {
     $wanted = { App::karr::Config->ARCHIVED_STATUS => 1 };
-  } elsif ($self->status) {
+  } elsif (defined $self->status) {
     $wanted = { map { $_ => 1 } split /,/, $self->status };
   }
 
@@ -568,14 +567,14 @@ sub _filter {
   } else {
     @filtered = grep { !$self->store->is_terminal_status($_->status) } @filtered;
   }
-  if ($self->priority) {
+  if (defined $self->priority) {
     my %priorities = map { $_ => 1 } split /,/, $self->priority;
     @filtered = grep { $priorities{$_->priority} } @filtered;
   }
-  if ($self->assignee) {
+  if (defined $self->assignee && length $self->assignee) {
     @filtered = grep { $_->has_assignee && $_->assignee eq $self->assignee } @filtered;
   }
-  if ($self->tag) {
+  if (defined $self->tag && length $self->tag) {
     @filtered = grep {
       my $t = $_;
       grep { $_ eq $self->tag } @{$t->tags};
@@ -626,7 +625,7 @@ sub _filter {
   } elsif ($self->not_blocked) {
     @filtered = grep { !$_->has_blocked } @filtered;
   }
-  if ($self->search) {
+  if (defined $self->search && length $self->search) {
     my $q = lc($self->search);
     @filtered = grep {
       index(lc($_->title), $q) >= 0
