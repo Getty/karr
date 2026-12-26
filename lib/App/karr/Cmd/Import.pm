@@ -49,9 +49,10 @@ view's own C<next_id> (ticket #90).
 
 Two things it will not do. A missing or empty F<tasks/> is refused rather than
 read as "delete every task" -- deleting the whole board is what C<karr delete> is for.
-And the import is all-or-nothing: every card is parsed before any ref is
-written, so a malformed file aborts the run with each offending file named and
-the board left exactly as it was.
+Every card is parsed and its ID checked before any ref is written. A malformed
+file, an ID that is not a canonical positive decimal integer, or duplicate IDs
+aborts the import, naming the offending files without changing refs. This
+preflight guarantee does not make later ref writes a transaction.
 
 =head1 OPTIONS
 

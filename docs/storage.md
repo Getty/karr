@@ -80,7 +80,9 @@ The format is kanban-md's. `karr materialize ../board` writes the board there as
 `karr import ../board --yes` reads it back, deleting cards that have no file.
 The directory is required; `materialize` refuses one that already holds a
 `config.yml` or cards unless `--force` is given, and leaves other files alone.
-The view is never the source of truth. kanban-md's `parent` field survives the
+Before writing refs, import rejects malformed cards, invalid IDs (anything
+other than a canonical positive decimal integer) and duplicate IDs, naming the
+offending files. The view is never the source of truth. kanban-md's `parent` field survives the
 round trip, but karr does not use it: relate cards with `depends_on` and
 `needs`.
 

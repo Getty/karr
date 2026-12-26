@@ -3,8 +3,10 @@
     - `karr materialize DIR` and `karr import DIR --yes` require the directory
       of the file view, relative to the current one; there is no default.
       `materialize` refuses a directory that already holds a `config.yml` or
-      cards unless `--force` is given. `karr init` and `materialize` no longer
-      touch `.gitignore`, and `init --json` has no `gitignore` key.
+      cards unless `--force` is given. Import rejects the whole view before
+      writing if a card id is not a canonical positive decimal or is duplicated,
+      naming the affected files. `karr init` and `materialize` no longer touch
+      `.gitignore`, and `init --json` has no `gitignore` key.
 
     - Standalone programs on every release for Windows x64 and macOS (arm64,
       x86_64) besides Linux, none needing Perl. Windows has `karr.exe` for

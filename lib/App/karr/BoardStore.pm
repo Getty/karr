@@ -736,12 +736,33 @@ sub serialize_from {
         ? sort { $a->basename cmp $b->basename } $tasks_dir->children(qr/\.md$/)
         : ();
 
-    my ( @tasks, @rejected );
+    my ( @tasks, %rejected, %files_by_id );
     for my $file (@files) {
-        my $task = eval { App::karr::Task->from_file($file) };
-        if   ($task) { push @tasks, $task }
-        else         { push @rejected, ( $@ || "unknown error\n" ) }
+        # Keep YAML booleans distinct from numeric IDs during import preflight.
+        my $task = eval {
+            local $YAML::XS::Boolean = 'JSON::PP';
+            App::karr::Task->from_file($file);
+        };
+        unless ($task) {
+            $rejected{"$file"} = $@ || "unknown error\n";
+            next;
+        }
+        my $id = $task->id;
+        unless ( defined $id && !ref $id && $id =~ /\A[1-9][0-9]*\z/ ) {
+            $rejected{"$file"} = "Task id must be a canonical positive decimal integer ($file)\n";
+            next;
+        }
+        push @{ $files_by_id{$id} }, $file;
+        push @tasks, $task;
     }
+    for my $id ( sort keys %files_by_id ) {
+        my $files = $files_by_id{$id};
+        next unless @$files > 1;
+        for my $file (@$files) {
+            $rejected{"$file"} = "Duplicate task id $id ($file)\n";
+        }
+    }
+    my @rejected = map { $rejected{"$_"} } grep { exists $rejected{"$_"} } @files;
     # kanban-md skips malformed files and carries on, but import cannot: a
     # skipped card's ref would be pruned below, turning an unreadable file into
     # a deleted task. All or nothing -- and every rejected file is named, which
