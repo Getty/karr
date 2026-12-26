@@ -1,0 +1,41 @@
+---
+claimed_at: 2026-12-26T05:11:29Z
+claimed_by: board-review-390
+class: standard
+completed: 2026-12-26T05:11:37Z
+created: 2026-12-24T00:45:12Z
+id: 385
+priority: medium
+started: 2026-12-26T03:23:06Z
+status: done
+tags:
+- sync
+- log
+title: Two clones with the same log identity conflict on the activity log when one
+  writes offline
+updated: 2026-12-26T05:11:37Z
+---
+
+Two clones that share role and git email write the same ref, refs/karr/log/<role>/<email>. If one writes without publishing (--local-only, or a failed push) and the other publishes meanwhile, the next pull reports a conflict: the remote log wins and the local entries are parked under refs/karr-conflict/, never pushed. Cards are not affected.
+
+Reproduced on 0.700 with throwaway clones, both with the same user.email and with no user.email at all (identity "unknown"). A missing email only widens the group that shares a ref.
+
+The ref layout is set by docs/adr/0001-role-qualified-activity-log-identity.md. Two ways out, needing a maintainer decision:
+- merge on pull: log entries are append-only lines, so a log ref changed on both sides can be joined instead of parked. No format change. (Suggested.)
+- one log ref per clone: changes the identity the ADR defines.
+
+Done looks like: a test with two same-identity clones, one writing offline, whose entries are all in karr log after both synced, with no conflict message.
+
+2026-12-26 02:36 Additional isolated reproduction on 2026-12-26, e1fca0c (0.700, Linux, Perl 5.40.1, Git::Native 0.007). No timing dependency or simultaneous writers needed.
+
+1. Make two independent scratch repos A and B sharing a local bare origin. Use TestSandbox and explicit --dir for board calls. Give both the same user.email (same@example.test), user.name Test and KARR_ROLE=agent.
+2. Initialize in A and create First and Second in todo. B runs sync --pull. The common history contains two creates.
+3. Simulate an offline edit in A with edit 1 --title FirstOffline --local-only. In B run edit 2 --title SecondOnline normally so its edit reaches origin.
+4. A runs sync. It reports both sides changed log/agent/same%40example.test, parks A's version at refs/karr-conflict/origin/log/agent/same%40example.test and exits successfully. B then runs sync --pull.
+5. On B list --compact shows both new titles. log --compact shows precisely create k1, create k2, edit k2. The edit for k1 is absent from the shared history. The parked copy is local to A.
+
+For the merge-on-pull option, test using the last reconciled mirror as the common base so the two shared creates appear once and independent appended events survive. Include repeat sync in both directions, a rotated segment (ActivityLog.pm:391ff), distinct actors under one identity and same-second edits. Check there is no duplication after retry. Keep the existing conflict path for non-append rewrites or malformed input where a lossless join cannot be established. This is separate from the hub push issue in k390.
+
+2026-12-26 04:03 Joins validated log appends against the reconciled mirror, including rotated segments. Missing bases, rewrites, malformed lines and ambiguous identical first appends keep the conflict copy. t/385, t/171 and t/324 passed, including a failed mirror advance and retry.
+
+2026-12-26 05:11 Committed locally as c895117.
