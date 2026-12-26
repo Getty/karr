@@ -1,0 +1,39 @@
+---
+claimed_at: 2026-12-26T05:12:04Z
+claimed_by: board-review-390
+class: standard
+completed: 2026-12-26T05:12:13Z
+created: 2026-12-24T09:14:39Z
+id: 388
+priority: medium
+started: 2026-12-26T03:23:13Z
+status: done
+tags:
+- cli
+- storage
+- bug
+title: import accepts a card whose id is not a number
+updated: 2026-12-26T05:12:13Z
+---
+
+Seen while reviewing k387: `karr import DIR --yes` with a card carrying `id: abc` reports success, prints only a perl warning from BoardStore.pm (serialize_from) and writes refs/karr/tasks/abc/data. Not changed by k387.
+
+Wanted: such a view is refused like any other card that cannot be parsed, naming the file, before a ref is written. Regression test.
+
+2026-12-26 02:35 Additional reproduction from the 2026-12-26 review on e1fca0c (0.700, Perl 5.40.1, Linux). Confirmed in a disposable repository using TestSandbox and explicit --dir.
+
+1. Initialize a scratch board, create First and Second in todo, record the refs/karr/* OIDs and materialize into a fresh VIEW.
+2. In VIEW/tasks/002-second.md replace only "id: 2" with "id: abc". Leave k1 and config.yml intact.
+3. Run import VIEW --yes. Exit 0, Perl warning "Argument \"abc\" isn't numeric in sort at lib/App/karr/BoardStore.pm line 830", then "Imported 1 task(s)". git for-each-ref on refs/karr/tasks shows exactly refs/karr/tasks/1/data and refs/karr/tasks/abc/data. The original k2 is gone and the invalid ref is invisible to normal enumeration.
+
+Task.pm:41 requires the attribute but the import preflight does not establish a numeric id. BoardStore.pm:802-813 writes it verbatim and prunes unseen ids before reaching the sort. Reject during the parse pass before config or card writes. Pair with the distinct valid-but-duplicate case in k392.
+
+Regression checks
+- Cover invalid and missing ids alongside a valid edited card and changed config. Name each bad file, return nonzero without a raw Perl diagnostic, leave all OIDs, next-id and tombstones identical and publish nothing. Check a local bare remote too.
+- Define how zero, leading zeros, negative, fractional and non-scalar YAML values are handled against the canonical task-id rules. A corrected view should import cleanly. Keep t/82, t/102 and t/103 green.
+
+2026-12-26 03:44 The import preflight rejects noncanonical task ids and names each offending file before writing. t/392 passed with exact local and remote OID and tombstone checks, as did t/82, t/102 and t/103.
+
+2026-12-26 05:03 Late review case: a YAML true id can no longer be confused with integer 1. Reproduced changed local and remote refs, now refused before writes. Combined run passed, followed by 75 targeted tests on the corrected candidate including t/392 and Boolean controls.
+
+2026-12-26 05:12 Committed locally as 2b3983b.
