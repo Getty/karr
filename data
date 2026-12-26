@@ -1,0 +1,48 @@
+---
+claimed_at: 2026-12-26T05:12:21Z
+claimed_by: board-review-390
+class: standard
+completed: 2026-12-26T05:12:30Z
+created: 2026-12-26T02:33:32Z
+id: 390
+priority: critical
+started: 2026-12-26T03:22:43Z
+status: done
+tags:
+- foundation
+- sync
+- refs
+- data-loss
+- review-2026-12-26
+title: A stale hub push restores old answers and makes completed chain steps run twice
+updated: 2026-12-26T05:12:30Z
+---
+
+Reproduced on main e1fca0c (0.700, Linux, Perl 5.40.1, Git::Native 0.007). Affects shared refs/karr-foundation/* state. The board itself has a guarded push (ADR 0008).
+
+Impact
+An unchanged hub clone can undo another machine's published decision with an ordinary karr sync --push. No --force, no error, no conflict message. In a separate run a completed shell step ran a second time. Until fixed, keep a single writer for a hub and avoid push-only sync from stale clones.
+
+Reproduction with no external service
+Use two independent temporary repositories A and B sharing a local bare origin, plus a disposable target repository C. No linked worktrees. Use the checkout's bin/karr with TestSandbox and --dir on every board call. Give each foundation invocation its own --config pointing hub at A or B. Initialize A and publish its board. Use an ordinary board in C.
+
+1. In A run karr-foundation ask "Tea or coffee?" --options tea,coffee and answer 1 tea. In B run karr sync --pull.
+2. In A run answer 1 coffee --force. Inspect refs/karr-foundation/questions/1/answer:data on the bare origin. It says coffee.
+3. B changed nothing. Run karr sync --push in B. It reports Done, exits 0 and the remote answer now says tea.
+4. Independently, plan a chain in A with one step (id demo, kind shell, repo the absolute path of C, command "echo ran >> demo-runs"). Pull it into B before running it. Run chain in A. It reports 1 done and C/demo-runs has one line.
+5. Run karr sync --push in B, then chain in B. It reports 1 done again. The file now has two lines for one chain id. No scheduling race or concurrent processes are needed.
+
+Cause
+Cmd/Sync.pm:238-251 skips the fleet pull for --push. Git.pm:1597 and push_foundation at 4316-4358 force every local fleet ref, even when it equals the tracking mirror. The change count is calculated after sending. A pull before a push alone also leaves a race between machines. Foundation/Executor.pm:649ff does local CAS then trusts a successful push as a claim. Questions.pm:484ff has a similar local-only check.
+
+Acceptance
+- Send only changes relative to the fleet mirror with remote expectations including create-only refs and tombstones. Protect native and CLI paths. Preserve unrelated logs, retention deletes, partial-failure accounting, denial handling and no-remote operation.
+- Add both two-clone regressions above. Assert remote OIDs as well as payloads and count actual shell executions.
+- Exercise competing writers that both pulled the same pending step or unanswered question. Never execute after losing publication of a claim. No silent replacement of an independently published answer. Reconcile or report stale state without a blind retry.
+- Check normal sync and implicit hub pushes too. Keep explicit answer --force against a fresh view working. See k322, k348, k367 and t/202-foundation-chain-executor.t.
+
+2026-12-26 04:14 Guarded fleet updates, creates and tombstones with their own mirror. A claim requires proof that this run published it. Two-clone stale pushes, lost answers/claims, same-clone publishers, stale ready lists and deletion races reproduced and passed after fixes; t/190, t/202 (also native only), t/346, t/348, t/367 and t/189 passed.
+
+2026-12-26 05:03 Further edge cases confirmed and fixed: unpublished claim rollback on failed stale reconciliation, correct handling of a published claim despite log rejection, and conditional tombstone cleanup by OID. All nine interleaving cases and the twelve-file follow-up (75 tests) passed.
+
+2026-12-26 05:12 Committed locally as c895117.
