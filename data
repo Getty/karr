@@ -1,0 +1,24 @@
+---
+class: standard
+completed: 2026-12-26T08:18:06Z
+created: 2026-12-26T03:46:07Z
+id: 401
+priority: medium
+started: 2026-12-26T06:32:50Z
+status: done
+tags:
+- agents
+- tests
+- maintenance
+title: Worker briefs mandate concurrent full prove runs against shared work in progress
+updated: 2026-12-26T08:18:06Z
+---
+
+The project reviewer owns the recursive full test run on the combined candidate. However .claude/agents/karr-{board,ref,foundation}-worker.md and karr-worker.md direct every implementer to run prove -l t/; the test writer and karr-core also mention that nonrecursive invocation. During the k385/k388/k390–k400 batch two workers started full runs despite a focused-only brief; one saw a transient syntax error in a different worker’s unfinished edit. Both were stopped. Align the briefs with the shared delegation and CPAN rules: only the smallest relevant test files per worker, one reviewer running prove -lr t/ at the end, never concurrent full runs. Verify the instructions across the team rather than changing test behavior.
+
+2026-12-26 06:32 Aligned the five implementer/test-writer briefs, the karr-core skill and ex/README.md with the shared rules: smallest relevant test files only, the reviewer alone runs prove -lr t/ once at the end. karr-worker no longer calls dzil test fine for itself. karr-core has no share/ twin and link count 1. Verified: team frontmatter parses, t/62 passes; full suite not run.
+Left open: CLAUDE.md 'Building and testing' line 156 still says 'prove -l t/' for all tests, should be 'prove -lr t/' (not edited, project instruction file). Also found: karr-ref-worker and karr-board-worker tell the worker to use 'karr create' for out-of-scope findings, which contradicts their 'never create cards' paragraph.
+
+2026-12-26 06:33 Done: see note above. Uncommitted, ready for review.
+
+2026-12-26 08:17 Committed as 18fb455. CLAUDE.md test line and the 'karr create' contradiction from the earlier note are fixed there too. Frontmatter fix committed separately as c3e35d2. Reviewed: prove -lr t/ 305 files, 2415 tests PASS; dzil build ok.
