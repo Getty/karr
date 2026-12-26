@@ -1,0 +1,41 @@
+---
+claimed_at: 2026-12-26T05:12:38Z
+claimed_by: board-review-390
+class: standard
+completed: 2026-12-26T05:12:47Z
+created: 2026-12-26T02:34:18Z
+id: 391
+priority: high
+started: 2026-12-26T03:22:51Z
+status: done
+tags:
+- foundation
+- sync
+- bug
+- review-2026-12-26
+title: Foundation starts work on stale board state when Git pull returns false
+updated: 2026-12-26T05:12:47Z
+---
+
+Reproduced on main e1fca0c (0.700, Linux, Perl 5.40.1) with a disposable local remote. No network service needed.
+
+Impact
+A machine can start a command while the shared board is disabled elsewhere. The verbose trace says sync --pull, START, END exit=0 with no indication that the board could not be refreshed. The same false return is ignored before a chain step measures board facts.
+
+Reproduction
+1. Use temporary independent clones A and B and a local bare origin. Use TestSandbox with explicit --dir for all board commands. Initialize in A, create a todo card and sync B. Configure a separate foundation --config with dirs containing B and put mode: single and command: "echo dry-demo" in B/.karr.
+2. Disable in A with --reason paused. Verify origin's refs/karr/config:data says enabled: 0. Leave B on the prior enabled state.
+3. Make that local remote temporarily unreachable for B only (in the scratch clone point origin at a nonexistent local repository). Run a normal karr-foundation --verbose tick over B. The marker command runs. No --force was used.
+4. Restore the scratch URL and repeat. The pull now succeeds and the tick skips the board with the correct reason.
+
+Cause and scope
+Git.pm:3529ff specifies three outcomes for pull. No configured remote is a successful local no-op. A transport failure returns 0. A reconciliation refusal throws. Foundation.pm:2317-2324 returns the Git result but _process_repo at 2066-2075 appends an unconditional 1 in try, so only exceptions skip the board. Foundation/Executor.pm:1214ff does the same in _pull_board. The hub's own Executor::_pull already checks the result. t/168-foundation-sync-pull-isolation.t covers exceptions. ADR 0003 describes the disable guarantee.
+
+Acceptance
+- Treat a failed refresh of a configured board as a visible, isolated skip. No agent, shell step, drained hook or auto-block based on that stale view. A pending step can be retried after connectivity returns. Give a clean reason naming the affected board.
+- Preserve local-only repositories, dry-run, --status and independent healthy boards in the same tick. Distinguish intentional no-op branches from failure. Document the offline policy.
+- Extend t/168 and chain coverage with a real false return, a thrown refusal and a healthy control. Assert absence of command side effects and recovery. Check the post-pull disable guard still runs.
+
+2026-12-26 03:59 A false board pull and a thrown refusal now both skip just the affected board before starting work. t/168 and t/391 passed with an independent healthy control, pending shell step and successful recovery.
+
+2026-12-26 05:12 Committed locally as c895117.
