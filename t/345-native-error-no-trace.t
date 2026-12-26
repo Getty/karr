@@ -9,8 +9,8 @@ use TestGit qw( require_git_c );
 use TestClosures qw( require_native_transport );
 require_git_c();
 require_native_transport();    # k386: nothing here without libgit2's transport
-use TestDenied qw( new_scene run karr_config closed_port_url );
-use TestHttpStub qw( http_stub );
+use TestDenied qw( new_scene run karr_config );
+use TestHttpStub qw( http_stub closed_port );
 
 # Ticket k334 (follow-up of k333): on the native route a failed push or pull is
 # reported by its MESSAGE only. The Git::Native::Error libgit2 throws is a
@@ -31,8 +31,9 @@ sub no_trace {
 }
 
 my @targets = (
-    [ unreachable => sub { closed_port_url() }, qr/(?:connect|refused)/i, 'unreachable' ],
-    [ http500     => sub { 'http://127.0.0.1:' . http_stub( 500, 'boom' ) . '/o/r.git' },
+    [ unreachable => sub { my $port = closed_port(); $port ? "http://127.0.0.1:$port/x.git" : undef },
+                    qr/(?:connect|refused)/i, 'unreachable' ],
+    [ http500     => sub { my $port = http_stub( 500, 'boom' ); $port ? "http://127.0.0.1:$port/o/r.git" : undef },
                     qr/unexpected http status code: 500/, 'other' ],
 );
 
@@ -40,8 +41,9 @@ for my $t (@targets) {
     my ( $name, $url_for, $message, $class ) = @$t;
 
     subtest "push failure, $name: message only" => sub {
-        my $s   = new_scene( seed => 1 );
         my $url = $url_for->();
+        plan skip_all => "no local port / stand-in for $name" unless $url;
+        my $s = new_scene( seed => 1 );
         system( 'git', '-C', $s->{clone}, 'remote', 'set-url', '--push', 'origin', $url );
 
         my $r = run( $s, 'create', 'probe' );
@@ -60,8 +62,9 @@ for my $t (@targets) {
     };
 
     subtest "pull failure, $name: message only" => sub {
-        my $s   = new_scene( seed => 1 );
         my $url = $url_for->();
+        plan skip_all => "no local port / stand-in for $name" unless $url;
+        my $s = new_scene( seed => 1 );
         system( 'git', '-C', $s->{clone}, 'remote', 'set-url', 'origin', $url );
 
         my $r = run( $s, 'sync', '--pull' );

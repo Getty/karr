@@ -31,6 +31,10 @@ use App::karr::Cmd::Dashboard;
 
 my $HAS_PTY = eval { require IO::Pty; 1 };
 
+# Positive colour controls must not inherit the invoking environment.
+local $ENV{NO_COLOR};
+delete $ENV{NO_COLOR};
+
 # ---------------------------------------------------------------------------
 # Fixtures (always throwaway repos under File::Temp)
 # ---------------------------------------------------------------------------
