@@ -1,0 +1,35 @@
+---
+claimed_at: 2026-12-26T05:14:53Z
+claimed_by: board-review-390
+class: standard
+completed: 2026-12-26T05:15:05Z
+created: 2026-12-26T02:37:57Z
+id: 399
+priority: medium
+started: 2026-12-26T03:24:14Z
+status: done
+tags:
+- docs
+- skills
+- storage
+- review-2026-12-26
+title: karr-core still warns that create overwrites existing ids and gives an incorrect
+  ref inspection command
+updated: 2026-12-26T05:15:05Z
+---
+
+Documentation audit at e1fca0c (0.700). The local .claude/skills/karr-core/SKILL.md is the technical briefing for this project. It describes a solved data loss bug as present and can misdirect maintenance work.
+
+Evidence
+- Lines 142-146 describe a stale next-id as causing a silent overwrite and refer to an unconditional save_task. k321 addressed this. Git.pm:5173ff floors allocation above the greatest task id and advances the counter with CAS. Cmd/Create.pm:382 uses create_task, and BoardStore.pm:521-523 uses save_task_ref_cas with an absent expected ref. See t/321-create-never-reuses-an-id.t.
+- Lines 68-70 and 145 blur two different things. Import removes next_id from config overrides but uses the file value as a counter floor as well as respecting existing and imported ids (k90, t/103-import-next-id-floor.t).
+- Line 31 presents git show refs/karr/tasks/12/data as reading a raw card. Git.pm:_commit_for_content at 1101 creates a parentless commit whose tree contains a file named data. The command displays commit metadata and a patch. git show refs/karr/tasks/12/data:data reads the payload. This distinction was observed directly while inspecting cards.
+- Line 109 names Role/SyncGuard but the file is lib/App/karr/SyncGuard.pm. Clarify guarded board push transport against ADR 0008 and distinguish it from the separate fleet namespace.
+
+Acceptance
+- Update the locally owned German karr-core briefing to match present behavior. Separate historic incidents from remaining risks. Retain the actual safety guidance for isolated reproductions and distinguish create from import (k388, k392).
+- Confirm the ref example against a scratch card. Check t/321, t/103 and t/172. Keep the existing skill name and scope. No storage behavior change required.
+
+2026-12-26 04:08 Corrected the local briefing on create-only ids, import and counter floors, payload inspection, SyncGuard and separate guarded namespaces. Checked the payload in a scratch repo and ran t/321, t/103 and t/172.
+
+2026-12-26 05:14 Committed locally as e714798.
