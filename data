@@ -1,0 +1,38 @@
+---
+claimed_at: 2026-12-26T05:13:48Z
+claimed_by: board-review-390
+class: standard
+completed: 2026-12-26T05:13:56Z
+created: 2026-12-26T02:35:53Z
+id: 395
+priority: medium
+started: 2026-12-26T03:23:39Z
+status: done
+tags:
+- cli
+- claims
+- bug
+- review-2026-12-26
+title: Root --dir is accepted by agent-name but the claim name comes from the caller's
+  checkout
+updated: 2026-12-26T05:13:56Z
+---
+
+Reproduced on e1fca0c, App::karr 0.700 (Linux, Perl 5.40.1). The checkout name is the claim identity in the quick start and ADR 0005. An orchestrator pointing at different worktrees from a common launch directory can accidentally give otherwise distinct workers the same name.
+
+Reproduction
+- Make independent scratch repositories named source and target. From source run the checkout's bin/karr using absolute library paths, TestSandbox and --dir /absolute/path/to/target agent-name.
+- Exit 0, stdout "source". The selected repository's root is "target". Reproduced independently during the quick-start flow when the selected board lived in a directory called start and the returned name was karr.
+- Contrast a board command with the same root --dir. It writes the selected board. Using the captured name as KARR_CLAIM therefore labels that board with the launch directory. This is independent of the alias parsing fixed by k71.
+
+Code
+Cmd/AgentName.pm:101-105 calls agent_name with unique only. AgentName.pm already accepts dir and falls back to "." when omitted. This command does not compose BoardDiscovery. docs/commands.md says --dir changes the discovery start and lists skill and dashboard as exceptions.
+
+Acceptance
+- Use the selected directory for name derivation, or explicitly refuse unsupported placements and document them. Avoid silently reporting the caller's name. Prefer the existing helper and consistent root/command --dir handling.
+- Cover two distinct repositories, an ordinary subdirectory of the selected worktree, relative and absolute paths, --json and the prefix of --unique. Check root --dir and command-local placement against the chosen CLI contract.
+- Preserve no-flag behavior, alias spelling and fallback outside Git. See t/46-global-dir-option.t, t/05-agent-name.t and t/281-remembered-claim.t.
+
+2026-12-26 03:44 Agent-name now uses the selected checkout in both --dir positions via the shared directory resolver. t/395 passed for aliases, relative and absolute paths, JSON, unique and outside-Git fallback; alias, argv and exit-code checks also passed.
+
+2026-12-26 05:13 Committed locally as 3261975.
