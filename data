@@ -1,0 +1,33 @@
+---
+claimed_at: 2026-12-26T05:14:04Z
+claimed_by: board-review-390
+class: standard
+completed: 2026-12-26T05:14:12Z
+created: 2026-12-26T02:36:55Z
+id: 396
+priority: medium
+started: 2026-12-26T03:23:48Z
+status: done
+tags:
+- tests
+- cli
+- bug
+- review-2026-12-26
+title: t/282 inherits NO_COLOR and fails its positive terminal-colour controls
+updated: 2026-12-26T05:14:12Z
+---
+
+Observed on e1fca0c (0.700, Linux, Perl 5.40.1, IO::Pty available). During prove -j4 -lr t/ with NO_COLOR=1 inherited, t/282-no-color-flag.t failed subtests 3-5. The same file passed when NO_COLOR was removed. The production renderer honors its input as expected.
+
+Reproduction and evidence
+- Run NO_COLOR=1 prove -lv t/282-no-color-flag.t and compare env -u NO_COLOR prove -lv t/282-no-color-flag.t in an environment with IO::Pty.
+- The positive _want_color tty case gets 0 instead of 1. Board and dashboard "coloured" output has no ANSI escapes, and equals output under --no-color. Other assertions about uncoloured output can then pass for the wrong reason.
+- t/282 lines 113-131 and 158ff set NO_COLOR=1 in selected branches but rely on it being absent in the positive controls. Role/Color.pm checks that variable even on a tty.
+
+Acceptance
+- Isolate the test's baseline from the parent environment. Scope removal of NO_COLOR to the fixture and set it explicitly in the cases testing that variable. Keep the actual tty, positive ANSI, equality and root and command flag assertions.
+- Verify with NO_COLOR absent and inherited as 1. Preserve the existing optional IO::Pty skip on machines without that dependency and non-tty coverage. No change to production colour semantics is needed.
+
+2026-12-26 03:37 Isolated the test baseline from inherited NO_COLOR; t/282 passed with and without NO_COLOR=1, including real PTY/ANSI controls and a separate simulated missing-PTY check.
+
+2026-12-26 05:14 Committed locally as 4828b5d.
