@@ -1,0 +1,39 @@
+---
+claimed_at: 2026-12-26T05:13:15Z
+claimed_by: board-review-390
+class: standard
+completed: 2026-12-26T05:13:23Z
+created: 2026-12-26T02:34:43Z
+id: 393
+priority: medium
+started: 2026-12-26T03:22:58Z
+status: done
+tags:
+- foundation
+- sync
+- bug
+- review-2026-12-26
+title: A disabled clone never learns that another machine re-enabled the board during
+  normal ticks
+updated: 2026-12-26T05:13:23Z
+---
+
+Observed on e1fca0c (0.700, Linux, Perl 5.40.1). ADR 0003 makes foundation.enabled shared board state. A clone that once saw the opt-out can stay parked indefinitely after another maintainer enables it. A manual karr sync --pull on the parked clone restores operation.
+
+Reproduction
+- Use two independent scratch clones A and B, a local bare origin, TestSandbox and --dir on board calls. Initialize, publish a todo card, disable in A with --reason paused and run sync --pull in B.
+- Give B a .karr with mode: single and command: "echo dry-demo". Point --config at a file with dirs containing only B. In A run enable and confirm the remote config no longer has foundation.enabled: 0.
+- Run a normal karr-foundation --verbose tick in B. It reports no agent will run, prints [disabled] and reason paused. No board pull occurs. B still contains enabled: 0. The entry condition is unchanged for the next cron tick.
+- Run sync --pull explicitly in B and repeat. The same command now starts and exits 0.
+
+Cause
+Foundation.pm _plan_repos at 1588 excludes the clone based on its local flag before deciding on the overview fallback at 1156. Even when another board drives the tick, _process_repo at 1988-1989 returns before the board pull at 2067. There is a second disable check after the pull but a locally disabled board cannot reach it. This is separate from failure handling on attempted pulls.
+
+Acceptance and policy
+- Provide a way for an opted-in unattended tick to learn a published enable while keeping a disabled board inert until a successful refresh. Retain the absolute disable rule under --force. Keep the read-only overview, --status, --dry-run and an unconfigured fleet free of unintended writes or agent starts.
+- Decide how often parked boards refresh and document it in docs/foundation.md, including the manual sync workaround if refresh is deliberately external.
+- Add two-clone tests for a fleet consisting only of a disabled board and a mixed fleet. Exercise remote disable then enable, failed refresh, unchanged disable with reason, serial and concurrent planning. Assert actual command starts and no auto-block or hook while disabled.
+
+2026-12-26 03:59 Configured ticks refresh parked boards once before planning. Verified t/393 normal remote enable and disable with fresh reads, serial and concurrent, alone and mixed, failed pulls, --force, dry-run, status and an unconfigured control.
+
+2026-12-26 05:13 Committed locally as c895117.
