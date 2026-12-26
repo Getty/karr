@@ -1,0 +1,34 @@
+---
+claimed_at: 2026-12-26T05:14:37Z
+claimed_by: board-review-390
+class: standard
+completed: 2026-12-26T05:14:45Z
+created: 2026-12-26T02:37:46Z
+id: 398
+priority: medium
+started: 2026-12-26T03:24:05Z
+status: done
+tags:
+- docs
+- skills
+- claims
+- review-2026-12-26
+title: The coordination skill contradicts k373 and hides review cards behind its own
+  KARR_CLAIM filter
+updated: 2026-12-26T05:14:45Z
+---
+
+Observed in the main checkout at e1fca0c (0.700). Both the local and shipped kanban-issues-karr-coordination/SKILL.md contain the same guidance. These examples are instructions agents follow directly.
+
+1. Lines 26ff say archive and delete ignore KARR_CLAIM and require an explicit name. After k373 both compose ClaimDefault and use resolved_claim (Cmd/Archive.pm:124 and Cmd/Delete.pm:197,324). references/claims.md, docs/multi-agent.md, ADR 0005 and t/373-archive-delete-env-claim.t already agree with the code. Review references/cards.md at the same time for the difference between the holder and another caller and the separate delete confirmation.
+
+2. The skill starts by exporting KARR_CLAIM. Its list examples then describe all open cards and use list --status review for what workers handed back. Cmd/List.pm:585ff implicitly filters to that name unless --unclaimed suppresses the default. Following the quick start in a disposable repo with TestSandbox and --dir, pick --move in-progress then handoff 1 --note "Ready for review" --timestamp --release put the card into review with no claim. list --compact returned no rows. board --compact showed review(1) and list --unclaimed --compact showed the card. An agent following the skill can miss its entire review queue.
+
+Acceptance
+- Correct both copies of the skill and the relevant query and card references. Distinguish one's own claims, all cards and unclaimed review work. Give copyable examples that preserve the session claim, e.g. list --unclaimed --status review for released handoffs and a command-scoped unset for all open claims. Explain that --unclaimed also includes expired claims.
+- State the actual archive/delete holder rules, explicit --claim precedence and confirmation behavior. Do not change the documented CLI defaults.
+- Verify examples on two scratch cards held by different agents plus a released handoff. Check t/281, t/373, t/62 and t/136. Check both share/ and .claude/skills/ files after editing as their inodes may differ.
+
+2026-12-26 03:41 Updated both coordination skill copies and query/card references. Verified distinct claims and released review handoffs in scratch repos, including delete confirmation rules. Targeted t/62, t/136, t/281 and t/373 passed.
+
+2026-12-26 05:14 Committed locally as e714798.
