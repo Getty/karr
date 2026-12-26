@@ -1,0 +1,9 @@
+{"action":"edit","agent":"board-review-390","detail":"review","task_id":399,"ts":"2026-12-26T05:14:53Z"}
+{"action":"move","agent":"board-review-390","detail":"done","task_id":399,"ts":"2026-12-26T05:15:05Z"}
+{"action":"edit","agent":"board-review-390","detail":"review","task_id":400,"ts":"2026-12-26T05:15:13Z"}
+{"action":"move","agent":"board-review-390","detail":"done","task_id":400,"ts":"2026-12-26T05:15:22Z"}
+{"action":"move","agent":"karr-doc-writer","detail":"todo","task_id":401,"ts":"2026-12-26T06:32:50Z"}
+{"action":"edit","agent":"karr-doc-writer","detail":"todo","task_id":401,"ts":"2026-12-26T06:32:57Z"}
+{"action":"handoff","agent":"karr-doc-writer","detail":"review","task_id":401,"ts":"2026-12-26T06:33:04Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":401,"ts":"2026-12-26T08:17:59Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":401,"ts":"2026-12-26T08:18:06Z"}
