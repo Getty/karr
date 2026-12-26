@@ -1,0 +1,41 @@
+---
+claimed_at: 2026-12-26T05:12:54Z
+claimed_by: board-review-390
+class: standard
+completed: 2026-12-26T05:13:06Z
+created: 2026-12-26T02:34:33Z
+id: 392
+priority: high
+started: 2026-12-26T03:23:21Z
+status: done
+tags:
+- storage
+- import
+- bug
+- data-loss
+- review-2026-12-26
+title: Import silently collapses two files with the same numeric card id and prunes
+  the displaced card
+updated: 2026-12-26T05:13:06Z
+---
+
+Reproduced on e1fca0c, App::karr 0.700 on Linux with Perl 5.40.1. Related to k388 (non-numeric ids). Here both documents parse and both ids are valid individually. Uniqueness has to be checked across the entire view.
+
+Reproduction
+Use only a fresh scratch repository, TestSandbox and explicit --dir for every karr call. Use a new directory VIEW outside the checkout.
+1. Initialize a board, create First and Second in todo. The ids are 1 and 2. Run materialize VIEW.
+2. In VIEW/tasks/002-second.md change only the frontmatter line "id: 2" to "id: 1". Leave VIEW/tasks/001-first.md unchanged. Both files are still present. Record all refs/karr/* OIDs.
+3. Run import VIEW --yes. Observed exit 0 and "Imported 1 task(s)". list --compact now shows only k1 titled Second. First was overwritten and the original k2 ref was deleted. The command can propagate this to origin.
+4. Repeat with two distinct filenames both beginning 001- so merely checking the numeric filename prefix cannot hide the collision.
+
+Cause
+lib/App/karr/BoardStore.pm serialize_from parses files in filename order at 720ff. The validation pass collects parse failures without building an id-to-file index. Config can be saved at 789. At 802-813 save_task_ref writes each document unconditionally and %seen is used only for pruning. The later file wins. Cmd/Import.pm checks for empty input but promises all-or-nothing handling of malformed views.
+
+Acceptance
+- Validate ids and detect duplicates before any config, card, counter, marker or tombstone write. Report the ambiguous id and every involved file, ideally alongside all other rejected files, and exit nonzero without a success payload.
+- Add a CLI regression with two and three colliding files, mixed valid cards and a changed config. Assert exact board ref OIDs and absence of new deletion markers after failure. Verify a synced local bare origin also remains unchanged.
+- Allow a corrected import afterwards. Preserve timestamps, sparse config reconciliation, next-id floor and intentional removal of cards absent from valid views. Coordinate preflight with k388 and retain k70 coverage.
+
+2026-12-26 03:44 The import preflight reports all files for duplicate ids before writing. Tested two- and three-file collisions, equal and differing filename prefixes, unchanged local and remote refs and a corrected view.
+
+2026-12-26 05:12 Committed locally as 2b3983b.
