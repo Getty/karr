@@ -1,0 +1,39 @@
+---
+claimed_at: 2026-12-26T05:13:32Z
+claimed_by: board-review-390
+class: standard
+completed: 2026-12-26T05:13:40Z
+created: 2026-12-26T02:35:44Z
+id: 394
+priority: high
+started: 2026-12-26T03:23:30Z
+status: done
+tags:
+- cli
+- bug
+- pick
+- review-2026-12-26
+title: A literal 0 filter is ignored by pick and list, so an agent can claim the wrong
+  card
+updated: 2026-12-26T05:13:40Z
+---
+
+Reproduced on main e1fca0c, App::karr 0.700, Perl 5.40.1, Linux. k153 made "0" a real field value on the write path. The read and selection paths still discard it. With pick this changes the board and records a claim on an unrelated task.
+
+Reproduction
+Use an initialized disposable board with TestSandbox and explicit --dir throughout. Unset KARR_CLAIM for list. Create in todo, same priority and class, in this order.
+- First with no tag or assignee
+- Second with --tags 0 --assignee 0
+Run list --tag 0 --json. Both cards are returned even though only Second has tags ["0"]. Run pick --tags 0 --claim tester --json. Observed the first, untagged card was claimed. A separate board with titles First and Second also returned both for list --assignee 0 and list --search 0. Search should only match Second's tag in that fixture.
+
+Cause
+Cmd/Pick.pm:394-399 builds a filter only for truthy strings. Cmd/List.pm:558-582 and 629 take similar truthiness branches. Perl considers the non-empty string "0" false. Role/PickRules can filter on that tag when it actually receives it. This is separate from the documented numeric --limit 0 meaning unlimited.
+
+Acceptance
+- Preserve present string values through validation and filtering, including 0. Review the equivalent status and priority checks for boards with custom names. Keep empty-argument and numeric limit semantics.
+- Regress list --tag, --search and --assignee and pick --tags in t/153-falsy-option-values.t or adjacent command tests. Verify JSON and text, a comma-separated filter, and the negative case with no matching card.
+- Check stored refs and activity output. Only the matching card may be claimed. A no-match pick returns the usual empty JSON result and leaves every card unclaimed. Keep unfiltered ordering unchanged.
+
+2026-12-26 03:44 List and pick retain literal zero filters, including custom status and priority names. Checked JSON, text, stored claims, no match, log, comma-separated tags and unlimited numeric limit in t/394.
+
+2026-12-26 05:13 Committed locally as 3261975.
