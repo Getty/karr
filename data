@@ -1,0 +1,35 @@
+---
+claimed_at: 2026-12-26T05:14:20Z
+claimed_by: board-review-390
+class: standard
+completed: 2026-12-26T05:14:29Z
+created: 2026-12-26T02:37:04Z
+id: 397
+priority: medium
+started: 2026-12-26T03:23:57Z
+status: done
+tags:
+- tests
+- transport
+- bug
+- review-2026-12-26
+title: t/345 constructs an invalid HTTP target when the local test server cannot listen
+updated: 2026-12-26T05:14:29Z
+---
+
+Observed during prove -j4 -lr t/ on e1fca0c (0.700, Linux, Perl 5.40.1). The test environment prohibited loopback sockets. t/170-native-transport-timeout.t correctly skipped with a reason. t/345-native-error-no-trace.t instead failed subtests 3-4. With loopback permitted the HTTP test passed, including the native 500 classification. The nine-file targeted rerun passed 124 tests.
+
+Mechanism
+t/lib/TestHttpStub.pm http_stub returns undef if it cannot listen or fork. t/345-native-error-no-trace.t:35 immediately interpolates it, producing an uninitialized-value warning and http://127.0.0.1:/o/r.git. The observed message was failed to connect to 127.0.0.1: Operation not permitted. The push class was unreachable while the fixture expected other for a real HTTP 500. The pull assertion also looked for a response the absent server could never send.
+
+Reproduction
+Run prove -lv t/345-native-error-no-trace.t once in an environment without permission to bind a local port and once where a loopback listener works. An isolated fixture returning undef gives a deterministic test of the setup branch. Compare t/339-strip-userinfo-pull.t which checks the port before building the URL.
+
+Acceptance
+- Skip only cases that genuinely cannot create their required fixture, with an explicit reason before any URL is built. Check the closed-port fixture for the same prerequisite. Keep independent cases running where possible.
+- With a working listener insist on the actual HTTP 500 response, short failure text, correct classification and no trace. A real failure after setup must fail the test.
+- Verify both environments and report skipped cases. No production transport change or external service needed.
+
+2026-12-26 03:37 Guarded both port fixtures before URL construction. t/345 passed with real HTTP 500 and trace checks; simulating each unavailable fixture skipped only its two subtests.
+
+2026-12-26 05:14 Committed locally as 4828b5d.
