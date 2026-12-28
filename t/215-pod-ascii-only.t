@@ -44,6 +44,9 @@ my %EXEMPT = (
 # `# ABSTRACT:` PPI::Token::Comment, in $file.
 sub scan_file {
   my ($file) = @_;
+  # A file that holds no non-ASCII byte has nothing to report, whatever its
+  # tokens are; parsing it is most of this test's cost (k402).
+  return unless path($file)->slurp_raw =~ /[^\x00-\x7f]/;
   my $doc = PPI::Document->new("$file")
     or die "PPI could not parse $file: " . PPI::Document->errstr . "\n";
   my @found;

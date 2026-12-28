@@ -95,6 +95,10 @@ sub _on_pty {
     my $n = sysread( $pty, my $chunk, 4096 );
     if ( defined $n && $n > 0 ) { $data .= $chunk; next }
     last if defined $n && $n == 0;    # EOF
+    # A master whose slave is closed answers EIO, not EOF, on Linux once the
+    # buffered output is read: without this every render waited out the
+    # deadline (k402).
+    last if !defined $n && $!{EIO};
     select undef, undef, undef, 0.05;
   }
   return $data;

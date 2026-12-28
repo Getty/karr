@@ -5,11 +5,10 @@ use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();
+use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
 use File::Path qw( make_path );
 use Cwd qw( abs_path );
-use IPC::Open3 qw( open3 );
-use Symbol qw( gensym );
 use App::karr::Git;
 use App::karr::Task;
 use Git::Native::Repository;
@@ -66,6 +65,11 @@ sub task {
     );
 }
 
+# A lock nobody will release is retried until the deadline and then reported, so
+# the scenes that plant one shorten the wait; the outcome is the same, sooner
+# (k402). Not for the scene whose lock clears during the retries.
+sub short_deadline { return 0.3 }
+
 # The failure this is all about, reproduced without any timing: the lock file
 # a killed karr leaves behind. libgit2 refuses to take refs/<name>.lock while
 # it is there and reports GIT_ELOCKED, exactly as it does for a live writer.
@@ -96,6 +100,8 @@ sub warnings_from {
 # ---------------------------------------------------------------------
 subtest 'a ref that cannot be written fails the pull and leaves the mirror alone'
     => sub {
+    local $App::karr::Git::CAS_DEADLINE = short_deadline();
+
     my ( $work, $a, $b ) = two_clones();
 
     $a->write_ref( 'refs/karr/config',       "board:\n  name: demo\n" );
@@ -143,6 +149,8 @@ subtest 'a ref that cannot be written fails the pull and leaves the mirror alone
 
 # ---------------------------------------------------------------------
 subtest 'a remote deletion that cannot be applied is not swallowed either' => sub {
+    local $App::karr::Git::CAS_DEADLINE = short_deadline();
+
     my ( $work, $a, $b ) = two_clones();
 
     $a->write_ref( 'refs/karr/config',       "board:\n  name: demo\n" );
@@ -180,6 +188,8 @@ subtest 'a remote deletion that cannot be applied is not swallowed either' => su
 
 # ---------------------------------------------------------------------
 subtest 'a conflict whose local side cannot be parked keeps the local ref' => sub {
+    local $App::karr::Git::CAS_DEADLINE = short_deadline();
+
     my ( $work, $a, $b ) = two_clones();
 
     $a->write_ref( 'refs/karr/config',       "board:\n  name: demo\n" );
@@ -227,6 +237,8 @@ subtest 'a conflict whose local side cannot be parked keeps the local ref' => su
 # ref as "the remote deleted the id". Unchecked, that write failing stripped
 # the stamp from this clone too.
 subtest 'a mirror stamp slot that cannot be cleared stops the pull' => sub {
+    local $App::karr::Git::CAS_DEADLINE = short_deadline();
+
     my ( $work, $a, $b ) = two_clones();
 
     # A board from before identities existed: no meta/board-id anywhere.
@@ -324,23 +336,13 @@ subtest 'a lock that clears is retried, not reported' => sub {
 # script without the lock file -- is the second half of the subtest, because
 # the fix is only a fix if the ordinary path still converges.
 subtest 'end to end: karr sync stops instead of pushing over the remote' => sub {
+    local $App::karr::Git::CAS_DEADLINE = short_deadline();
+
     my $root = abs_path('.');
-    my $bin  = "$root/bin/karr";
 
     my $run = sub {
         my ( $work, $clone, @argv ) = @_;
-        my $err = gensym;
-        my $pid = open3( my $in, my $out, $err,
-            $^X, "-I$root/lib", $bin, '--dir', "$work/$clone", @argv );
-        close $in;
-        my $stdout = do { local $/; <$out> };
-        my $stderr = do { local $/; <$err> };
-        waitpid $pid, 0;
-        return {
-            exit   => $? >> 8,
-            stdout => defined $stdout ? $stdout : '',
-            stderr => defined $stderr ? $stderr : '',
-        };
+        return run_karr( '.', '--dir', "$work/$clone", @argv );
     };
 
     my $origin_title = sub {
