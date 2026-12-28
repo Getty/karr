@@ -5,10 +5,9 @@ use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();
+use TestKarr qw( run_karr_stdin );
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path getcwd );
-use IPC::Open3 qw( open3 );
-use Symbol qw( gensym );
 use App::karr::Encoding qw( json_decode );
 
 # Ticket #248: `karr delete ID --json` asked its confirmation on STDOUT, so the
@@ -33,7 +32,6 @@ use App::karr::Encoding qw( json_decode );
 # here too -- STDOUT there carries the outcome line and no question.
 
 my $ROOT = abs_path('.');
-my $BIN  = "$ROOT/bin/karr";
 
 # A throwaway repo per subtest. Never the developer's board.
 sub _board {
@@ -53,27 +51,11 @@ sub _board {
 # Runs karr with the answers on stdin and hands back the two streams apart.
 # Keeping them apart is the whole point of the ticket, so the helper never
 # merges them.
+# In-process runner (t/lib/TestKarr.pm), same return shape as a bin/karr child:
+# nothing asserted through it is a property of the process itself (k402).
 sub _karr {
     my ( $cwd, $answers, @argv ) = @_;
-
-    my $old = getcwd();
-    chdir $cwd or die "chdir $cwd: $!";
-    my $err = gensym;
-    my $pid = open3( my $in, my $out, $err, $^X, "-I$ROOT/lib", $BIN, @argv );
-    chdir $old or die "chdir $old: $!";
-
-    print {$in} $_ for @{ $answers || [] };
-    close $in;
-
-    my $stdout = do { local $/; <$out> };
-    my $stderr = do { local $/; <$err> };
-    waitpid( $pid, 0 );
-
-    return {
-        exit   => $? >> 8,
-        stdout => defined $stdout ? $stdout : '',
-        stderr => defined $stderr ? $stderr : '',
-    };
+    return run_karr_stdin( $cwd, join( '', @{ $answers || [] } ), @argv );
 }
 
 # What a JSON consumer does: decode the stream, not a line picked out of it.

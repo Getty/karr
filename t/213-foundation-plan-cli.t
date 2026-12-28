@@ -5,12 +5,10 @@ use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();
+use TestKarr ();
 use File::Temp qw( tempdir );
 use Path::Tiny qw( path );
 use Cwd qw( abs_path getcwd );
-use IPC::Open3 qw( open3 );
-use Symbol qw( gensym );
-use Encode qw( encode );
 
 use App::karr::Git;
 use App::karr::Encoding qw( yaml_load );
@@ -48,29 +46,14 @@ use App::karr::Foundation::ChainStore;
 
 my $ROOT = abs_path('.');
 
+# bin/karr-foundation in-process (t/lib/TestKarr.pm): these write and check a
+# chain, nothing about the process itself (k402).
 sub run_foundation {
     my ( %arg ) = @_;
-    my $old = getcwd();
     my $cwd = $arg{cwd} // $ROOT;
-    chdir $cwd or die "chdir $cwd: $!";
-    my $errfh = gensym;
-    my $pid = open3( my $in, my $outfh, $errfh,
-        $^X, "-I$ROOT/lib", "$ROOT/bin/karr-foundation", @{ $arg{argv} } );
-    if ( defined $arg{stdin} ) {
-        binmode $in, ':raw';
-        print {$in} encode( 'UTF-8', $arg{stdin} );
-    }
-    close $in;
-    my $out = do { local $/; <$outfh> };
-    my $err = do { local $/; <$errfh> };
-    waitpid( $pid, 0 );
-    my $exit = $? >> 8;
-    chdir $old or die "chdir back: $!";
-    return {
-        exit   => $exit,
-        stdout => defined $out ? $out : '',
-        stderr => defined $err ? $err : '',
-    };
+    return TestKarr::run_foundation_stdin( $cwd, $arg{stdin}, @{ $arg{argv} } )
+        if defined $arg{stdin};
+    return TestKarr::run_foundation( $cwd, @{ $arg{argv} } );
 }
 
 sub init_repo {

@@ -5,6 +5,7 @@ use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();
+use TestKarr ();
 use File::Temp qw( tempdir );
 use Path::Tiny qw( path );
 use Cwd qw( abs_path getcwd );
@@ -87,8 +88,10 @@ sub err_of {
     return $err;
 }
 
+# karr-foundation runs go in-process (t/lib/TestKarr.pm, k402).
 sub run_bin {
     my ( $bin, $cwd, @argv ) = @_;
+    return TestKarr::run_foundation( $cwd, @argv ) if $bin eq 'karr-foundation';
     my $old = getcwd();
     chdir $cwd or die "chdir $cwd: $!";
     my $errfh = gensym;

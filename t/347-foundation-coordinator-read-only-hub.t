@@ -9,9 +9,8 @@ use lib Cwd::abs_path('lib');
 use TestGit qw( require_git_c );
 require_git_c();
 use TestDenied qw( new_scene run deny allow can_deny );
+use TestKarr qw( run_foundation );
 use Path::Tiny qw( path );
-use IPC::Open3 qw( open3 );
-use Symbol qw( gensym );
 use YAML::XS ();
 use App::karr::Git;
 use App::karr::BoardStore;
@@ -34,15 +33,11 @@ use App::karr::Task;
 
 my $ROOT = Cwd::abs_path('.');
 
+# In-process (t/lib/TestKarr.pm, k402).
 sub foundation {
     my ( $cfg, @argv ) = @_;
-    my $err = gensym;
-    my $pid = open3( my $in, my $out, $err, $^X, "-I$ROOT/lib", "$ROOT/bin/karr-foundation", '--config', "$cfg", @argv );
-    close $in;
-    my $stdout = do { local $/; <$out> } // '';
-    my $stderr = do { local $/; <$err> } // '';
-    waitpid $pid, 0;
-    return { exit => $? >> 8, stdout => $stdout, stderr => $stderr, all => $stdout . $stderr };
+    my $r = run_foundation( $ROOT, '--config', "$cfg", @argv );
+    return { %$r, all => $r->{stdout} . $r->{stderr} };
 }
 
 my @KEEP;

@@ -6,10 +6,9 @@ use lib 't/lib';
 use TestGit qw( require_git_c );
 use TestClosures qw( closures_kill_perl require_native_transport );
 require_git_c();
+use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path );
-use IPC::Open3 qw( open3 );
-use Symbol qw( gensym );
 use App::karr::Git;
 use App::karr::Task;
 use Git::Native::Remote;
@@ -402,7 +401,6 @@ for my $transport (qw( native cli )) {
 # ---------------------------------------------------------------------
 subtest 'end to end: a failed push leaves work that the next sync keeps' => sub {
     my $root = abs_path('.');
-    my $bin  = "$root/bin/karr";
 
     my $work = tempdir( CLEANUP => 1 );
     system( 'git', 'init', '-q', '--bare', "$work/origin.git" );
@@ -412,18 +410,7 @@ subtest 'end to end: a failed push leaves work that the next sync keeps' => sub 
 
     my $karr = sub {
         my (@argv) = @_;
-        my $err = gensym;
-        my $pid = open3( my $in, my $out, $err,
-            $^X, "-I$root/lib", $bin, '--dir', "$work/a", @argv );
-        close $in;
-        my $stdout = do { local $/; <$out> };
-        my $stderr = do { local $/; <$err> };
-        waitpid $pid, 0;
-        return {
-            exit   => $? >> 8,
-            stdout => defined $stdout ? $stdout : '',
-            stderr => defined $stderr ? $stderr : '',
-        };
+        return run_karr( '.', '--dir', "$work/a", @argv );
     };
 
     is $karr->( 'init', '--name', 'demo' )->{exit}, 0, 'board created';

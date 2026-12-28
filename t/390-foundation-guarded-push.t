@@ -7,6 +7,7 @@ use TestGit qw( require_git_c );
 require_git_c();
 use TestEnv;
 use TestSandbox;
+use TestKarr qw( run_karr run_foundation );
 use TestClosures qw( require_native_transport );
 use Config ();
 use File::Temp ();
@@ -65,9 +66,11 @@ sub setup {
   return ( $base, $remote );
 }
 
+# In-process (t/lib/TestKarr.pm): these are sequential calls on one clone.
 sub karr {
   my ( $dir, @args ) = @_;
-  return run_cmd( $^X, "-I$root/lib", "$root/bin/karr", '--dir', "$dir", @args );
+  my $r = run_karr( '.', '--dir', "$dir", @args );
+  return { exit => $r->{exit}, out => $r->{stdout}, err => $r->{stderr} };
 }
 sub karr_ok {
   my ( $dir, @args ) = @_;
@@ -75,7 +78,14 @@ sub karr_ok {
   BAIL_OUT( 'karr '.join(' ', @args)." failed: $r->{out} $r->{err}" ) if $r->{exit};
   return $r;
 }
+# In-process (t/lib/TestKarr.pm), except the run a second process races: that
+# one gets its wrapper through PERL5OPT and needs a perl of its own (k402).
 sub foundation {
+  my ( $base, $clone, @args ) = @_;
+  my $r = run_foundation( "$root", '--config', ''.$base->child("$clone.yml"), @args );
+  return { exit => $r->{exit}, out => $r->{stdout}, err => $r->{stderr} };
+}
+sub foundation_process {
   my ( $base, $clone, @args ) = @_;
   return run_cmd( $^X, "-I$root/lib", "$root/bin/karr-foundation", '--config', ''.$base->child("$clone.yml"), @args );
 }
@@ -210,7 +220,7 @@ sub race_foundation {
   local $ENV{KARR_TEST_RACE_REF} = $ref;
   local $ENV{KARR_TEST_RACE_MATCH} = $match;
   local $ENV{KARR_TEST_ARGS} = join '|', @$other;
-  my $result = foundation( $base, 'a', @outer );
+  my $result = foundation_process( $base, 'a', @outer );
   my $marker = $base->child('race-result');
   BAIL_OUT('racing command did not run') unless $marker->exists;
   is( $marker->slurp_utf8, '0', 'the competing CLI succeeded' );

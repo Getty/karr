@@ -5,6 +5,7 @@ use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();
+use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path );
 use IPC::Open3 qw( open3 );
@@ -35,11 +36,14 @@ my $BIN  = "$ROOT/bin/karr";
 sub _run {
     my ( $dir, @argv ) = @_;
     my $race = ref $argv[0] eq 'HASH' ? shift @argv : undef;
-    local $ENV{KARR_TEST_RACE} = $race->{race} if $race;
+    # Without a race the run goes in-process (t/lib/TestKarr.pm). A race loads
+    # RaceBeforePush into a fresh perl and needs a real second process (k402).
+    return run_karr( '.', '--dir', $dir, @argv ) unless $race;
+    local $ENV{KARR_TEST_RACE} = $race->{race};
     my $err = gensym;
     my $pid = open3( my $in, my $out, $err,
         $^X, "-I$ROOT/lib", "-I$ROOT/t/lib",
-        ( $race ? '-MRaceBeforePush' : () ),
+        '-MRaceBeforePush',
         $BIN, '--dir', $dir, @argv );
     close $in;
     my $stdout = do { local $/; <$out> };

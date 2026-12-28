@@ -8,7 +8,7 @@ use Config ();
 use lib Cwd::abs_path('lib');
 use TestGit qw( require_git_c );
 require_git_c();
-use TestDenied qw( new_scene run );
+use TestDenied qw( new_scene run run_subproc );
 
 # Ticket k344. A guarded push that comes back stale because another clone
 # changed a card THIS command wrote ends a non-reapplying command (move, edit)
@@ -43,7 +43,7 @@ sub stale_run {
     local $ENV{PERL5LIB} = join $Config::Config{path_sep}, $LIB, $TL, grep { defined && length } $ENV{PERL5LIB};
     local $ENV{PERL5OPT} = join ' ', grep { defined && length } $ENV{PERL5OPT}, ( defined $second ? '-MSecondWriter' : () ), '-MRaceBeforePush';
     local $ENV{KARR_SECOND_WRITER_REFS} = $second if defined $second;
-    return run( $s, @argv );
+    return run_subproc( $s, @argv );    # the PERL5OPT modules need a new perl
 }
 
 my $WARN = qr/^karr: (?:changes still not on the remote|this clone cannot write the board)/m;

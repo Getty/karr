@@ -7,13 +7,16 @@ use Cwd ();
 use lib Cwd::abs_path('lib');
 use TestGit qw( require_git_c );
 require_git_c();
-use TestDenied qw( new_scene run deny pushes reset_log refs_dump karr_config can_deny lines_matching );
+use TestDenied qw( new_scene run run_subproc deny pushes reset_log refs_dump karr_config can_deny lines_matching );
 
 # Ticket k333, part B/E: the first write against a remote that denies write
 # access is taken back and puts the clone into `denied`; every later write is
-# refused before it touches anything. All of it through the real bin/karr and
+# refused before it touches anything. All of it through karr's dispatch path and
 # the git CLI route, against a bare origin made unwritable with chmod, and
 # with a git shim counting `git push` runs.
+#
+# The first, defining denial is a real bin/karr process; the follow-ups go
+# through the in-process runner, which shares its dispatch path (k402).
 #
 # What a regression would show here: no take-back (the card, the log entry and
 # the burned next-id stay in the clone, so the refs differ), no state (the next
@@ -34,7 +37,7 @@ deny($s);
 
 subtest 'the first create is denied: C1, nothing printed on stdout, nothing left behind' => sub {
     reset_log($s);
-    my $r = run( $s, 'create', 'probe', '--body', 'x' );
+    my $r = run_subproc( $s, 'create', 'probe', '--body', 'x' );
 
     is $r->{exit}, 1, 'exit 1';
     is $r->{stdout}, '', 'no success line: there is no card to announce';

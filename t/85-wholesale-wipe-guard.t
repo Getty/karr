@@ -6,10 +6,9 @@ use lib 't/lib';
 use TestGit qw( require_git_c );
 use TestClosures qw( closures_kill_perl require_native_transport );
 require_git_c();
+use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path );
-use IPC::Open3 qw( open3 );
-use Symbol qw( gensym );
 use App::karr::Git;
 use App::karr::Task;
 use Git::Native::Remote;
@@ -208,7 +207,6 @@ for my $transport (qw( native cli )) {
 # ---------------------------------------------------------------------
 subtest 'end to end: karr destroy on one clone still propagates to another' => sub {
     my $root = abs_path('.');
-    my $bin  = "$root/bin/karr";
 
     my $work = tempdir( CLEANUP => 1 );
     system( 'git', 'init', '-q', '--bare', "$work/origin.git" );
@@ -221,18 +219,7 @@ subtest 'end to end: karr destroy on one clone still propagates to another' => s
 
     my $karr = sub {
         my ( $clone, @argv ) = @_;
-        my $err = gensym;
-        my $pid = open3( my $in, my $out, $err,
-            $^X, "-I$root/lib", $bin, '--dir', "$work/$clone", @argv );
-        close $in;
-        my $stdout = do { local $/; <$out> };
-        my $stderr = do { local $/; <$err> };
-        waitpid $pid, 0;
-        return {
-            exit   => $? >> 8,
-            stdout => defined $stdout ? $stdout : '',
-            stderr => defined $stderr ? $stderr : '',
-        };
+        return run_karr( '.', '--dir', "$work/$clone", @argv );
     };
 
     is $karr->( 'a', 'init', '--name', 'demo' )->{exit}, 0, 'A creates the board';
@@ -261,7 +248,6 @@ subtest 'end to end: karr destroy on one clone still propagates to another' => s
 # The other way out: the remote was wrong, so republish this board over it.
 subtest 'end to end: karr sync --push --force republishes instead of accepting the loss' => sub {
     my $root = abs_path('.');
-    my $bin  = "$root/bin/karr";
 
     my $work = tempdir( CLEANUP => 1 );
     system( 'git', 'init', '-q', '--bare', "$work/origin.git" );
@@ -271,18 +257,7 @@ subtest 'end to end: karr sync --push --force republishes instead of accepting t
 
     my $karr = sub {
         my (@argv) = @_;
-        my $err = gensym;
-        my $pid = open3( my $in, my $out, $err,
-            $^X, "-I$root/lib", $bin, '--dir', "$work/a", @argv );
-        close $in;
-        my $stdout = do { local $/; <$out> };
-        my $stderr = do { local $/; <$err> };
-        waitpid $pid, 0;
-        return {
-            exit   => $? >> 8,
-            stdout => defined $stdout ? $stdout : '',
-            stderr => defined $stderr ? $stderr : '',
-        };
+        return run_karr( '.', '--dir', "$work/a", @argv );
     };
 
     is $karr->( 'init', '--name', 'demo' )->{exit}, 0, 'board created';

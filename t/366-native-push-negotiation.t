@@ -10,7 +10,7 @@ use TestGit qw( require_git_c );
 use TestClosures qw( require_native_transport );
 require_git_c();
 require_native_transport();    # k386: nothing here without libgit2's transport
-use TestDenied qw( new_scene run refs_dump );
+use TestDenied qw( new_scene run run_subproc refs_dump );
 use App::karr::Git;
 
 # Ticket k366. The guarded board push on the native (libgit2) route -- taken
@@ -82,7 +82,7 @@ subtest 'karr edit on the native route: refused as stale, the remote keeps the o
         local $ENV{PERL5LIB} = join $Config::Config{path_sep}, $LIB, $TL,
             grep { defined && length } $ENV{PERL5LIB};
         local $ENV{PERL5OPT} = join ' ', grep { defined && length } $ENV{PERL5OPT}, '-MRaceInNativePush';
-        run( $s, 'edit', '1', '--title', 'from a' );
+        run_subproc( $s, 'edit', '1', '--title', 'from a' );    # PERL5OPT
     };
     diag "stderr: $r->{stderr}" if $ENV{KARR_TEST_DIAG};
 

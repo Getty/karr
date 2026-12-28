@@ -5,10 +5,9 @@ use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();
+use TestKarr ();
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path getcwd );
-use IPC::Open3 qw( open3 );
-use Symbol qw( gensym );
 use YAML::XS qw( Dump );
 
 use App::karr::Git;
@@ -322,19 +321,9 @@ subtest 'the CLI wires all three options and their exit codes (ADR 0002)' => sub
   my $ROOT = abs_path('.');
   my $repo = _init_repo();
 
-  my $run = sub {
-    my (@argv) = @_;
-    my $old = getcwd();
-    chdir $repo or die "chdir $repo: $!";
-    my $errfh = gensym;
-    my $pid = open3( undef, my $outfh, $errfh, $^X, "-I$ROOT/lib", "$ROOT/bin/karr", @argv );
-    my $out = do { local $/; <$outfh> };
-    my $err = do { local $/; <$errfh> };
-    waitpid( $pid, 0 );
-    my $exit = $? >> 8;
-    chdir $old or die "chdir $old: $!";
-    return { exit => $exit, stdout => $out // '', stderr => $err // '' };
-  };
+  # In-process (t/lib/TestKarr.pm). The refusal below also goes to a real
+  # bin/karr once, for the process's own exit status (k402).
+  my $run = sub { return TestKarr::run_karr( $repo, @_ ) };
 
   is $run->( 'init', '--name', 'Filter Board' )->{exit}, 0, 'setup: karr init exits 0';
   is $run->( 'create', '--title', 'one', '--priority', 'low' )->{exit}, 0, 'setup: task 1';
@@ -360,7 +349,7 @@ subtest 'the CLI wires all three options and their exit codes (ADR 0002)' => sub
   is $unblocked->{exit}, 0, '--not-blocked is accepted in its dashed spelling';
   is_deeply [ $unblocked->{stdout} =~ /^#(\d+)/mg ], [ 1, 2 ], 'and filters';
 
-  my $bad_class = $run->( 'list', '--class', 'bogus' );
+  my $bad_class = TestKarr::run_karr_subproc( $repo, 'list', '--class', 'bogus' );
   is $bad_class->{exit}, 2, 'karr list --class bogus exits 2, not 0 with an empty list'
     or diag "stderr: $bad_class->{stderr}";
   like $bad_class->{stderr}, qr/^Usage error: invalid class "bogus"/m, 'stderr names the value';

@@ -7,7 +7,7 @@ use Cwd ();
 use lib Cwd::abs_path('lib');
 use TestGit qw( require_git_c );
 require_git_c();
-use TestDenied qw( new_scene run deny pushes reset_log karr_config can_deny lines_matching );
+use TestDenied qw( new_scene run run_subproc deny pushes reset_log karr_config can_deny lines_matching );
 use App::karr::CloneState;
 
 # Ticket k333 (review finding R1), end to end. A denied write is taken back --
@@ -18,9 +18,9 @@ use App::karr::CloneState;
 # denial_message) and the stale-push message (Role::SyncLifecycle) name it.
 #
 # The second writer is t/lib/SecondWriter.pm, loaded into the one karr process
-# through PERL5OPT: right before the take-back it rewrites the refs the test
-# names. Everything else is the real bin/karr against a bare origin made
-# unwritable with chmod.
+# through PERL5OPT (so those calls are run_subproc): right before the take-back
+# it rewrites the refs the test names. Everything else goes through karr's
+# dispatch path against a bare origin made unwritable with chmod.
 
 plan skip_all => 'running as root or on MSWin32: the bare repository cannot be made read-only'
     unless can_deny();
@@ -50,7 +50,7 @@ subtest 'the card left by a second writer: it is named, not "Nothing was changed
     my $s = new_scene( seed => 1 );
     deny($s);
     reset_log($s);
-    my $r = with_second_writer( undef, sub { run( $s, 'create', 'probe', '--body', 'x' ) } );
+    my $r = with_second_writer( undef, sub { run_subproc( $s, 'create', 'probe', '--body', 'x' ) } );
     my $e = $r->{stderr};
 
     is $r->{exit}, 1, 'exit 1';
@@ -72,7 +72,7 @@ subtest 'the card left by a second writer: it is named, not "Nothing was changed
 subtest 'card and log left: both named, in that order' => sub {
     my $s = new_scene( seed => 1 );
     deny($s);
-    my $r = with_second_writer( '/tasks/\d+/data\z|/log/', sub { run( $s, 'create', 'probe' ) } );
+    my $r = with_second_writer( '/tasks/\d+/data\z|/log/', sub { run_subproc( $s, 'create', 'probe' ) } );
     my $e = $r->{stderr};
 
     is $r->{exit}, 1, 'exit 1';
@@ -87,7 +87,7 @@ subtest 'card and log left: both named, in that order' => sub {
 subtest 'nothing put back at all: "This command\'s change"' => sub {
     my $s = new_scene( seed => 1 );
     deny($s);
-    my $r = with_second_writer( '.', sub { run( $s, 'create', 'probe' ) } );
+    my $r = with_second_writer( '.', sub { run_subproc( $s, 'create', 'probe' ) } );
     my $e = $r->{stderr};
 
     is $r->{exit}, 1, 'exit 1';
@@ -102,7 +102,7 @@ subtest 'nothing put back at all: "This command\'s change"' => sub {
 subtest 'a reset that throws leaves the ref the same way' => sub {
     my $s = new_scene( seed => 1 );
     deny($s);
-    my $r = with_second_writer( '/tasks/\d+/data\z', sub { run( $s, 'create', 'probe' ) }, mode => 'throw' );
+    my $r = with_second_writer( '/tasks/\d+/data\z', sub { run_subproc( $s, 'create', 'probe' ) }, mode => 'throw' );
     my $e = $r->{stderr};
 
     is $r->{exit}, 1, 'exit 1';
@@ -118,7 +118,7 @@ subtest 'older unpublished changes: "Also still only in this clone", without rep
     # An older change that never reached the remote: card #2, local only.
     is run( $s, 'create', 'older', '--local-only' )->{exit}, 0, 'a local-only card (precondition)';
     deny($s);
-    my $r = with_second_writer( undef, sub { run( $s, 'create', 'probe' ) } );
+    my $r = with_second_writer( undef, sub { run_subproc( $s, 'create', 'probe' ) } );
     my $e = $r->{stderr};
 
     is $r->{exit}, 1, 'exit 1';
@@ -177,7 +177,7 @@ sub stale_scene {
     system("git clone -q '$s->{origin}' '$s->{work}/b' 2>/dev/null");
     system( 'git', '-C', "$s->{work}/b", 'config', 'user.email', 'b@karr.test' );
     system( 'git', '-C', "$s->{work}/b", 'config', 'user.name',  'agent-b' );
-    system("cd '$s->{work}/b' && '$^X' -I'$LIB' '$BIN' sync >/dev/null 2>&1");
+    run( { clone => "$s->{work}/b" }, 'sync' );
     return $s;
 }
 
@@ -185,7 +185,7 @@ sub stale_scene {
 sub stale_run {
     my ( $s, $refs, @argv ) = @_;
     local $ENV{KARR_TEST_RACE} = "cd '$s->{work}/b' && env -u KARR_TEST_RACE PERL5OPT=-MTestSandbox '$^X' -I'$LIB' '$BIN' edit 1 --title 'from b' >/dev/null";
-    return with_second_writer( $refs, sub { run( $s, @argv ) }, opt => '-MRaceBeforePush' );
+    return with_second_writer( $refs, sub { run_subproc( $s, @argv ) }, opt => '-MRaceBeforePush' );
 }
 
 subtest 'stale, a ref the take-back left survives the pull: named, with the next push as the danger' => sub {

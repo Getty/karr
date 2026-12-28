@@ -11,11 +11,15 @@ use warnings;
 # Everything lives in temporary directories, HOME included; nothing here
 # touches the developer's board or configuration.
 #
-# The karr runs are subprocesses (KARR_TEST_SUBPROC): the git child whose
-# stderr karr classifies a denial from needs a real STDERR, which the
-# in-process runner's capture does not have.
-
-BEGIN { $ENV{KARR_TEST_SUBPROC} = 1 }
+# run() goes through TestKarr's in-process runner, which captures at descriptor
+# level, so the git child whose stderr karr classifies a denial from writes into
+# the capture as it does under a real process (k335, k349). run_subproc() starts
+# a real bin/karr, for the scenes that need one: code injected through PERL5OPT,
+# or a property of the process itself (k402). KARR_TEST_SUBPROC=1 makes both
+# subprocesses.
+#
+# new_scene moves HOME for karr's git children; in-process libgit2 keeps the
+# search path it took at load time, as in every other in-process test.
 
 use Exporter ();
 use Cwd ();
@@ -23,7 +27,7 @@ use File::Find ();
 use File::Temp qw( tempdir );
 use JSON::MaybeXS ();
 use Path::Tiny qw( path );
-use TestKarr qw( run_karr );
+use TestKarr qw( run_karr run_karr_subproc );
 use TestShell ();
 use Test::More ();
 
@@ -37,7 +41,7 @@ sub import {
 }
 
 our @EXPORT_OK = qw(
-    new_scene run deny allow pushes pushes_in reset_log refs_dump karr_config
+    new_scene run run_subproc deny allow pushes pushes_in reset_log refs_dump karr_config
     add_mirror origin_has_refs can_deny closed_port_url lines_matching
 );
 
@@ -94,6 +98,11 @@ sub new_scene {
 sub run {
     my ( $s, @argv ) = @_;
     return run_karr( $s->{clone}, @argv );
+}
+
+sub run_subproc {
+    my ( $s, @argv ) = @_;
+    return run_karr_subproc( $s->{clone}, @argv );
 }
 
 # chmod -R a-w / u+w, without a chmod program (there is none on MSWin32).

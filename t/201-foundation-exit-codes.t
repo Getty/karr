@@ -5,6 +5,7 @@ use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();
+use TestKarr qw( run_foundation );
 use File::Temp qw( tempdir );
 use Path::Tiny qw( path );
 use Cwd qw( abs_path getcwd );
@@ -48,7 +49,11 @@ use Symbol qw( gensym );
 
 my $ROOT = abs_path('.');
 
-sub run_foundation {
+# Most cases run bin/karr-foundation in-process (t/lib/TestKarr.pm). One of
+# each way out stays a real process, since the exit status of the process is the
+# contract: --help, an uncaught die, an unknown command, an option-parse error
+# (k402).
+sub run_foundation_process {
     my ( $cwd, @argv ) = @_;
     my $old = getcwd();
     chdir $cwd or die "chdir $cwd: $!";
@@ -96,7 +101,7 @@ subtest 'success and help exit 0' => sub {
         0, 'the read-only overview exits 0' );
 
     # Help is not a usage error: MooX::Options reaches options_usage with 0.
-    is( run_foundation( $repo, '--help' )->{exit}, 0, '--help exits 0' );
+    is( run_foundation_process( $repo, '--help' )->{exit}, 0, '--help exits 0' );
     is( run_foundation( $repo, '-h' )->{exit},     0, '-h exits 0' );
 
     my $ask = run_foundation( $repo, '--config', $cfg, 'ask', 'Which registry?' );
@@ -120,7 +125,7 @@ subtest 'a broken config is a runtime failure (1)' => sub {
         'and the message reaches STDERR' );
     is( $seq->{stdout}, '', 'nothing on STDOUT' );
 
-    my $broken = run_foundation( $repo, '--config', write_config("foo: [unclosed\n") );
+    my $broken = run_foundation_process( $repo, '--config', write_config("foo: [unclosed\n") );
     is( $broken->{exit}, 1, 'an unparseable config exits 1' );
     like( $broken->{stderr}, qr/Cannot parse config/, 'and says so' );
 };
@@ -178,7 +183,7 @@ subtest 'usage errors exit 2' => sub {
     my $repo = init_repo();
     my $cfg  = write_config("hub: $repo\ndirs:\n  - $repo\n");
 
-    my $unknown = run_foundation( $repo, '--config', $cfg, 'wibble' );
+    my $unknown = run_foundation_process( $repo, '--config', $cfg, 'wibble' );
     is( $unknown->{exit}, 2, 'an unknown mailbox command exits 2' );
     like( $unknown->{stderr}, qr/\QUnknown command:\E/,
         'carrying the marker App::karr::Error::is_usage_error keys on' );
@@ -209,7 +214,7 @@ subtest 'option-parse errors exit 2, not 1' => sub {
     # App::karr::Foundation) is what makes that exit a 2. Without the role they
     # are 1 -- the same code a drain that genuinely failed returns, which is
     # the distinction the contract exists for.
-    my $bogus = run_foundation( $repo, '--totally-bogus' );
+    my $bogus = run_foundation_process( $repo, '--totally-bogus' );
     is( $bogus->{exit}, 2, 'an unknown option exits 2' );
     like( $bogus->{stderr}, qr/Unknown option/, 'and says which' );
 

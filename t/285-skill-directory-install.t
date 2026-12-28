@@ -4,10 +4,10 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestEnv;    # k370: child karr processes load the test sandbox guard
+use TestKarr ();
+use Config ();
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path getcwd );
-use IPC::Open3 qw( open3 );
-use Symbol qw( gensym );
 use Path::Tiny qw( path );
 use JSON::MaybeXS qw( decode_json );
 
@@ -37,15 +37,14 @@ use JSON::MaybeXS qw( decode_json );
 # (SKILL.md plus references/) and kanban-issues-karr-ticket (SKILL.md only),
 # the directory contract holds per skill. It is pinned here on the
 # coordination skill, the one with references; the ticket skill is planted
-# too, so every child reads a set this file controls, and is checked where the
+# too, so every run reads a set this file controls, and is checked where the
 # whole pair matters. t/302 owns the removal of the retired directory.
 #
 # Everything runs in File::Temp directories against a share dir of this
-# file's own making (a -I ahead of @INC so File::ShareDir resolves to it,
+# file's own making (ahead of @INC so File::ShareDir resolves to it,
 # the t/65 trick), never against the developer's tree or the real share/.
 
 my $ROOT = abs_path('.');
-my $BIN  = "$ROOT/bin/karr";
 
 # Non-ASCII on purpose: the round trip has to stay character-level in every
 # file, not only SKILL.md. Spelled with \x{} so this file needs no source
@@ -60,7 +59,7 @@ my %TICKET = (
 );
 
 # A lib dir whose auto/share/dist/App-karr/ holds the shipped sets above, to
-# go in front of @INC in every child below.
+# go in front of @INC in every run below.
 my $SHARE_LIB = path( tempdir( CLEANUP => 1 ) );
 {
     my %sets = ( 'kanban-issues-karr-coordination' => \%SHIPPED,
@@ -75,20 +74,16 @@ my $SHARE_LIB = path( tempdir( CLEANUP => 1 ) );
     }
 }
 
+# In-process runner (t/lib/TestKarr.pm). File::ShareDir searches @INC at run
+# time, so the share dir of this file's making goes in front for the call, as
+# -I did for a child: in @INC for the in-process run, in PERL5LIB for the
+# child KARR_TEST_SUBPROC starts (k402).
 sub run_karr {
     my ( $cwd, @args ) = @_;
-    my $old_cwd = getcwd();
-    chdir $cwd or die "chdir $cwd: $!";
-    my $err_fh = gensym;
-    my $pid = open3( my $in, my $out_fh, $err_fh,
-        $^X, "-I$SHARE_LIB", "-I$ROOT/lib", $BIN, @args );
-    close $in;
-    my $out = do { local $/; <$out_fh> };
-    my $err = do { local $/; <$err_fh> };
-    waitpid( $pid, 0 );
-    my $exit = $? >> 8;
-    chdir $old_cwd or die "chdir $old_cwd: $!";
-    return { exit => $exit, stdout => $out // '', stderr => $err // '' };
+    local @INC = ( "$SHARE_LIB", @INC );
+    local $ENV{PERL5LIB} = join $Config::Config{path_sep}, "$SHARE_LIB",
+        grep { length } $ENV{PERL5LIB} // ();
+    return TestKarr::run_karr( $cwd, @args );
 }
 
 sub ino { my @st = stat "$_[0]" or return; return $st[1] }

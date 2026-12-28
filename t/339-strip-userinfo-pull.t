@@ -17,8 +17,8 @@ use TestHttpStub qw( http_stub closed_port );
 # the git CLI fallback's "git fetch (CLI fallback) failed: ..." both end up in
 # "git pull failed: ..." on stderr.
 #
-# TestDenied runs karr as a subprocess (KARR_TEST_SUBPROC), so the git CLI
-# child's stderr is really captured and the CLI-route checks are not vacuous.
+# TestDenied's runner captures at descriptor level, so the git CLI child's
+# stderr is really captured and the CLI-route checks are not vacuous.
 
 # native: the CLI fallback is switched off; cli: the default route.
 my %route = (

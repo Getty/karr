@@ -5,10 +5,9 @@ use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();
+use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path );
-use IPC::Open3 qw( open3 );
-use Symbol qw( gensym );
 use App::karr::Git;
 
 # Ticket #172: eight parallel `karr create` in ONE clone handed out the same
@@ -35,22 +34,12 @@ use App::karr::Git;
 #     is "merge forward", not "never take the remote's value"
 
 my $ROOT = abs_path('.');
-my $BIN  = "$ROOT/bin/karr";
 
+# In-process runner (t/lib/TestKarr.pm), same return shape as a bin/karr child:
+# nothing asserted through it is a property of the process itself (k402).
 sub _run {
     my ( $dir, @argv ) = @_;
-    my $err = gensym;
-    my $pid = open3( my $in, my $out, $err,
-        $^X, "-I$ROOT/lib", $BIN, '--dir', $dir, @argv );
-    close $in;
-    my $stdout = do { local $/; <$out> };
-    my $stderr = do { local $/; <$err> };
-    waitpid $pid, 0;
-    return {
-        exit   => $? >> 8,
-        stdout => defined $stdout ? $stdout : '',
-        stderr => defined $stderr ? $stderr : '',
-    };
+    return run_karr( '.', '--dir', $dir, @argv );
 }
 
 sub _karr_ok {

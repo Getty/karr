@@ -8,6 +8,7 @@ use lib 't/lib';
 use TestGit qw( require_git_c );
 use TestShell ();
 require_git_c();
+use TestKarr qw( run_karr run_foundation );
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path getcwd );
 use IPC::Open3 qw( open3 );
@@ -104,15 +105,12 @@ sub _run {
   };
 }
 
-sub _karr {
-  my ( $cwd, @argv ) = @_;
-  return _run( $cwd, $^X, "-I$ROOT/lib", "$ROOT/bin/karr", @argv );
-}
+# karr and karr-foundation as this test calls them go in-process (the sandbox's
+# bin/ and lib/ are symlinks to this checkout's). setup.sh, the thing under
+# test, starts its own processes (k402).
+sub _karr { return run_karr(@_) }
 
-sub _foundation {
-  my ( $cwd, @argv ) = @_;
-  return _run( $cwd, $^X, "-I$ROOT/lib", "$ROOT/bin/karr-foundation", @argv );
-}
+sub _foundation { return run_foundation(@_) }
 
 # List-form git invocation (never a shell string) that returns stdout as
 # chomped lines -- the same idiom t/46-global-dir-option.t uses for its

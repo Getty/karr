@@ -5,10 +5,9 @@ use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();
+use TestKarr ();
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path getcwd );
-use IPC::Open3 qw( open3 );
-use Symbol qw( gensym );
 use YAML::XS qw( Dump );
 
 use App::karr::Git;
@@ -323,25 +322,15 @@ subtest 'the CLI exits 2 on a bad --sort value (ADR 0002)' => sub {
   my $ROOT = abs_path('.');
   my $repo = _init_repo();
 
-  my $run = sub {
-    my (@argv) = @_;
-    my $old = getcwd();
-    chdir $repo or die "chdir $repo: $!";
-    my $errfh = gensym;
-    my $pid = open3( undef, my $outfh, $errfh, $^X, "-I$ROOT/lib", "$ROOT/bin/karr", @argv );
-    my $out = do { local $/; <$outfh> };
-    my $err = do { local $/; <$errfh> };
-    waitpid( $pid, 0 );
-    my $exit = $? >> 8;
-    chdir $old or die "chdir $old: $!";
-    return { exit => $exit, stdout => $out // '', stderr => $err // '' };
-  };
+  # In-process (t/lib/TestKarr.pm). The refusal below also goes to a real
+  # bin/karr once, for the process's own exit status (k402).
+  my $run = sub { return TestKarr::run_karr( $repo, @_ ) };
 
   is $run->( 'init', '--name', 'Sort Board' )->{exit}, 0, 'setup: karr init exits 0';
   is $run->( 'create', '--title', 'one' )->{exit}, 0, 'setup: first task created';
   is $run->( 'create', '--title', 'two' )->{exit}, 0, 'setup: second task created';
 
-  my $bad = $run->( 'list', '--sort', 'bogus' );
+  my $bad = TestKarr::run_karr_subproc( $repo, 'list', '--sort', 'bogus' );
   is $bad->{exit}, 2, 'karr list --sort bogus exits 2, not 1'
     or diag "stderr: $bad->{stderr}";
   like $bad->{stderr}, qr/^Usage: karr list --sort /m, 'stderr is the usage line';

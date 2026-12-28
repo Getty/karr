@@ -9,10 +9,9 @@ use lib Cwd::abs_path('lib');
 use TestGit qw( require_git_c );
 require_git_c();
 use TestDenied qw( closed_port_url );
+use TestKarr qw( run_foundation run_foundation_stdin );
 use File::Temp qw( tempdir );
 use Path::Tiny qw( path );
-use IPC::Open3 qw( open3 );
-use Symbol qw( gensym );
 
 use App::karr::Git;
 use App::karr::Foundation::ChainStore;
@@ -57,17 +56,12 @@ sub new_hub {
     return { work => $work, origin => $origin, hub => "$work/hub", cfg => "$cfg" };
 }
 
+# In-process (t/lib/TestKarr.pm, k402).
 sub foundation {
     my ( $h, $stdin, @argv ) = @_;
-    my $err = gensym;
-    my $pid = open3( my $in, my $out, $err, $^X, "-I$ROOT/lib",
-        "$ROOT/bin/karr-foundation", '--config', $h->{cfg}, @argv );
-    print {$in} $stdin if defined $stdin;
-    close $in;
-    my $stdout = do { local $/; <$out> } // '';
-    my $stderr = do { local $/; <$err> } // '';
-    waitpid $pid, 0;
-    return { exit => $? >> 8, stdout => $stdout, stderr => $stderr };
+    my @call = ( '--config', $h->{cfg}, @argv );
+    return run_foundation_stdin( $ROOT, $stdin, @call ) if defined $stdin;
+    return run_foundation( $ROOT, @call );
 }
 
 sub fleet_refs {

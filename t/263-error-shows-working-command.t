@@ -5,6 +5,7 @@ use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();
+use TestKarr qw( run_karr run_karr_subproc );
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path getcwd );
 use IPC::Open3 qw( open3 );
@@ -45,28 +46,11 @@ use App::karr::Error qw( clean_error command_hint );
 my $ROOT = abs_path('.');
 my $BIN  = "$ROOT/bin/karr";
 
-sub _run_karr {
-    my ( $cwd, @argv ) = @_;
-    my $old = getcwd();
-    chdir $cwd or die "chdir $cwd: $!";
-
-    my $stderr = gensym;
-    my $pid = open3( my $in, my $out, $stderr,
-        $^X, "-I$ROOT/lib", $BIN, @argv );
-    close $in;
-    my $stdout      = do { local $/; <$out> };
-    my $stderr_text = do { local $/; <$stderr> };
-    waitpid( $pid, 0 );
-    my $exit = $? >> 8;
-
-    chdir $old or die "chdir $old: $!";
-
-    return {
-        exit   => $exit,
-        stdout => defined $stdout      ? $stdout      : '',
-        stderr => defined $stderr_text ? $stderr_text : '',
-    };
-}
+# In-process runner (t/lib/TestKarr.pm), same return shape as a bin/karr child:
+# nothing asserted through it is a property of the process itself (k402).
+# The help requests and the warning probe use run_karr_subproc instead: exit
+# from inside MooX::Options, and a module injected through PERL5OPT.
+sub _run_karr { return run_karr(@_) }
 
 sub _bare_repo {
     my $repo = tempdir( CLEANUP => 1 );
@@ -624,7 +608,7 @@ subtest 'a help request is untouched by any of it' => sub {
     # through the very methods the reordering hooks, so they are pinned here
     # rather than assumed.
     for my $flag (qw( --help -h --usage )) {
-        my $rv = _run_karr( $repo, 'move', $flag );
+        my $rv = run_karr_subproc( $repo, 'move', $flag );
         is( $rv->{exit}, 0, "karr move $flag exits 0" ) or diag $rv->{stderr};
         is( $rv->{stderr}, '', "karr move $flag writes nothing to stderr" );
         like( $rv->{stdout}, qr/\AUSAGE: karr move /,
@@ -633,7 +617,7 @@ subtest 'a help request is untouched by any of it' => sub {
             "karr move $flag is offered no suggestion" );
     }
 
-    my $root = _run_karr( $repo, '--help' );
+    my $root = run_karr_subproc( $repo, '--help' );
     is( $root->{exit}, 0, 'karr --help exits 0' );
     is( $root->{stderr}, '', 'and writes nothing to stderr' );
 };
@@ -669,7 +653,7 @@ PROBE
     # -I rather than PERL5LIB, which would replace the paths this perl was
     # started with rather than add to them.
     local $ENV{PERL5OPT} = join ' ', grep { defined && length } $ENV{PERL5OPT}, "-I$probe -MKarrWarnProbe";
-    my $rv = _run_karr( $repo, 'agent-name' );
+    my $rv = run_karr_subproc( $repo, 'agent-name' );
 
     is( $rv->{exit}, 0, 'the run still succeeds' ) or diag $rv->{stderr};
     like( $rv->{stdout}, qr/\A\S+\n\z/, 'and still prints one agent name' );

@@ -5,6 +5,7 @@ use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();
+use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path getcwd );
 use IPC::Open3 qw( open3 );
@@ -47,25 +48,10 @@ my $BIN  = "$ROOT/bin/karr";
 my @CHILDREN;
 END { kill 'KILL', @CHILDREN if @CHILDREN }
 
-sub _run_karr {
-    my ( $cwd, @argv ) = @_;
-    my $old = getcwd();
-    chdir $cwd or die "chdir $cwd: $!";
-
-    my $stderr = gensym;
-    my $pid = open3( undef, my $stdout_fh, $stderr, $^X, "-I$ROOT/lib", $BIN, @argv );
-    my $out = do { local $/; <$stdout_fh> };
-    my $err = do { local $/; <$stderr> };
-    waitpid( $pid, 0 );
-    my $exit = $? >> 8;
-
-    chdir $old or die "chdir $old: $!";
-    return {
-        exit   => $exit,
-        stdout => defined $out ? $out : '',
-        stderr => defined $err ? $err : '',
-    };
-}
+# In-process runner (t/lib/TestKarr.pm), same return shape as a bin/karr child:
+# nothing asserted through it is a property of the process itself (k402).
+# _run_karr_bounded below stays a child: it has to be killable at a deadline.
+sub _run_karr { return run_karr(@_) }
 
 # The same, but the parent enforces a deadline and kills the run that blows it.
 # `exit => undef` is the signature of the hang this has to rule out: a karr

@@ -5,10 +5,9 @@ use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();
+use TestKarr ();
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path getcwd );
-use IPC::Open3 qw( open3 );
-use Symbol qw( gensym );
 use Path::Tiny qw( path );
 use Time::Piece;
 use YAML::XS qw( Dump );
@@ -455,19 +454,9 @@ subtest 'the CLI wires --unclaimed and its exit code (ADR 0002)' => sub {
   my $ROOT = abs_path('.');
   my $repo = _init_repo();
 
-  my $run = sub {
-    my (@argv) = @_;
-    my $old = getcwd();
-    chdir $repo or die "chdir $repo: $!";
-    my $errfh = gensym;
-    my $pid = open3( undef, my $outfh, $errfh, $^X, "-I$ROOT/lib", "$ROOT/bin/karr", @argv );
-    my $out = do { local $/; <$outfh> };
-    my $err = do { local $/; <$errfh> };
-    waitpid( $pid, 0 );
-    my $exit = $? >> 8;
-    chdir $old or die "chdir $old: $!";
-    return { exit => $exit, stdout => $out // '', stderr => $err // '' };
-  };
+  # In-process (t/lib/TestKarr.pm). The refusal below also goes to a real
+  # bin/karr once, for the process's own exit status (k402).
+  my $run = sub { return TestKarr::run_karr( $repo, @_ ) };
 
   is $run->( 'init', '--name', 'Unclaimed Board' )->{exit}, 0, 'setup: karr init exits 0';
   is $run->( 'create', '--title', 'free' )->{exit},    0, 'setup: task 1';
@@ -488,7 +477,7 @@ subtest 'the CLI wires --unclaimed and its exit code (ADR 0002)' => sub {
   # Not this option's bug -- `karr list --json --claimed-by NAME` has always
   # failed the same way -- and filed as #256. This asserts the message karr
   # owns, in the order that reaches it.
-  my $both = $run->( 'list', '--claimed-by', 'agent-fox', '--unclaimed' );
+  my $both = TestKarr::run_karr_subproc( $repo, 'list', '--claimed-by', 'agent-fox', '--unclaimed' );
   is $both->{exit}, 2, 'the contradicting pair exits 2';
   like $both->{stderr}, qr/cannot use --unclaimed and --claimed-by together/,
     'stderr refuses the pair rather than picking one';

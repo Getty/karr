@@ -5,6 +5,7 @@ use Test::More;
 use lib 't/lib';
 use TestGit qw( require_git_c );
 require_git_c();
+use TestKarr qw( run_karr );
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path getcwd );
 use IPC::Open3 qw( open3 );
@@ -39,6 +40,8 @@ use App::karr::Role::SyncLifecycle;
 my $ROOT = abs_path('.');
 my $BIN  = "$ROOT/bin/karr";
 
+# The commands under test are real processes: what they pin is bin/karr's END
+# block. Only the board setup goes in-process (k402).
 sub _run_karr {
     my ( $cwd, @argv ) = @_;
     my $old = getcwd();
@@ -77,11 +80,11 @@ sub _board_repo {
 
     # init first: a write command in a repository without a board is refused
     # (#62), so `create` alone no longer conjures one.
-    is _run_karr( $repo, 'init', '--name', 'Flush Board' )->{exit}, 0,
+    is run_karr( $repo, 'init', '--name', 'Flush Board' )->{exit}, 0,
         'setup: karr init exits 0';
 
     for my $title (@tasks) {
-        is _run_karr( $repo, 'create', $title )->{exit}, 0,
+        is run_karr( $repo, 'create', $title )->{exit}, 0,
             "setup: karr create '$title' exits 0";
     }
 

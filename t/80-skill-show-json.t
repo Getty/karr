@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use TestEnv;    # k370: child karr processes load the test sandbox guard
+use TestKarr ();
 use File::Temp qw( tempdir );
 use Cwd qw( abs_path );
 use IPC::Open3 qw( open3 );
@@ -155,9 +156,11 @@ subtest 'karr skill show --json through the real CLI' => sub {
         'their contents re-encode to exactly the bytes karr skill show prints';
     unlike $json->{stderr}, qr/Wide character/, 'no wide-character warning on the CLI path';
 
+    # One pair through bin/karr above; the per-skill pairs take the same
+    # dispatch path in-process (t/lib/TestKarr.pm, k402).
     for my $skill (@skills) {
-        my $one_plain = $run->( 'skill', 'show', $skill );
-        my $one_json  = $run->( 'skill', 'show', $skill, '--json' );
+        my $one_plain = TestKarr::run_karr( $ROOT, 'skill', 'show', $skill );
+        my $one_json  = TestKarr::run_karr( $ROOT, 'skill', 'show', $skill, '--json' );
         is $one_json->{exit}, 0, "show $skill --json exits 0" or diag $one_json->{stderr};
         my $one = eval { decode_json( $one_json->{stdout} ) } || [];
         is scalar(@$one), 1, "show $skill --json holds one entry";
