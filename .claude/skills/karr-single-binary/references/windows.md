@@ -53,7 +53,7 @@ byte-identical afterwards.
   the exes carry Mozilla::CA's bundle as `karr-cacert.pem` and
   `Git::_set_ca_bundle` hands it to libgit2 (`GIT_OPT_SET_SSL_CERT_LOCATIONS`)
   unless `SSL_CERT_FILE` or `SSL_CERT_DIR` is set or git names a store
-  (`GIT_SSL_CAINFO`/`CAPATH`, `http.sslCAInfo`/`CAPath`; `t/376`). macOS does
+  (`GIT_SSL_CAINFO`/`CAPATH`, `http.sslCAInfo`/`CAPath`; `t/13-git-refs.t`). macOS does
   the same.
 - **MSYS argument rewriting.** An argument starting with `/` becomes a path
   (`MSYS2_ARG_CONV_EXCL='*'`, or `-D`/`-O` instead of `/D`/`/O`). Windows perl

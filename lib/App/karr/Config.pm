@@ -722,7 +722,7 @@ usage error on a board with no working column at all.
 sub status_requires_claim {
   my ($self, $status_name) = @_;
   # Through L</status_config> rather than walking `statuses` a second time
-  # (ticket #121). The bare-string rule t/53-config-semantics.t records --
+  # (ticket #121). The bare-string rule t/129-config-list-entry-rendering.t records --
   # only an explicit require_claim flag demands a claim -- survives the fold
   # because status_config synthesizes { name => $s } for a bare entry, which
   # carries no require_claim key and so answers 0 here.

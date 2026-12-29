@@ -82,7 +82,7 @@ bin/karr  →  App::karr (MooX::Cmd-Wurzel)  →  Cmd/*.pm  →  Role/BoardAcces
 - **`Cmd/*.pm`** — je ein Unterkommando; `MooX::Cmd` löst den Namensraum auf, `MooX::Options` die
   Optionen. Kein `namespace::clean` in den Kommandoklassen — inkompatibel mit MooX::Options.
 - **`Role/BoardAccess`** — die Tür, durch die jedes Kommando geht: Discovery (Git-Repo, Store,
-  Config), Sync-Lifecycle und der Task-Zugriff. `t/133-boardaccess-write-doors.t` hält fest,
+  Config), Sync-Lifecycle und der Task-Zugriff. `t/90-activity-log-coverage.t` hält fest,
   welche Kommandos durch diese Tür schreiben dürfen.
 - **`Role/SyncLifecycle`** — der Schreibweg: pull, dann push, mit bis zu drei Versuchen (der
   erste still, die Wiederholungen ab dem zweiten angesagt). Ein Ref, den die Gegenseite
@@ -206,8 +206,8 @@ Implementer und Test-Writer lassen nur die kleinsten relevanten Testdateien lauf
 Suite läuft einmal am Ende beim Reviewer, nie in zwei Läufen gleichzeitig.
 
 Die Suite läuft offline gegen die Helfer unter `t/lib/` (`TestGit`, `MockStore`, `TestEnv`,
-`TestKarr`, `TestShell`) — kein Netzzugriff, kein Live-Board. `t/` ist nummeriert und wächst mit
-dem Ticket: `t/100`–`t/1xx` sind die Regressionen, die zu einer Karte entstanden sind.
+`TestKarr`, `TestShell`) — kein Netzzugriff, kein Live-Board. `t/` ist nummeriert; eine Datei
+bündelt die Regressionen eines Themas, die Köpfe ihrer Blöcke nennen die Herkunft.
 
 ## Grenzen
 

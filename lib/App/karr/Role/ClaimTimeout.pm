@@ -67,7 +67,7 @@ use JSON::MaybeXS ();
 #
 # $self->claim appears once more below, in the =method check_claim synopsis. It
 # is an example of what a command passes in, not a call this role makes, and no
-# consumer is asked for it. t/147-claim-timeout-requires.t reads the calls out
+# consumer is asked for it. t/135-dependency-check-requires.t reads the calls out
 # of this source with the POD stripped for exactly that reason.
 requires qw( store json quiet );
 
@@ -192,7 +192,7 @@ sub _parse_claim_stamp {
 # differs -- App::karr::Lock is a plain class in the storage layer, judges the
 # age of a Git commit rather than a parsed RFC3339 stamp, brings its own TTL
 # fallback, and puts the guard ahead of a ref read this role has no
-# counterpart for. t/232-claim-timeout-zero-never-expires.t pins both answers
+# counterpart for. t/371-expired-claim-log-actor.t pins both answers
 # in one file so a change to either side alone goes red.
 #
 # A negative timeout cannot arrive from a board -- _parse_timeout sends it to

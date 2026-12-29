@@ -38,9 +38,9 @@ through the view are an explicit import step, never implicit.
 - `Task::file_path`/`from_file`/`save` and
   `BoardStore::materialize_to`/`serialize_from` are load-bearing and stay.
 - The materialized view must be faithful: nothing may rewrite task fields on
-  export (guarded since the `updated`-bump fix; pinned by t/39).
+  export (guarded since the `updated`-bump fix; pinned by t/87).
 - `tasks/` remains in `.gitignore`; the import path must preserve
-  timestamps verbatim (pinned by t/39).
+  timestamps verbatim (pinned by t/387).
 - CONTEXT.md's "file-compatible … materialized view" identity statement is
   true once the CLI commands ship (tracked as a board task).
 - A future decision to go refs-only would be breaking for interop users.

@@ -125,7 +125,7 @@ sub _normalize_option_argv {
     # Both calls are class-method calls: normalize_option_argv reads the option
     # table and nothing else, so it needs no instance -- and no instance exists
     # yet, which is the point of doing this here. Every App::karr::Cmd::* class
-    # composes App::karr::Role::CliArgs (t/256 pins that, because a command that
+    # composes App::karr::Role::CliArgs (t/263 pins that, because a command that
     # forgot to would silently keep the defect for its own dashed options), but
     # the guard stays: MooX::Cmd's plugin scan decides what a command class is,
     # not this file.

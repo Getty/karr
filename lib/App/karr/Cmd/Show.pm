@@ -162,7 +162,7 @@ sub _my_recent_ids {
 # raise through App::karr::Role::TaskMutation/task_not_found (ticket k264).
 # Show is read-only and composes no mutation role, so the line is inlined.
 # The single-id path dies with it (the hint is the very last line, pinned by
-# t/264); the batch path warns it per missing id and reports the failure at
+# t/43-cli-extra-args.t); the batch path warns it per missing id and reports the failure at
 # the end.
 sub _not_found {
   my ($self, $id) = @_;

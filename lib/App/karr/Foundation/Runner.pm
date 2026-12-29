@@ -830,7 +830,7 @@ sub _match_error {
   # which is nearly all of it: index() over a whole transcript is a memory
   # scan, these patterns are not, and skipping one that cannot match costs a
   # single index instead of a full pass. A trigger that does not occur in what
-  # its own pattern matches would silently switch that pattern off, so t/152
+  # its own pattern matches would silently switch that pattern off, so t/31
   # checks the two against each other over the corpus.
   my $lc;
   for my $p ( @$patterns ) {

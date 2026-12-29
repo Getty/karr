@@ -466,7 +466,7 @@ sub _read_skill {
 # (App::karr::Role::BoardDiscovery/_build_git_root, which is why it may name
 # any directory inside that repository), while the project-local target here is
 # the current directory itself, repository or not: `karr skill` is board-less
-# and installing into a plain directory is a supported use, pinned by t/226.
+# and installing into a plain directory is a supported use, pinned by t/285.
 # Honouring --dir would have meant either refusing those installs or giving one
 # option two meanings that answer about different directories. `cd` is how you
 # install into another tree, and `karr init --claude-skill` is the command that

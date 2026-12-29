@@ -326,7 +326,7 @@ sub execute {
   # `updated` was stamped (App::karr::BoardStore/save_task_cas), an `edit` entry
   # was appended to the activity log, and stdout said "Updated task N" about a
   # card nothing had touched -- the same false signal `karr move` gave on a
-  # same-status move, and the effect t/153-falsy-option-values.t already names
+  # same-status move, and the effect t/273-edit-class-estimate-clear-due.t already names
   # as the bug for a value the length guards below discard (#231).
   #
   # A usage error (exit 2), where the same-status move is a success (exit 0),
