@@ -27,6 +27,30 @@ use warnings;
 # from TestKarr's subprocess path guards the same set rather than its own
 # working directory, which is the repository it is meant to work on.
 
+# k402: karr waits a second between its three sync attempts, in
+# Role::SyncLifecycle and in SyncGuard. A test against a dead or refusing
+# remote asserts the attempts and the verdict, not the waiting, so these two
+# callers -- and no other -- return at once and leave the seconds they asked
+# for in @TestSandbox::RETRY_PAUSES (t/56 pins it). Every other sleep, a
+# test's own included, stays real. Installed before anything compiles App::karr:
+# an override binds only code compiled after it, so a test loads its helper
+# before it uses an App::karr module. Through PERL5OPT (below) it holds in
+# every karr child as well.
+our @RETRY_PAUSES;
+
+BEGIN {
+    no warnings 'once';
+    # (;$) keeps the builtin's parsing for every sleep compiled after this.
+    *CORE::GLOBAL::sleep = sub (;$) {
+        my @seconds = @_;
+        if ( @seconds && caller() =~ /\AApp::karr::(?:SyncGuard|Role::SyncLifecycle)\z/ ) {
+            push @RETRY_PAUSES, $seconds[0];
+            return $seconds[0];
+        }
+        return @seconds ? CORE::sleep( $seconds[0] ) : CORE::sleep();
+    };
+}
+
 use Config ();
 use Cwd qw( abs_path getcwd );
 use File::Basename qw( dirname );

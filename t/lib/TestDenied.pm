@@ -56,6 +56,12 @@ END { allow($_) for @SCENES }
 # attribute does not stop git from creating and renaming files in a directory.
 sub can_deny { return $^O ne 'MSWin32' && $> != 0 }
 
+# The pristine origin.git, clone and HOME per seed count, built once per
+# process and copied for every scene (k402); no test ever sees the template
+# itself. MSWin32 has no cp and builds every scene afresh. The scenes of one
+# file therefore share their board-id and the seed cards' timestamps.
+my %TEMPLATE;
+
 # new_scene( seed => N ): origin.git (bare), clone a/ with a board that is on
 # the origin, N seed cards (default 0) published too. GIT_TRACE points at the
 # scene's log from here on, for this process and every karr child.
@@ -66,17 +72,59 @@ sub can_deny { return $^O ne 'MSWin32' && $> != 0 }
 # real git on every platform, whichever way karr started it.
 sub new_scene {
     my (%opt) = @_;
-    my $work = tempdir( CLEANUP => 1 );
-    my $s    = { work => $work, origin => "$work/origin.git", clone => "$work/a" };
-
     die 'no git binary on PATH' unless TestShell::find_exe('git');
-    $s->{log} = path("$work/git-calls.log");
+    my $seed = $opt{seed} // 0;
+    my $s    = _paths( tempdir( CLEANUP => 1 ) );
+
+    my $template = $^O eq 'MSWin32' ? undef : ( $TEMPLATE{$seed} //= _template($seed) );
 
     # No HOME config of the developer, no prompt a credential helper could open.
-    mkdir "$work/home";
-    $ENV{HOME}                = "$work/home";
+    $ENV{HOME}                = "$s->{work}/home";
     $ENV{GIT_TERMINAL_PROMPT} = 0;
-    $ENV{GIT_TRACE}           = $s->{log}->stringify;
+
+    if ($template) {
+        for my $part (qw( origin.git a home )) {
+            system( 'cp', '-Rp', "$template/$part", "$s->{work}/$part" ) == 0
+                or die "copy the scene template: $part";
+        }
+        # Before GIT_TRACE is set: the log starts with what the test does.
+        delete local $ENV{GIT_TRACE};
+        system( 'git', '-C', $s->{clone}, 'config', 'remote.origin.url', $s->{origin} ) == 0
+            or die 'git config remote.origin.url';
+    }
+
+    $ENV{GIT_TRACE} = $s->{log}->stringify;
+    _build_scene( $s, $seed ) unless $template;
+
+    push @SCENES, $s;
+    return $s;
+}
+
+sub _paths {
+    my ($work) = @_;
+    return {
+        work   => $work,
+        origin => "$work/origin.git",
+        clone  => "$work/a",
+        log    => path("$work/git-calls.log"),
+    };
+}
+
+# A scene directory nobody but new_scene's copy ever reads.
+sub _template {
+    my ($seed) = @_;
+    my $t = _paths( tempdir( CLEANUP => 1 ) );
+    local $ENV{HOME}                = "$t->{work}/home";
+    local $ENV{GIT_TERMINAL_PROMPT} = 0;
+    local $ENV{GIT_TRACE};
+    delete $ENV{GIT_TRACE};
+    _build_scene( $t, $seed );
+    return $t->{work};
+}
+
+sub _build_scene {
+    my ( $s, $seed ) = @_;
+    mkdir "$s->{work}/home";
 
     system( 'git', 'init', '-q', '--bare', $s->{origin} ) == 0 or die 'git init --bare';
     system("git clone -q '$s->{origin}' '$s->{clone}' 2>/dev/null");
@@ -84,15 +132,13 @@ sub new_scene {
     system( 'git', '-C', $s->{clone}, 'config', 'user.name',  'agent-a' );
 
     run( $s, 'init' )->{exit} == 0 or die 'karr init failed';
-    for my $n ( 1 .. ( $opt{seed} // 0 ) ) {
+    for my $n ( 1 .. $seed ) {
         run( $s, 'create', "seed $n" )->{exit} == 0 or die 'seed create failed';
     }
     # init pushes nothing; put the board on the origin so that what follows is
     # a change against a published board, not against an empty remote.
     run( $s, 'sync' )->{exit} == 0 or die 'karr sync failed';
-
-    push @SCENES, $s;
-    return $s;
+    return;
 }
 
 sub run {

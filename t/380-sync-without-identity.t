@@ -11,9 +11,10 @@ use File::Temp qw( tempdir );
 #
 # "No identity" has to hold for libgit2, not only for the git CLI: libgit2 finds
 # its global and XDG config through HOME / XDG_CONFIG_HOME and reads them once
-# per process. So the environment is replaced before anything is loaded, every
-# karr run is a fresh process, and the premise is asserted through karr's own
-# config reader before anything else.
+# per process. So the environment is replaced before anything is loaded, which
+# covers this process and its karr children alike, and the premise is asserted
+# through karr's own config reader, here and in a fresh process. One `sync
+# --push` stays a real bin/karr run. This has to stay a file of its own.
 BEGIN {
     require File::Temp;
     my $home = File::Temp::tempdir( CLEANUP => 1 );
@@ -24,14 +25,14 @@ BEGIN {
     $ENV{GIT_CONFIG_NOSYSTEM} = 1;
     delete @ENV{qw( EMAIL GIT_AUTHOR_EMAIL GIT_AUTHOR_NAME
         GIT_COMMITTER_EMAIL GIT_COMMITTER_NAME )};
-    $ENV{KARR_TEST_SUBPROC} = 1;
 }
 
 use lib 't/lib';
 use TestGit qw( require_git_c );
 use TestShell ();
 require_git_c();
-use TestKarr qw( run_karr );
+use TestKarr qw( run_karr run_karr_subproc );
+use App::karr::Git;
 
 my $work   = tempdir( CLEANUP => 1 );
 my $origin = "$work/origin.git";
@@ -57,6 +58,8 @@ sub config_seen_by_karr {
 for my $dir ( $alice, $bob ) {
     for my $method (qw( git_user_email git_user_name )) {
         my $seen = config_seen_by_karr( $dir, $method );
+        $seen = App::karr::Git->new( dir => $dir )->$method
+            unless length $seen;
         plan skip_all => "this machine's git config gives $method '$seen'"
             if length $seen;
     }
@@ -79,7 +82,11 @@ sub ok_run {
 # sync says what it does on STDERR; anything else there is a warning.
 sub sync_ok {
     my ( $dir, $identity, @argv ) = @_;
-    my $run = ok_run( $dir, 'sync', @argv );
+    return check_sync( ok_run( $dir, 'sync', @argv ), $identity, @argv );
+}
+
+sub check_sync {
+    my ( $run, $identity, @argv ) = @_;
     my $rest = $run->{stderr};
     $rest =~ s{^(?:Pulling|Pushing) refs/karr(?:-foundation)?/ (?:from|to) remote\.\.\.\r?\n}{}mg;
     is( $rest, '', "sync @argv warns about nothing" );
@@ -95,7 +102,9 @@ ok_run( $alice, 'init', '--name', 'No Identity' );
 subtest 'sync --push publishes' => sub {
     ok_run( $alice, 'create', '--title', 'First', '--local-only' );
     is( ref_oid( $origin, 'refs/karr/tasks/1/data' ), '', 'not published yet' );
-    sync_ok( $alice, $fallback, '--push' );
+    my $run = run_karr_subproc( $alice, 'sync', '--push' );    # a process of its own
+    is( $run->{exit}, 0, 'sync --push exits 0' ) or diag $run->{stderr};
+    check_sync( $run, $fallback, '--push' );
     isnt( ref_oid( $alice, 'refs/karr/tasks/1/data' ), '', 'card is local' );
     is( ref_oid( $origin, 'refs/karr/tasks/1/data' ),
         ref_oid( $alice, 'refs/karr/tasks/1/data' ), 'card reached the remote' );

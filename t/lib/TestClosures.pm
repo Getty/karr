@@ -25,7 +25,7 @@ use warnings;
 
 # Every karr process of a test run loads this, so it brings nothing else along:
 # Test::More (Test2 turns autoflush on for STDOUT and STDERR, which hides what
-# t/249 is about) and File::Temp are required only where they are used.
+# t/241 is about) and File::Temp are required only where they are used.
 use Exporter qw( import );
 use Git::Native::Remote;
 

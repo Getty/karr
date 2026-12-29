@@ -12,12 +12,13 @@ use warnings;
 # "END ... exit=143" and nothing said why. Because the can_read budget is
 # whole seconds, its wakeup can land up to a second before the alarm, so for
 # an agent still printing output this was a coin toss. A FreeBSD smoker
-# caught it in t/148-foundation-runner-child-leak.t, whose "cannot write"
+# caught it in the lost-log test (now in t/122-foundation-runner-errors.t),
+# whose "cannot write"
 # warning for the TIMEOUT line never came.
 #
 # This file takes the alarm out of the race: CORE::GLOBAL::alarm is replaced
 # before the Runner is compiled (an override binds only ops compiled after
-# it -- hence its own file, like t/122 and t/148-foundation-runner-child-leak),
+# it -- hence its own file, like t/122),
 # so the read loop's wall-clock deadline is the only thing that can end the
 # run below.
 our @ALARMS;

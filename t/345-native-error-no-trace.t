@@ -40,7 +40,7 @@ my @targets = (
 for my $t (@targets) {
     my ( $name, $url_for, $message, $class ) = @$t;
 
-    subtest "push failure, $name: message only" => sub {
+    subtest "push and pull failure, $name: message only" => sub {
         my $url = $url_for->();
         plan skip_all => "no local port / stand-in for $name" unless $url;
         my $s = new_scene( seed => 1 );
@@ -59,15 +59,10 @@ for my $t (@targets) {
         ok defined $last, 'a following list names the last push';
         no_trace( $l->{stderr}, 'list' );
         unlike $last // '', qr/\bcalled at\b|Trace/, 'the Last push reason is a short phrase';
-    };
 
-    subtest "pull failure, $name: message only" => sub {
-        my $url = $url_for->();
-        plan skip_all => "no local port / stand-in for $name" unless $url;
-        my $s = new_scene( seed => 1 );
+        # The same target as the fetch URL, for the pull direction.
         system( 'git', '-C', $s->{clone}, 'remote', 'set-url', 'origin', $url );
-
-        my $r = run( $s, 'sync', '--pull' );
+        $r = run( $s, 'sync', '--pull' );
         isnt $r->{exit}, 0, 'the pull failure is a failure';
         like $r->{stderr}, qr/git pull failed: /, 'stderr carries the pull failure';
         like $r->{stderr}, $message,              'with the transport message';

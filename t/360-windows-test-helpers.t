@@ -65,6 +65,19 @@ PERL
     }
 };
 
+# Before the subtests that load TestDenied, after which every child perl also
+# loads the sandbox guard.
+subtest 'capture_stdout, in memory and through a file' => sub {
+    require TestCapture;
+    for my $how ( 'memory', 'file' ) {
+        my $f = $how eq 'file';
+        TestCapture::capture_stdout( sub { print "hello\n"; system( $^X, '-e', 'print qq(child\n)' ) }, \my $out, $f );
+        like( $out, qr/\Ahello\n/, "$how: what the code printed is captured" );
+        eval { TestCapture::capture_stdout( sub { print "x"; die "boom\n" }, \my $o2, $f ) };
+        is( $@, "boom\n", "$how: a death is rethrown" );
+    }
+};
+
 # k361: pushes are counted from git's own GIT_TRACE file, not from a git shim on
 # PATH, which Perl's Win32 spawn never starts. The trace lines are what git
 # prints on every platform; Windows writes them with CRLF.
@@ -111,17 +124,6 @@ subtest 'a real push is seen by the trace' => sub {
     system( 'git', '-C', "$dir/c", '-c', 'user.name=a', '-c', 'user.email=a@b', 'commit', '-q', '--allow-empty', '-m', 'x' ) == 0 or die;
     system( 'git', '-C', "$dir/c", 'push', '-q', "$dir/o.git", 'HEAD:refs/heads/x' ) == 0 or die;
     is( TestDenied::pushes_in($log), 1, 'one push, though -C comes before it' );
-};
-
-subtest 'capture_stdout, in memory and through a file' => sub {
-    require TestCapture;
-    for my $how ( 'memory', 'file' ) {
-        my $f = $how eq 'file';
-        TestCapture::capture_stdout( sub { print "hello\n"; system( $^X, '-e', 'print qq(child\n)' ) }, \my $out, $f );
-        like( $out, qr/\Ahello\n/, "$how: what the code printed is captured" );
-        eval { TestCapture::capture_stdout( sub { print "x"; die "boom\n" }, \my $o2, $f ) };
-        is( $@, "boom\n", "$how: a death is rethrown" );
-    }
 };
 
 done_testing;

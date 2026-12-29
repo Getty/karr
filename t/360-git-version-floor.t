@@ -39,19 +39,17 @@ sub find_git {
 sub write_git_wrapper {
     my ($dir) = @_;
     my $wrapper = $dir->child('git');
-    $wrapper->spew_utf8( <<'PERL' );
-#!/usr/bin/env perl
-use strict;
-use warnings;
-
-if ( @ARGV == 1 && $ARGV[0] eq '--version' ) {
-    print 'git version '.($ENV{KARR_TEST_GIT_VERSION} // q{})."\n";
-    exit 0;
-}
-exit 129 if grep { $_ eq '--batch-all-objects' } @ARGV;
-exec { $ENV{KARR_TEST_REAL_GIT} } $ENV{KARR_TEST_REAL_GIT}, @ARGV;
-die 'exec git: '.$!;
-PERL
+    $wrapper->spew_utf8( <<'SH' );
+#!/bin/sh
+if [ "$#" -eq 1 ] && [ "$1" = --version ]; then
+    printf 'git version %s\n' "$KARR_TEST_GIT_VERSION"
+    exit 0
+fi
+for arg in "$@"; do
+    [ "$arg" = --batch-all-objects ] && exit 129
+done
+exec "$KARR_TEST_REAL_GIT" "$@"
+SH
     chmod 0755, "$wrapper" or BAIL_OUT("chmod $wrapper failed: $!");
     return;
 }

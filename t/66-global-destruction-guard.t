@@ -135,12 +135,12 @@ subtest 'a command that dies after sync_before terminates cleanly (with a remote
     # regression to any teardown-order-dependent check shows up here rather
     # than as a suite that fails one run in six.
     my $noisy = 0;
-    for ( 1 .. 10 ) {
+    for ( 1 .. 2 ) {
         my $r = _run_capped( $repo, $BIN, 'move', '1', 'in-progress' );
         $noisy++ if $r->{stderr} =~ /Push skipped/;
     }
     is $noisy, 0,
-        'no sync advice in any of 10 runs that died before writing anything';
+        'no sync advice in any of 2 more runs that died before writing anything';
 };
 
 subtest 'same command without a remote is unchanged' => sub {

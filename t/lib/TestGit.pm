@@ -5,7 +5,7 @@ use Test::More;
 use Exporter 'import';
 use TestEnv; # k288: scrub KARR_CLAIM before any test using this helper runs
 
-our @EXPORT_OK = qw( require_git_c git_at_least require_git_worktree );
+our @EXPORT_OK = qw( require_git_c git_at_least require_git_worktree short_deadline );
 
 # Call at the top of a test file (before use_ok / subtests).
 # Emits plan skip_all and exits if git < 2.4, karr's support floor.
@@ -34,5 +34,12 @@ sub require_git_worktree {
     chomp $raw;
     plan skip_all => "$raw has no worktrees (git worktree needs git 2.5)";
 }
+
+# For `local $App::karr::Git::CAS_DEADLINE = short_deadline();`. A lock nobody
+# will release is retried until the deadline and then reported, so a scene that
+# plants one shortens the wait; the outcome is the same, sooner (k402). Not for
+# a lock that clears during the retries, nor for a whole file: a loaded host
+# needs the full deadline for ordinary writes.
+sub short_deadline { return 0.3 }
 
 1;

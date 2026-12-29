@@ -4,6 +4,7 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 use Cwd ();
+use Config ();
 use lib Cwd::abs_path('lib');
 use TestGit qw( require_git_c );
 require_git_c();
@@ -22,8 +23,10 @@ use App::karr::CloneState;
 # it rewrites the refs the test names. Everything else goes through karr's
 # dispatch path against a bare origin made unwritable with chmod.
 
-plan skip_all => 'running as root or on MSWin32: the bare repository cannot be made read-only'
-    unless can_deny();
+# The denial scenes need a bare repository that can be made unwritable; the
+# message unit and the stale-push scenes further down do not.
+my $NO_DENY = can_deny() ? undef
+    : 'running as root or on MSWin32: the bare repository cannot be made read-only';
 
 my $LIB = Cwd::abs_path('lib');
 my $TL  = Cwd::abs_path('t/lib');
@@ -32,7 +35,7 @@ my $BIN = Cwd::abs_path('bin/karr');
 # Runs a block with SecondWriter loaded into every karr process it starts.
 sub with_second_writer {
     my ( $refs, $code, %more ) = @_;
-    local $ENV{PERL5LIB} = join ':', $LIB, $TL, grep { defined && length } $ENV{PERL5LIB};
+    local $ENV{PERL5LIB} = join $Config::Config{path_sep}, $LIB, $TL, grep { defined && length } $ENV{PERL5LIB};
     local $ENV{PERL5OPT} = join ' ', grep { defined && length } $ENV{PERL5OPT}, '-MSecondWriter', $more{opt};
     local $ENV{KARR_SECOND_WRITER_REFS} = $refs if defined $refs;
     local $ENV{KARR_SECOND_WRITER_MODE} = $more{mode} if defined $more{mode};
@@ -47,6 +50,7 @@ sub ref_exists {
 my $PART = qr/^Part of this command's change could not be taken back and is still in this clone, not on the remote: (.+?)\. This clone is now read-only for the board; the change stays here until this clone can write, then 'karr sync' publishes it\.$/m;
 
 subtest 'the card left by a second writer: it is named, not "Nothing was changed"' => sub {
+    plan skip_all => $NO_DENY if $NO_DENY;
     my $s = new_scene( seed => 1 );
     deny($s);
     reset_log($s);
@@ -70,6 +74,7 @@ subtest 'the card left by a second writer: it is named, not "Nothing was changed
 };
 
 subtest 'card and log left: both named, in that order' => sub {
+    plan skip_all => $NO_DENY if $NO_DENY;
     my $s = new_scene( seed => 1 );
     deny($s);
     my $r = with_second_writer( '/tasks/\d+/data\z|/log/', sub { run_subproc( $s, 'create', 'probe' ) } );
@@ -85,6 +90,7 @@ subtest 'card and log left: both named, in that order' => sub {
 };
 
 subtest 'nothing put back at all: "This command\'s change"' => sub {
+    plan skip_all => $NO_DENY if $NO_DENY;
     my $s = new_scene( seed => 1 );
     deny($s);
     my $r = with_second_writer( '.', sub { run_subproc( $s, 'create', 'probe' ) } );
@@ -100,6 +106,7 @@ subtest 'nothing put back at all: "This command\'s change"' => sub {
 };
 
 subtest 'a reset that throws leaves the ref the same way' => sub {
+    plan skip_all => $NO_DENY if $NO_DENY;
     my $s = new_scene( seed => 1 );
     deny($s);
     my $r = with_second_writer( '/tasks/\d+/data\z', sub { run_subproc( $s, 'create', 'probe' ) }, mode => 'throw' );
@@ -114,6 +121,7 @@ subtest 'a reset that throws leaves the ref the same way' => sub {
 };
 
 subtest 'older unpublished changes: "Also still only in this clone", without repeating a left name' => sub {
+    plan skip_all => $NO_DENY if $NO_DENY;
     my $s = new_scene( seed => 1 );
     # An older change that never reached the remote: card #2, local only.
     is run( $s, 'create', 'older', '--local-only' )->{exit}, 0, 'a local-only card (precondition)';
@@ -129,19 +137,6 @@ subtest 'older unpublished changes: "Also still only in this clone", without rep
     like $also // '', qr/#2/, 'it names the older card';
     unlike $also // '', qr/#3/, 'and does not repeat the left card';
     unlike $e, qr/^Still only in this clone/m, 'the plain "Still only" wording is not used beside a left ref';
-};
-
-subtest 'a full take-back keeps the old line' => sub {
-    my $s = new_scene( seed => 1 );
-    deny($s);
-    my $r = run( $s, 'create', 'probe' );
-    my $e = $r->{stderr};
-
-    is $r->{exit}, 1, 'exit 1';
-    like $e, qr/^Nothing was changed: this command's change was taken back, and this clone is now read-only for the board\. Run the command again once this clone can write\.$/m,
-        'the C1 line, verbatim';
-    unlike $e, qr/could not be taken back/, 'and nothing was left';
-    ok !ref_exists( $s, 'refs/karr/tasks/2/data' ), 'the card is gone';
 };
 
 # `already` (the clone was read-only before this denial) cannot be reached
@@ -166,6 +161,10 @@ subtest 'denial_message: left, already, and the line about older changes' => sub
     like $text, qr/^Still only in this clone, not on the remote: #3\.$/m, 'without a left ref it is the plain "Still"';
     like $text, qr/^Nothing was changed: this command's change was taken back/m, 'and "Nothing was changed" stays';
 };
+
+# The stale refusal counts as reported (k344, App::karr::CloneState/reported):
+# the lasting warning may not follow it in the same run.
+my $WARN = qr/^karr: (?:changes still not on the remote|this clone cannot write the board)/m;
 
 # ---------------------------------------------------------------------
 # The stale path: another clone changed the card between this command's pull
@@ -200,6 +199,7 @@ subtest 'stale, a ref the take-back left survives the pull: named, with the next
     like $e, qr/^Run the command again if it still applies\.$/m, 'and to run it again';
     unlike $e, qr/it was taken back here: this clone now holds the remote's version/, 'not the all-clear wording';
     ok ref_exists( $s, 'refs/karr/log/user/a%40karr.test' ), 'the log ref is still in the clone';
+    unlike $e, $WARN, 'no lasting warning after it';
 };
 
 subtest 'stale, the left ref is one the pull replaced: the old all-clear message' => sub {
@@ -213,12 +213,16 @@ subtest 'stale, the left ref is one the pull replaced: the old all-clear message
     unlike $e, qr/not all of it could be taken back/, 'without the new warning';
 };
 
-subtest 'stale, everything taken back: the old message too' => sub {
+subtest 'stale, everything taken back: the old message, older unpublished work named, no warning' => sub {
     my $s = stale_scene();
+    is run( $s, 'create', 'older', '--local-only' )->{exit}, 0, 'a local-only card (precondition)';
     my $r = stale_run( $s, '^$', 'edit', '1', '--title', 'from a' );
     is $r->{exit}, 1, 'exit 1';
     like $r->{stderr}, qr/Nothing this command wrote was published, and it was taken back here/, 'the old message';
     unlike $r->{stderr}, qr/not all of it could be taken back/, 'no new warning';
+    like $r->{stderr}, qr/^Saved in this clone, not on the remote: .*#2/m,
+        'the refusal names the still-unpublished card with the saved-here line';
+    unlike $r->{stderr}, $WARN, 'no lasting warning after it';
 };
 
 done_testing;

@@ -3,7 +3,7 @@ use strict;
 use warnings;
 use Test::More;
 use lib 't/lib';
-use TestGit qw( require_git_c );
+use TestGit qw( require_git_c short_deadline );
 require_git_c();
 use TestKarr qw( run_karr );
 use TestSandbox;
@@ -31,7 +31,7 @@ sub successful {
   return $r;
 }
 
-sub fixture {
+sub build_fixture {
   my $work = path( tempdir( CLEANUP => 1 ) );
   my ( $a, $b, $remote ) = map { $work->child($_)->stringify } qw( a b remote.git );
   system( 'git', 'init', '-q', '--bare', $remote ) == 0 or BAIL_OUT('bare init');
@@ -48,6 +48,20 @@ sub fixture {
   return ( $a, $b, $remote );
 }
 
+# k402: built once, copied for each subtest; MSWin32 has no cp.
+my $TEMPLATE;
+
+sub fixture {
+  return build_fixture() if $^O eq 'MSWin32';
+  $TEMPLATE //= path( ( build_fixture() )[0] )->parent->stringify;
+  my $work = path( tempdir( CLEANUP => 1 ) );
+  system( 'cp', '-Rp', "$TEMPLATE/.", "$work" ) == 0 or BAIL_OUT('copy the fixture');
+  my ( $a, $b, $remote ) = map { $work->child($_)->stringify } qw( a b remote.git );
+  system( 'git', '-C', $_, 'remote', 'set-url', 'origin', $remote ) == 0 or BAIL_OUT('set-url')
+    for $a, $b;
+  return ( $a, $b, $remote );
+}
+
 sub entries {
   my ( $repo ) = @_;
   my $r = successful( $repo, 'log', '--json', '--last', '100' );
@@ -59,7 +73,7 @@ sub entries {
 subtest 'offline and online edits survive repeated reconciliation' => sub {
   my ( $a, $b ) = fixture();
   successful( $a, 'edit', '1', '--title', 'FirstOffline', '--local-only' );
-  successful( $b, 'edit', '2', '--title', 'SecondOnline' );
+  successful( $b, 'edit', '2', '--title', 'OnlineFirst' );
   my $ga = App::karr::Git->new( dir => $a );
   my $gb = App::karr::Git->new( dir => $b );
   my ( $remote_oid ) = $gb->read_ref_with_oid($logref);
@@ -68,6 +82,11 @@ subtest 'offline and online edits survive repeated reconciliation' => sub {
   my ( $mirror_oid ) = $ga->read_ref_with_oid('refs/karr-remote/origin/log/agent/same%40example.test');
   is( $mirror_oid, $remote_oid, 'mirror still records the remote version before publication' );
   successful( $a, 'sync', '--pull' );
+
+  # A second remote append, after the first merge.
+  successful( $b, 'edit', '2', '--title', 'SecondOnline' );
+  my $second = successful( $a, 'sync', '--pull' );
+  unlike( $second->{stderr}, qr/conflict/i, 'changed remote is merged again' );
   successful( $a, 'sync' );
   successful( $b, 'sync' );
   successful( $a, 'sync' );
@@ -78,25 +97,6 @@ subtest 'offline and online edits survive repeated reconciliation' => sub {
     my $all = entries($repo);
     is( scalar( grep { $_->{action} eq 'create' } @$all ), 2, 'two shared creates, not duplicated' );
     is( scalar( grep { $_->{action} eq 'edit' && $_->{task_id} == 1 } @$all ), 1, 'offline edit exactly once' );
-    is( scalar( grep { $_->{action} eq 'edit' && $_->{task_id} == 2 } @$all ), 1, 'online edit exactly once' );
-  }
-};
-
-subtest 'a second pull after another remote append preserves the first merge' => sub {
-  my ( $a, $b ) = fixture();
-  successful( $a, 'edit', '1', '--title', 'Offline', '--local-only' );
-  successful( $b, 'edit', '2', '--title', 'OnlineFirst' );
-  my $first = successful( $a, 'sync', '--pull' );
-  unlike( $first->{stderr}, qr/conflict/i, 'first append merge is not parked' );
-  successful( $b, 'edit', '2', '--title', 'OnlineSecond' );
-  my $second = successful( $a, 'sync', '--pull' );
-  unlike( $second->{stderr}, qr/conflict/i, 'changed remote is merged again' );
-  successful( $a, 'sync' );
-  successful( $b, 'sync' );
-  for my $repo ( $a, $b ) {
-    my $all = entries($repo);
-    is( scalar( grep { $_->{action} eq 'create' } @$all ), 2, 'common creates remain exactly twice' );
-    is( scalar( grep { $_->{action} eq 'edit' && $_->{task_id} == 1 } @$all ), 1, 'offline edit appears once' );
     is( scalar( grep { $_->{action} eq 'edit' && $_->{task_id} == 2 } @$all ), 2, 'both remote edits appear once each' );
   }
 };
@@ -180,7 +180,12 @@ subtest 'a locked mirror cannot lose events on the next sync' => sub {
   my $lock = path($a)->child('.git')->child($mirror.'.lock');
   $lock->parent->mkpath;
   $lock->spew_utf8('');
-  my $blocked = cli( $a, 'sync', '--pull' );
+  my $blocked;
+  {
+    # Nobody releases this lock: the wait for it can be short (k402).
+    local $App::karr::Git::CAS_DEADLINE = short_deadline();
+    $blocked = cli( $a, 'sync', '--pull' );
+  }
   isnt( $blocked->{exit}, 0, 'locked mirror fails loudly' );
   like( $blocked->{stderr}, qr/mirror|lock/i, 'failure identifies the mirror or its lock' );
   my ( $after ) = $ga->read_ref_with_oid($mirror);

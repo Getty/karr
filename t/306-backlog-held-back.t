@@ -439,7 +439,7 @@ open my $fh, '>>', "$repo/hook-runs.log" or die $!;
 print {$fh} "hook\n";
 close $fh;
 PERL
-    return qq{$^X "$script"};
+    return qq{PERL5OPT=-MTestNoRepo $^X "$script"};
 }
 
 sub _runs {

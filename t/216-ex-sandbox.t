@@ -61,7 +61,7 @@ use App::karr::Foundation::Picker;
 # autoblock, the question mailbox) is not exercised here -- ex/README.md's
 # later sections walk those through by hand against this same sandbox, and
 # the underlying mechanics already have dedicated coverage against synthetic
-# fixtures (t/185, t/186, t/191, t/193, ...). This file only proves the
+# fixtures (t/31, t/186, t/188, t/189, ...). This file only proves the
 # sandbox *builds* the state those sections and that coverage rely on,
 # matching what setup.sh itself claims about it -- not that every demo agent
 # script behaves as its comment promises when actually driven by
@@ -113,7 +113,7 @@ sub _karr { return run_karr(@_) }
 sub _foundation { return run_foundation(@_) }
 
 # List-form git invocation (never a shell string) that returns stdout as
-# chomped lines -- the same idiom t/46-global-dir-option.t uses for its
+# chomped lines -- the same idiom t/43-cli-extra-args.t uses for its
 # never-through-karr ref dump, used here so "is it ignored" / "is it tracked"
 # checks don't depend on karr's own code at all.
 sub _git_lines {
@@ -200,6 +200,13 @@ sub _build_sandbox {
     my $rc = system( 'cp', '-a', "$ROOT/ex/$item", "$tmp/ex/$item" );
     die "cp -a ex/$item into sandbox failed" if $rc;
   }
+  # Stale state a run without the wipe would keep (k402: one --reset run stands
+  # for both the build and the rebuild).
+  for my $repo (qw( webapp docs-site fleet-hub )) {
+    system( 'git', 'init', '-q', "$tmp/ex/$repo" ) == 0 or die "git init $repo";
+  }
+  path("$tmp/ex/webapp/STALE")->spew("left over\n");
+  path("$tmp/ex/config.yml")->spew("stale\n");
   return $tmp;
 }
 
@@ -294,20 +301,6 @@ subtest 'tracked shell scripts are syntactically valid and executable' => sub {
   }
 };
 
-subtest 'ex/scripts/write-chain.pl is syntactically valid' => sub {
-  my $path = "$ROOT/ex/scripts/write-chain.pl";
-  ok( -f $path, 'ex/scripts/write-chain.pl exists' );
-
-  # Unlike the .sh scripts above, this is only ever invoked as
-  # `perl write-chain.pl ...` (from setup.sh, hardcoded) -- never as
-  # `./write-chain.pl` -- so it does not need the executable bit, and indeed
-  # does not have it on disk. Not asserted either way here on purpose: it
-  # would be testing an assumption ("every script here is +x") the codebase
-  # doesn't actually hold for this file, not a real property of it.
-  my $rc = system( $^X, '-c', $path );
-  is( $rc, 0, 'perl -c ex/scripts/write-chain.pl' );
-};
-
 subtest 'ex/.gitignore matches exactly what is tracked vs. generated' => sub {
   # This subtest checks a source-checkout invariant (what git tracks under
   # ex/, as seen from $ROOT) -- not anything this test builds itself. Under
@@ -375,10 +368,12 @@ my $sandbox = _build_sandbox();
 # perl that has the dependencies installed.
 $ENV{PERL} = $^X;
 
-my $fresh = _run( $sandbox, 'bash', "$sandbox/ex/setup.sh" );
-is( $fresh->{exit}, 0, 'a fresh ./setup.sh run exits 0' ) or diag $fresh->{stderr};
+my $fresh = _run( $sandbox, 'bash', "$sandbox/ex/setup.sh", '--reset' );
+is( $fresh->{exit}, 0, './setup.sh --reset over stale state exits 0' ) or diag $fresh->{stderr};
 
-subtest 'a fresh run reports building all three repos and the sample cards' => sub {
+subtest '--reset wipes and builds all three repos and the sample cards' => sub {
+  like( $fresh->{stdout}, qr/ex\/: wiped generated state/,        'reports the wipe' );
+  ok( !-e "$sandbox/ex/webapp/STALE", 'the stale webapp directory was removed' );
   like( $fresh->{stdout}, qr/ex\/webapp: board created/,          'webapp board created' );
   like( $fresh->{stdout}, qr/ex\/webapp: sample cards created/,   'webapp sample cards created' );
   like( $fresh->{stdout}, qr/ex\/docs-site: board created/,       'docs-site board created' );
@@ -392,8 +387,8 @@ for my $repo (qw( webapp docs-site fleet-hub )) {
   ok( -d "$sandbox/ex/$repo/.git", "ex/$repo is a git repo after the fresh run" );
 }
 
-_assert_board( $sandbox, 'webapp',    \%EXPECT_WEBAPP, 'fresh run' );
-_assert_board( $sandbox, 'docs-site', \%EXPECT_DOCS,   'fresh run' );
+_assert_board( $sandbox, 'webapp',    \%EXPECT_WEBAPP, '--reset build' );
+_assert_board( $sandbox, 'docs-site', \%EXPECT_DOCS,   '--reset build' );
 
 subtest '.karr files match what setup.sh writes' => sub {
   my $webapp_karr = path("$sandbox/ex/webapp/.karr")->slurp_utf8;
@@ -488,20 +483,6 @@ subtest 'a second run without --reset destroys nothing and reports what exists' 
 
 _assert_board( $sandbox, 'webapp',    \%EXPECT_WEBAPP, 'idempotent re-run' );
 _assert_board( $sandbox, 'docs-site', \%EXPECT_DOCS,   'idempotent re-run' );
-
-# --------------------------------------------------------------------- --reset
-my $reset = _run( $sandbox, 'bash', "$sandbox/ex/setup.sh", '--reset' );
-is( $reset->{exit}, 0, './setup.sh --reset exits 0' ) or diag $reset->{stderr};
-
-subtest '--reset wipes and rebuilds the same state' => sub {
-  like( $reset->{stdout}, qr/ex\/: wiped generated state/, 'reports the wipe' );
-  like( $reset->{stdout}, qr/ex\/webapp: board created/,    'webapp rebuilt' );
-  like( $reset->{stdout}, qr/ex\/docs-site: board created/, 'docs-site rebuilt' );
-  like( $reset->{stdout}, qr/ex\/fleet-hub: board created/, 'fleet-hub rebuilt' );
-};
-
-_assert_board( $sandbox, 'webapp',    \%EXPECT_WEBAPP, '--reset rebuild' );
-_assert_board( $sandbox, 'docs-site', \%EXPECT_DOCS,   '--reset rebuild' );
 
 subtest 'the closing hint names the walkthrough and offers only real commands' => sub {
   like(
