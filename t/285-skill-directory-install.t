@@ -822,8 +822,13 @@ subtest 'karr skill install/update through the CLI keep the inode' => sub {
     # A share dir of our own, ahead of everything else in @INC, so the run
     # reads a skill we control rather than an installed App::karr's (t/146 has
     # the long version of why this matters). The #285 layout: a directory
-    # with SKILL.md and references/ under it.
+    # with SKILL.md and references/ under it. It holds both shipped skills, so
+    # that neither is looked up in a checkout, which blib/ does not have.
     my $share_lib = path( tempdir( CLEANUP => 1 ) );
+    my $coord = "# coordination \x{2014} planted\n";
+    my $coord_dir = $share_lib->child(qw( auto share dist App-karr kanban-issues-karr-coordination ));
+    $coord_dir->mkpath;
+    $coord_dir->child('SKILL.md')->spew_utf8($coord);
     my $share_dir = $share_lib->child(qw( auto share dist App-karr kanban-issues-karr-ticket ));
     $share_dir->child('references')->mkpath;
     $share_dir->child('SKILL.md')->spew_utf8($NEW);
@@ -859,6 +864,8 @@ subtest 'karr skill install/update through the CLI keep the inode' => sub {
     my $reference = $installed->sibling('references/extra.md');
     ok( $reference->exists, 'update added the reference the target was missing (#285)' );
     is( $reference->slurp_utf8, $REF, 'with the shipped content' );
+    is( path($dir)->child('.claude/skills/kanban-issues-karr-coordination/SKILL.md')->slurp_utf8,
+        $coord, 'and the other skill came from the same share dir' );
 
     # A target whose SKILL.md is current and only lacks a reference: update
     # adds the reference and has no business touching SKILL.md at all -- its

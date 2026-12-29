@@ -506,11 +506,11 @@ subtest 'karr init --claude-skill, with nothing installed' => sub {
     system( 'git', '-C', $repo, 'config', 'user.email', 'test@example.com' );
     system( 'git', '-C', $repo, 'config', 'user.name',  'Test User' );
 
-    # In-process (k402), with the same failing File::ShareDir as the stub.
-    require File::ShareDir;
-    no warnings 'redefine';
-    local *File::ShareDir::dist_dir = sub { die "Failed to find share dir for dist 'App-karr'\n" };
-    my $r = TestKarr::run_karr( $repo, 'init', '--claude-skill' );
+    # A real child from $ROOT/lib, as above: the subject is the fallback of an
+    # App::karr loaded from a source tree. In-process it would be whichever one
+    # the test loaded -- under `make test` the one in blib/lib, with no share/
+    # beside it.
+    my $r = run_karr( $repo, stub_sharedir_lib(), 'init', '--claude-skill' );
 
     is( $r->{exit}, 0, 'it exits 0' ) or diag "stderr: $r->{stderr}";
     like( $r->{stdout}, qr/Installed Claude Code skill/, 'and reports the install' );
