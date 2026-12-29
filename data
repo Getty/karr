@@ -1,0 +1,52 @@
+---
+claimed_at: 2026-12-29T05:11:18Z
+claimed_by: k402-tests
+class: standard
+completed: 2026-12-29T05:11:18Z
+created: 2026-12-28T16:42:43Z
+id: 402
+priority: high
+started: 2026-12-28T17:38:29Z
+status: done
+tags:
+- tests
+- release
+title: Serial test suite exceeds cpanm's 1800 s test timeout
+updated: 2026-12-29T05:11:18Z
+---
+
+The 0.700 install check (cpanm --test-only, serial `make test`) was killed by cpanm's default 1800 s test timeout with 184 of 307 files done, all ok. No test hangs; the suite is too expensive in total. A user installing with cpanm on a comparable or slower machine hits the same limit.
+
+Measured on the 0.700 tarball, 16-core host under other load:
+- HARNESS_OPTIONS=j6: PASS, 307 files, 2415 tests, 796 s wall, 3048 s CPU. CPU alone is above 1800 s, so a serial run would not fit on an idle host of this speed either.
+- 249 test files in 0.602, 279 in 0.603, 307 in 0.700.
+- The 20 slowest files hold 2275 s of 4709 s summed wall time (j6): t/339 281 s, t/263 269 s, t/336 172 s, t/331 164 s, t/333 149 s, t/322 116 s, t/341 115 s, t/338 106 s, t/216 104 s, t/332 101 s.
+- Starting karr costs about 1.3 s CPU per process (235 modules loaded, spread widely, no single culprit).
+
+Workaround for the release: HARNESS_OPTIONS=j6 in the environment; it reaches cpanm through the install check. That does not help users.
+
+Options (not decided): run the most expensive files only under AUTHOR_TESTING; cut subprocess starts in them (in-process runner); lower startup cost by loading command classes lazily.
+
+Goal: serial `make test` stays well under 1800 s.
+
+2026-12-28 17:38 Direction chosen: speed the tests up instead of moving them to AUTHOR_TESTING. Prototype, in-process runner instead of one perl per karr call: t/331 88 s -> 9 s, t/333 89 s -> 23 s, t/263 156 s -> 14 s (2 subtests need a real subprocess), t/339 65 s in-process, t/336 needs subprocesses for its PERL5OPT second writer. The TestDenied reason for subprocesses (real STDERR) is obsolete since k335/k349. TestDenied users: 20 files, 1703 s of 4709 s; own open3 runners: 34 files, 1453 s.
+
+Test-only speedup, uncommitted in the tree (20 files under t/). TestKarr gained run_karr_subproc; TestDenied runs in-process (run_subproc for PERL5OPT scenes); expensive own-open3 files moved to run_karr. All 149 TestKarr/TestDenied users PASS at j4 (334 s wall, 1083 s CPU); converted files also PASS with KARR_TEST_SUBPROC=1 (t/285, t/302 needed PERL5LIB for that). Red checks in a scratch copy: t/248, t/263, t/330, t/339 go red. Summed wall of those 149 files 3563 s -> 1314 s (different load/parallelism, indicative only). Rough serial CPU estimate about 1800 s on this loaded host: NOT yet 'well under 1800'; needs a full serial measurement by the reviewer. Further levers: in-process karr-foundation runner (t/213, 201, foundation files), t/216 ex sandbox 104 s, t/282 47 s; lib: retry 'sleep 1' in SyncGuard.pm / Role/SyncLifecycle.pm costs ~36 s of t/339's 67 s -- a delay knob tests set to 0 would remove it; lazy command loading for startup.
+
+2026-12-28 18:16 Review of round 1: diff ok, full suite PASS at j6, 305 files, 2415 tests (same count as before), 403 s wall, 1843 s CPU (was 3048). Not yet safely below 1800 s serially, so back for round 2: in-process karr-foundation runner.
+
+Round 2 (uncommitted, t/ only). TestKarr gained run_foundation/run_foundation_stdin: runs bin/karr-foundation itself with do, under the exit override (no copied logic, no lib/bin change). Moved: 213, 201 (one real process kept per way out), 191, 334, 346, 347, 390-guarded (raced run stays a process), 216 list/status/dry-run. More karr runs in-process: 66/68 setup, 80, 252x2, 79, 279. 124/215 skip PPI for files with no non-ASCII byte. 282 pty reader now stops on EIO (48 s wall -> 2-4 s). 149 shortens CAS_DEADLINE where a lock is planted for good (31 s -> 11 s). 162 helper users + changed files PASS at j4 (396 s wall, 1136 s CPU at load ~23); 16 round-2 files PASS with KARR_TEST_SUBPROC=1. Red in a scratch copy: 201, 213, 124, 282. TARGET 1200 s CPU NOT REACHED: per-file measurements save roughly 300 s of 1843, so about 1550 s (estimate, full suite not run). In the way: every karr process costs ~1.4 s CPU on this host (all of App::karr loaded), every test file pays it at least once (300+ files), and what remains in processes is mostly what is under test (216 setup.sh, 66 runaway guard repeats, 336/339 injected code and retries, 369/370 sandbox guard, 380 fresh-process premise, fake agents). Needs lib/: lazy loading to cut startup, and a settable retry delay for the sleep 1 in SyncGuard.pm / Role/SyncLifecycle.pm (wall time).
+
+2026-12-28 19:18 Review of round 2: diff ok, no assertion lost, lib/ and bin/ untouched. Full serial run (prove -lr t/) PASS: 305 files, 2415 tests, 2073 s wall, 1798 s CPU at host load 11-20 (before: 3048 s CPU at j6). Goal NOT reached: serial run is still above 1800 s. The round 1+2 tree is fit to commit, the card stays open. Left: 273 s of waiting (wall minus CPU), partly `sleep 1` in SyncGuard/SyncLifecycle retries; the rest is spread over about 300 files, mostly module load (k403).
+
+2026-12-29 01:29 Maintainer asked to reduce the number of tests as well. Rounds 1+2 committed (d0e31e6, 882dbcb). Loading App::karr costs about 1.45 s in each of 292 files, about 420 s of a serial run. Next: read-only audit per domain for (a) duplicate subtests, each with the assertion that still covers it, (b) files to merge; then a test-writer applies it.
+
+2026-12-29 02:09 Phase 1 (t/lib) done, uncommitted: retry pauses skipped in TestSandbox (pinned in t/56), TestDenied scenes copied from a per-seed template, new TestNoRepo (cheap perl start that cannot open a repository) and TestAgent (mover), TestGit short_deadline. 75 helper-user test files green with -j4; 8 retry-heavy files serially 169 s -> 65 s. Lane phases follow.
+
+2026-12-29 03:44 Round 3 (fewer tests) reviewed: 305 -> 95 test files, 2415 -> 2266 counted tests. Serial run (prove -lr t/, host load 12-26): PASS, 1054 s wall, 894 s CPU (was 2073 s, before k402 about 3050 s CPU). Full j6 run on the exact candidate PASS, 243 s. Devel::Cover, lib/, old vs new suite: statements 9758 -> 9999, branches 4209 -> 4228, conditions 1811 -> 1813; four spots reached only by the old suite, none worth a test. Child processes are not counted by that comparison. Given up on purpose: first setup.sh run without --reset, 5 of 6 list rows in t/339, the pipe variant in t/370.
+
+2026-12-29 03:46 Committed: 614272a c61295c (suite 305 -> 95 files; comment and doc references). Serial run 1054 s wall, 894 s CPU, under cpanm's 1800 s. Startup cost stays in k403. No Changes entry. Not pushed.
+
+2026-12-29 04:57 Reopened: rehearsal of the release check (tarball from c61295c, serial cpanm --test-only) failed in two scenes, not on time (1511 s at host load about 40, 867 s CPU). t/80 "karr init --claude-skill, with nothing installed" and t/285 "karr skill install/update through the CLI keep the inode" rely on the fallback to share/ in the checkout, which does not exist for an App::karr loaded from blib/. Test-only problem from the in-process conversion.
+
+2026-12-29 05:11 Committed 87e29b4: the two scenes (t/80, t/285) no longer need share/ beside the loaded App::karr. Release check (cpanm --test-only on the tarball with these two files, HARNESS_OPTIONS=j6) verified by the reviewer: PASS, 97 files, 2266 tests, 863 s CPU. Not pushed.
