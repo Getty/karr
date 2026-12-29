@@ -1,7 +1,7 @@
 # ABSTRACT: karr-foundation chain executor -- picks a ready step, runs it, writes its state back
 
 package App::karr::Foundation::Executor;
-our $VERSION = '0.700';
+our $VERSION = '0.701';
 use Moo;
 use POSIX qw( strftime );
 use Sys::Hostname ();

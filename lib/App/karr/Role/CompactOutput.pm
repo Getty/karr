@@ -1,7 +1,7 @@
 # ABSTRACT: Role providing the --compact output option
 
 package App::karr::Role::CompactOutput;
-our $VERSION = '0.700';
+our $VERSION = '0.701';
 use Moo::Role;
 use MooX::Options;
 

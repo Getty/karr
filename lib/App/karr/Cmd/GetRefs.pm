@@ -1,7 +1,7 @@
 # ABSTRACT: Fetch helper payloads from a Git ref
 
 package App::karr::Cmd::GetRefs;
-our $VERSION = '0.700';
+our $VERSION = '0.701';
 use Moo;
 use MooX::Cmd;
 use MooX::Options (

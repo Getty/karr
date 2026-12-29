@@ -1,7 +1,7 @@
 # ABSTRACT: Show, set or clear whether this clone may write the board
 
 package App::karr::Cmd::Readonly;
-our $VERSION = '0.700';
+our $VERSION = '0.701';
 use Moo;
 use MooX::Cmd;
 use MooX::Options (

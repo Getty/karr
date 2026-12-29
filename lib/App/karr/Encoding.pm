@@ -1,7 +1,7 @@
 # ABSTRACT: The character/octet boundary for karr
 
 package App::karr::Encoding;
-our $VERSION = '0.700';
+our $VERSION = '0.701';
 use strict;
 use warnings;
 use Exporter qw( import );

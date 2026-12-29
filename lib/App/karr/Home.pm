@@ -1,7 +1,7 @@
 # ABSTRACT: The user's home directory, on Windows too
 
 package App::karr::Home;
-our $VERSION = '0.700';
+our $VERSION = '0.701';
 use strict;
 use warnings;
 use Exporter qw( import );
