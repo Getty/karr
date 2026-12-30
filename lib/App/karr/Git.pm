@@ -2257,9 +2257,10 @@ instead of overwriting it.
 # git 2.47 against a bare repository the user cannot write, a smart-HTTP
 # remote answering 401 and one answering 403, a closed port, an unresolvable
 # name over https and ssh. The hosting sites' wordings (GitHub, GitLab) are
-# the ones they print; a read-only local remote says "unable to create
-# temporary object directory" on git 2.47 and "insufficient permission" on the
-# gits before the quarantine directory.
+# the ones they print; a read-only local remote says "remote unpack failed:
+# unable to create temporary object directory" up to git 2.55, "remote unpack
+# failed: unable to start object transaction" from git 2.56 on, and
+# "insufficient permission" on the gits before the quarantine directory.
 #
 # Three things are kept out of "denied", because each would make a clone
 # read-only that can write (k333 review):
@@ -2291,9 +2292,10 @@ instead of overwriting it.
 # file or directory"). The read-only local remote lists every ref as refused
 # too, but for no reason of its own -- "unpacker error" when objects/ is
 # unwritable, "atomic transaction failed" (with --atomic) or "failed to update
-# ref" (without) when refs/ is -- which is what _push_reason_is_collateral
-# recognises; those leave the verdict to the text. Over libgit2's local
-# transport the same remote lists its refs as refused with the file error
+# ref" (without; "refs" from git 2.51 on, where one ref that cannot be locked
+# takes the whole push down) when refs/ is -- which is what
+# _push_reason_is_collateral recognises; those leave the verdict to the text.
+# Over libgit2's local transport the same remote lists its refs as refused with the file error
 # itself as the reason -- "failed to create locked file
 # '/srv/o.git/refs/karr/x.lock': Permission denied", or "failed to make
 # directory '/srv/o.git/refs/karr': Permission denied" when the directory is
@@ -2319,6 +2321,17 @@ instead of overwriting it.
 # is locked: Permission denied", and the CLI's fetch with "cannot open
 # '.git/FETCH_HEAD': Permission denied" -- 'other', because the remote never
 # said no. (The CLI push itself lands from a read-only clone.)
+#
+# git 2.56 moved the "unable to create temporary object directory" out of the
+# status the remote sends and onto receive-pack's stderr, as a bare "error:"
+# line above "error: remote unpack failed: unable to start object transaction".
+# Only the second line is asked for. The bare one names no side, and it does
+# not always arrive: a local or ssh remote's stderr reaches this clone, an
+# http one's stays in the server's log. The status is part of the protocol and
+# reaches every client. In receive-pack it has one cause, the same call that
+# failed behind the old wording: the quarantine directory under objects/ could
+# not be made. Neither wording carries the errno, so a full disk there reads
+# as denied too, on either side of git 2.56.
 my @PUSH_DENIED = (
     [ qr/marked as read only/i                    => 'the SSH key is read-only' ],
     [ qr/Write access to repository not granted/i => 'the credentials have no write access' ],
@@ -2341,7 +2354,7 @@ use constant PUSH_NATIVE_403_REASON =>
 
 # Matched line by line, and only on a line about the remote's files.
 my $PUSH_DENIED_FILES =
-    qr/insufficient permission|unable to create temporary object directory|Read-only file system|: Permission denied/i;
+    qr/insufficient permission|unable to create temporary object directory|remote unpack failed: unable to start object transaction|Read-only file system|: Permission denied/i;
 use constant PUSH_DENIED_FILES_REASON => "this user cannot write the remote repository's files";
 
 my $PUSH_RATE_LIMITED = qr/rate[ -]?limit|Too Many Requests|(?:returned error|status code): 429\b/i;

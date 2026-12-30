@@ -93,6 +93,32 @@ my @cases = (
       { rejected => [ { ref => 'refs/karr/x', reason => 'unpacker error' } ], remote_paths => ['/srv/o.git'] },
       denied => $FILES ],
 
+    [ 'cannot lock ref, "failed to update refs" (git 2.51 and newer)',
+      "remote: error: cannot lock ref 'refs/karr/x': Unable to create '/srv/o.git/./refs/karr/x.lock': Permission denied",
+      { rejected => [ { ref => 'refs/karr/x', reason => 'failed to update refs' } ], remote_paths => ['/srv/o.git'] },
+      denied => $FILES ],
+
+    # --- objects/ unwritable on git 2.56 (k405): the status line decides
+    [ 'git 2.56, local or ssh: the bare error line and the unpack status',
+      "error: unable to create temporary object directory\n"
+      . "error: remote unpack failed: unable to start object transaction\n"
+      . "error: failed to push some refs to '/srv/o.git'",
+      { rejected => [ { ref => 'refs/karr/x', reason => 'unpacker error' } ], remote_paths => ['/srv/o.git'] },
+      denied => $FILES ],
+    [ 'git 2.56, http: the unpack status alone',
+      "error: remote unpack failed: unable to start object transaction\n"
+      . "error: failed to push some refs to 'https://h/o.git'",
+      { rejected => [ { ref => 'refs/karr/x', reason => 'unpacker error' } ] }, denied => $FILES ],
+    [ 'the bare error line alone names no side: other',
+      "error: unable to create temporary object directory",
+      { remote_paths => ['/srv/o.git'] }, other => 'error: unable to create temporary object directory' ],
+    [ 'the same words on a remote: line, not the unpack status: other',
+      "remote: fatal: unable to start object transaction",
+      { remote_paths => ['/srv/o.git'] }, other => undef ],
+    [ 'another unpack failure is no denial: other',
+      "error: remote unpack failed: index-pack abnormal exit",
+      { rejected => [ { ref => 'refs/karr/x', reason => 'unpacker error' } ] }, other => undef ],
+
     # --- libgit2 on a local remote: only a line naming the remote's path counts
     [ 'libgit2 temp file, with the remote path: denied',
       "failed to create temporary file '/srv/o.git/objects/pack/pack_git2_x': Permission denied",
