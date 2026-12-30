@@ -1,0 +1,26 @@
+---
+class: standard
+completed: 2026-12-30T20:13:29Z
+created: 2026-12-30T19:42:09Z
+id: 404
+priority: high
+started: 2026-12-30T19:55:56Z
+status: done
+tags:
+- tests
+- windows
+- cpantesters
+title: 't/390 fails on MSWin32: winning OID keeps a CR, so 0.700 does not install
+  there'
+updated: 2026-12-30T20:13:37Z
+---
+
+CPAN Testers: App-karr 0.700 has 3 reports from MSWin32 (perl 5.24.4, 5.42.3 twice), all FAIL, all with only this failure. Reports 17547224-03cf-11f2-b0ed-ad1e7597cd0e, 1ce4a2ea-03cf-11f2-b0ed-ad1e7597cd0e, d58b526b-71f9-1014-bd57-a83f59901722 (readable at https://api.cpantesters.org/v3/report/GUID).
+
+Test bug, not a product bug. In t/390-foundation-guarded-push.t the FoundationRace hook writes winning-oid through a text-mode handle (CRLF on Windows); race_foundation reads it with slurp_utf8 (raw) and chomps, which leaves the CR. The subtest "competing answers cannot silently replace a published answer" then compares OID with OID+CR. Reproduced on Linux by writing through :crlf.
+
+Fix: strip the whole line ending (or write the file raw). Check the other files which the hook writes and the test reads for the same pattern.
+
+race_foundation strips the whole line ending from the winning OID. Red with a :crlf layer on the hook, green after. Not run on MSWin32.
+
+2026-12-30 20:13 Committed as bf77fc7 on main (not pushed). Still not run on MSWin32.
