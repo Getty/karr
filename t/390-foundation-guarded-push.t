@@ -244,7 +244,7 @@ sub race_foundation {
   BAIL_OUT('racing command did not run') unless $marker->exists;
   is( $marker->slurp_utf8, '0', 'the competing CLI succeeded' );
   my $winning_oid = $base->child('winning-oid')->slurp_utf8;
-  chomp $winning_oid;
+  $winning_oid =~ s/\s+\z//;  # a CR too: the hook writes in text mode
   return ( $result, $winning_oid );
 }
 
