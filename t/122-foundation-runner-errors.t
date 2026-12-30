@@ -23,11 +23,13 @@ use Test::More;
 # through IPC::Open3.
 our $FORK_FAILS;      # a package variable so the subtest below can localize it
 our $LAST_CHILD_PID;  # ditto: how the parent below finds the real child to reap
+our $AFTER_FORK;      # ditto: run in the parent before fork returns to the caller
 BEGIN {
     *CORE::GLOBAL::fork = sub {
         return undef if $FORK_FAILS;
         my $pid = CORE::fork();
         $LAST_CHILD_PID = $pid if $pid;    # true only in the parent; child sees 0
+        $AFTER_FORK->() if $pid && $AFTER_FORK;
         return $pid;
     };
 }
@@ -197,6 +199,17 @@ subtest 'a log lost mid-run does not cost the agent its SIGTERM and its reap' =>
     my $cmd  = 'rm -f .karr.log; mkdir .karr.log; exec sleep 30';
 
     local $K402::T122::LAST_CHILD_PID;
+    # max_runtime counts from the moment fork returns in the parent, and a slow
+    # host can spend all of it before the shell has touched the log -- which
+    # leaves the log intact and nothing to test. So the parent is held in fork
+    # until the agent has replaced it: the deadline then runs against an agent
+    # that is known to be hanging over a broken log. Bounded, so an agent that
+    # never gets there fails the assertions below instead of hanging the file.
+    local $K402::T122::AFTER_FORK = sub {
+        my $give_up = time + 60;
+        select undef, undef, undef, 0.02
+            until -d "$repo/.karr.log" || time >= $give_up;
+    };
     my @warnings;
     my $ok = do {
         local $SIG{__WARN__} = sub { push @warnings, $_[0] };

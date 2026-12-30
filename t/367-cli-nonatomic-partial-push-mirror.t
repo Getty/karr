@@ -28,7 +28,8 @@ require_git_c();
     local $App::karr::Git::WRITES = 0;
 
 use Test::More;
-use TestDenied qw( new_scene run reset_log karr_config can_deny );
+use TestDenied qw( new_scene run allow reset_log refs_dump karr_config can_deny );
+use File::Temp qw( tempdir );
 use Path::Tiny qw( path );
 use App::karr::Git;
 
@@ -72,6 +73,51 @@ sub push_kinds {
     my @pushes = grep { /\btrace: built-in: git '?push'?(?:\s|$)/ }
         ( $s->{log}->exists ? $s->{log}->lines_raw : () );
     return [ scalar( grep { /--atomic/ } @pushes ), scalar( grep { !/--atomic/ } @pushes ) ];
+}
+
+# What this git does with a push without --atomic when the remote cannot lock
+# one of the refs (k405). Up to 2.50 receive-pack commits ref by ref and the
+# others land ('partly'); from 2.51 on it commits them in one batch, and a
+# failed lock takes all of them down ('none').
+#
+# Asked of plain git in a repository of its own, never of karr or its origin,
+# so a karr that lost a landed ref cannot pick the expectation it is held to.
+# Anything but these two outcomes dies.
+sub landing_beside_unlockable {
+    my ($shape) = @_;    # 'lock': the ref exists; 'directory': it is new
+    delete local $ENV{GIT_TRACE};
+    my $work = tempdir( CLEANUP => 1 );
+    my ( $o, $c ) = ( "$work/o.git", "$work/c" );
+    system( 'git', 'init', '-q', '--bare', $o ) == 0 or die 'git init --bare';
+    system( 'git', 'init', '-q', $c ) == 0 or die 'git init';
+    my $tree = `git -C '$c' hash-object -w -t tree /dev/null`;
+    chomp $tree;
+    my ( $old, $new ) = map {
+        my $oid = `git -C '$c' -c user.name=p -c user.email=p\@karr.test commit-tree $tree -m $_`;
+        chomp $oid;
+        $oid;
+    } qw( old new );
+
+    my $free    = 'refs/karr/log/probe';
+    my $blocked = 'refs/karr/tasks/' . ( $shape eq 'lock' ? 1 : 2 ) . '/data';
+    my $push    = sub {
+        my ( $oid, @refs ) = @_;
+        my $out = `git -C '$c' push --porcelain '$o' @{[ map { "+$oid:$_" } @refs ]} 2>/dev/null`;
+        return ( $? >> 8, $out );
+    };
+    my ($seeded) = $push->( $old, $free, 'refs/karr/tasks/1/data' );
+    die 'probe: a push of both refs to a writable remote failed' if $seeded;
+
+    my $before = rev( $o, $blocked );
+    system( 'chmod', '-R', 'a-w', "$o/refs/karr/tasks" );
+    my ( $exit, $out ) = $push->( $new, $free, $blocked );
+    system( 'chmod', '-R', 'u+w', "$o/refs/karr/tasks" );
+
+    die "probe: the unwritable ref was written\n$out" if !$exit || rev( $o, $blocked ) ne $before;
+    return 'partly' if rev( $o, $free ) eq $new;
+    die "probe: neither ref landed, but not for the failed batch\n$out"
+        unless 2 == ( () = $out =~ /^!.*\(failed to update refs\)$/mg );
+    return 'none';
 }
 
 subtest 'a card refused by the update hook, next-id and log landed' => sub {
@@ -177,14 +223,19 @@ subtest 'a stale ref and a fresh one: the fresh one landed and is mirrored' => s
 
 # The k347 shape without --atomic: the remote's ref store cannot create the
 # card's directory, so the card fails with "unable to create directory" and the
-# push stays the 'other' failure k347 made it -- but next-id and the log entry
-# landed beside it, and those are mirrored all the same.
-subtest 'a card the remote cannot create a directory for, the rest landed' => sub {
+# push stays the 'other' failure k347 made it. Where git lands the rest,
+# next-id and the log entry are on the remote and mirrored all the same; where
+# it lands nothing, the mirror stays put and all three are named as unpublished.
+subtest 'a card the remote cannot create a directory for: the mirror holds what landed' => sub {
     plan skip_all => 'running as root or on MSWin32: the bare repository cannot be made read-only'
         unless can_deny();
     my $s = new_scene( seed => 1 );
     my ( $o, $c ) = @{$s}{qw( origin clone )};
     no_atomic($s);
+    my $landing = landing_beside_unlockable('directory');
+    note "a push beside a ref that cannot be locked lands: $landing";
+    my $origin_before = refs_dump($o);
+    my $mirror_before = refs_dump( $c, 'refs/karr-remote/origin' );
     system( 'chmod', '-R', 'a-w', "$o/refs/karr/tasks" );
 
     my $r = run( $s, 'create', 'probe' );
@@ -193,29 +244,57 @@ subtest 'a card the remote cannot create a directory for, the rest landed' => su
     is $r->{exit}, 1, 'karr create ends with exit 1';
     like $r->{stderr}, qr/unable to create directory/, 'the remote diagnostic is kept';
     is karr_config($s)->{'karr.lastpushfailure'}, 'other', "the verdict stays 'other' (k347)";
-    is rev( $o, 'refs/karr/meta/next-id' ), rev( $c, 'refs/karr/meta/next-id' ),
-        'next-id reached the origin';
-    is rev( $c, 'refs/karr-remote/origin/meta/next-id' ), rev( $c, 'refs/karr/meta/next-id' ),
-        'and the mirror holds it';
-    is_deeply [ sort keys %{ App::karr::Git->new( dir => $c )->unpublished_refs('origin') } ],
-        ['refs/karr/tasks/2/data'], 'unpublished_refs names only the card ref';
-    like $r->{stderr}, qr/^Saved in this clone, not on the remote: #2\. /m,
-        'the saved-here line names #2 alone';
+    ok !exists karr_config($s)->{'karr.readonly'}, 'the clone stays writable';
+    is rev( $o, 'refs/karr/tasks/2/data' ), '', 'the card did not reach the origin';
+    my $unpublished = [ sort keys %{ App::karr::Git->new( dir => $c )->unpublished_refs('origin') } ];
+
+    if ( $landing eq 'partly' ) {
+        is rev( $o, 'refs/karr/meta/next-id' ), rev( $c, 'refs/karr/meta/next-id' ),
+            'next-id reached the origin';
+        is_deeply log_refs($o), log_refs($c), 'the activity log reached the origin';
+        is rev( $c, 'refs/karr-remote/origin/meta/next-id' ), rev( $c, 'refs/karr/meta/next-id' ),
+            'and the mirror holds it';
+        is_deeply $unpublished, ['refs/karr/tasks/2/data'], 'unpublished_refs names only the card ref';
+        like $r->{stderr}, qr/^Saved in this clone, not on the remote: #2\. /m,
+            'the saved-here line names #2 alone';
+    }
+    else {
+        is refs_dump($o), $origin_before, 'nothing reached the origin';
+        is refs_dump( $c, 'refs/karr-remote/origin' ), $mirror_before,
+            'and the mirror claims nothing new';
+        is_deeply $unpublished,
+            [ sort( keys %{ log_refs($c) }, 'refs/karr/meta/next-id', 'refs/karr/tasks/2/data' ) ],
+            'unpublished_refs names the card, the log and next-id';
+        like $r->{stderr}, qr/^Saved in this clone, not on the remote: #2, log, next-id\. /m,
+            'the saved-here line names all three';
+    }
+
+    # Either way the next sync sends the rest, under expectations that hold.
+    allow($s);
+    my $sync = run( $s, 'sync' );
+    is $sync->{exit}, 0, 'once the remote is writable, karr sync succeeds' or diag $sync->{stderr};
+    is refs_dump($o), refs_dump($c), 'the origin and the clone hold the same board';
+    is_deeply( App::karr::Git->new( dir => $c )->unpublished_refs('origin'), {},
+        'nothing is left unpublished' );
 };
 
 # A denial is the exception: the command's change is taken back, and a mirror
 # that claimed the refs which landed beside the refused one would make the
 # next push rewind them on the remote. Here the card's own directory is
 # read-only, so its lock file cannot be created ("Permission denied", the
-# remote's files: denied) while the log entry lands. The mirror stays where it
-# was, agreeing with the taken-back clone; the next pull adopts the log entry.
-subtest 'denied with a landed log entry: nothing mirrored, nothing to rewind' => sub {
+# remote's files: denied) while the log entry lands, where git lands it. The
+# mirror stays where it was, agreeing with the taken-back clone; the next pull
+# adopts a landed log entry.
+subtest 'denied beside a log entry that may land: nothing mirrored, nothing to rewind' => sub {
     plan skip_all => 'running as root or on MSWin32: the bare repository cannot be made read-only'
         unless can_deny();
     my $s = new_scene( seed => 1 );
     my ( $o, $c ) = @{$s}{qw( origin clone )};
     no_atomic($s);
     my $log_before = log_refs($c);
+    my $landing = landing_beside_unlockable('lock');
+    note "a push beside a ref that cannot be locked lands: $landing";
+    my $origin_before = refs_dump($o);
     system( 'chmod', '-R', 'a-w', "$o/refs/karr/tasks" );
 
     my $r = run( $s, 'edit', '1', '--title', 'renamed' );
@@ -224,7 +303,12 @@ subtest 'denied with a landed log entry: nothing mirrored, nothing to rewind' =>
     is $r->{exit}, 1, 'karr edit ends with exit 1';
     is karr_config($s)->{'karr.readonly'}, 'denied', 'the push was denied';
     my ($log_ref) = keys %$log_before;
-    isnt rev( $o, $log_ref ), $log_before->{$log_ref}, 'the log entry did reach the origin';
+    if ( $landing eq 'partly' ) {
+        isnt rev( $o, $log_ref ), $log_before->{$log_ref}, 'the log entry did reach the origin';
+    }
+    else {
+        is refs_dump($o), $origin_before, 'nothing reached the origin';
+    }
     is_deeply log_refs($c), $log_before, 'the clone took its log entry back';
     my $log = log_refs($c);
     for my $ref ( sort keys %$log ) {

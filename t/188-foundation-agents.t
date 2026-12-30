@@ -993,7 +993,7 @@ subtest 'the hook is told where it is and nothing else' => sub {
   like $line, qr/\bprompt=\[\]/,
     'and no prompt -- the prompt is the agent instruction, and the hook is '
     . 'not an agent';
-  like $line, qr{\bcwd=\Q$repo\E}, 'it runs in the board it drained';
+  like $line, qr{\bcwd=\Q@{[ path($repo)->realpath ]}\E}, 'it runs in the board it drained';
 };
 
 # ---------------------------------------------------------------------------

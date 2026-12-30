@@ -8,6 +8,10 @@ use Test::More;
 use lib 't/lib';
 use TestGit ();    # each git part skips itself; the rest runs without git
 
+# Every temp dir here is resolved (realpath): karr reports paths under its
+# resolved working directory, and the temp dir may sit behind a symlink (macOS
+# has /var -> /private/var).
+
 #### from t/285-skill-directory-install.t ####
 {
   package T285;
@@ -70,7 +74,7 @@ my %TICKET = (
 
 # A lib dir whose auto/share/dist/App-karr/ holds the shipped sets above, to
 # go in front of @INC in every run below.
-my $SHARE_LIB = path( tempdir( CLEANUP => 1 ) );
+my $SHARE_LIB = path( tempdir( CLEANUP => 1 ) )->realpath;
 {
     my %sets = ( 'kanban-issues-karr-coordination' => \%SHIPPED,
                  'kanban-issues-karr-ticket'       => \%TICKET );
@@ -113,14 +117,14 @@ sub is_installed_set {
 }
 
 sub fresh_install {
-    my $dir = tempdir( CLEANUP => 1 );
+    my $dir = path( tempdir( CLEANUP => 1 ) )->realpath;
     my $r = run_karr( $dir, 'skill', 'install', '--agent', 'claude-code' );
     is( $r->{exit}, 0, 'install exits 0' ) or diag "stderr: $r->{stderr}";
     return $dir;
 }
 
 subtest 'install writes SKILL.md and every reference' => sub {
-    my $dir = tempdir( CLEANUP => 1 );
+    my $dir = path( tempdir( CLEANUP => 1 ) )->realpath;
     my $r = run_karr( $dir, 'skill', 'install', '--agent', 'claude-code', '--json' );
     is( $r->{exit}, 0, 'install exits 0' ) or diag "stderr: $r->{stderr}";
 
@@ -225,7 +229,7 @@ subtest 'a file in the target that is not shipped survives update' => sub {
 };
 
 subtest 'not installed stays keyed on SKILL.md' => sub {
-    my $dir    = tempdir( CLEANUP => 1 );
+    my $dir    = path( tempdir( CLEANUP => 1 ) )->realpath;
     my $target = target_dir($dir);
     # References without a SKILL.md: not an install, whatever is under it.
     $target->child('references')->mkpath;
@@ -265,7 +269,7 @@ subtest 'install --force rewrites everything; without it, nothing' => sub {
 };
 
 subtest 'init --claude-skill writes the references too' => sub {
-    my $repo = tempdir( CLEANUP => 1 );
+    my $repo = path( tempdir( CLEANUP => 1 ) )->realpath;
     system( 'git', 'init', '-q', $repo ) == 0
         or plan skip_all => 'git init failed';
     system( 'git', '-C', $repo, 'config', 'user.email', 'test@example.com' );
@@ -336,7 +340,7 @@ my %SHIPPED = (
     },
 );
 
-my $SHARE_LIB = path( tempdir( CLEANUP => 1 ) );
+my $SHARE_LIB = path( tempdir( CLEANUP => 1 ) )->realpath;
 for my $name (@PAIR) {
     my $share = $SHARE_LIB->child( qw( auto share dist App-karr ), $name );
     for my $rel ( sort keys %{ $SHIPPED{$name} } ) {
@@ -364,7 +368,7 @@ sub retired_dir { skills_base( $_[0] )->child($RETIRED) }
 # A target holding what an earlier release installed: the retired skill, with
 # a reference under it, and nothing of the pair.
 sub old_install {
-    my $dir = path( tempdir( CLEANUP => 1 ) );
+    my $dir = path( tempdir( CLEANUP => 1 ) )->realpath;
     my $old = retired_dir($dir);
     $old->child('references')->mkpath;
     $old->child('SKILL.md')->spew_utf8("---\nname: $RETIRED\n---\n# the old single skill\n");
@@ -457,7 +461,7 @@ subtest 'update, plain output, names the removal' => sub {
 };
 
 subtest 'update leaves an agent with none of them alone' => sub {
-    my $dir = path( tempdir( CLEANUP => 1 ) );
+    my $dir = path( tempdir( CLEANUP => 1 ) )->realpath;
     skills_base($dir)->child('something-else')->mkpath;
     my $u = run_karr( $dir, 'skill', 'update', '--agent', 'claude-code' );
     is( $u->{exit}, 0, 'update exits 0' );
@@ -491,7 +495,7 @@ subtest 'install writes the pair and removes the retired directory' => sub {
 subtest 'a hardlinked retired skill loses only this link' => sub {
     my $dir   = old_install();
     my $old   = retired_dir($dir)->child('SKILL.md');
-    my $other = path( tempdir( CLEANUP => 1 ) )->child('SKILL.md');
+    my $other = path( tempdir( CLEANUP => 1 ) )->realpath->child('SKILL.md');
     plan skip_all => 'filesystem does not support hardlinks' unless link( "$old", "$other" );
     my $content = $other->slurp_utf8;
 
@@ -504,8 +508,8 @@ subtest 'a hardlinked retired skill loses only this link' => sub {
 };
 
 subtest 'a symlinked retired directory is unlinked, not emptied' => sub {
-    my $dir  = path( tempdir( CLEANUP => 1 ) );
-    my $real = path( tempdir( CLEANUP => 1 ) )->child($RETIRED);
+    my $dir  = path( tempdir( CLEANUP => 1 ) )->realpath;
+    my $real = path( tempdir( CLEANUP => 1 ) )->realpath->child($RETIRED);
     $real->mkpath;
     $real->child('SKILL.md')->spew_utf8("# kept elsewhere\n");
     skills_base($dir)->mkpath;
@@ -616,7 +620,7 @@ sub linked_pair {
 subtest 'the premise: spew_utf8 really does rehome the inode' => sub {
     # Without this, the test below could pass against a broken implementation
     # on a system where the hazard does not exist at all.
-    my $dir = tempdir( CLEANUP => 1 );
+    my $dir = path( tempdir( CLEANUP => 1 ) )->realpath;
     my ( $primary, $secondary ) = linked_pair( $dir, $OLD );
     plan skip_all => 'filesystem does not support hardlinks' unless $primary;
 
@@ -632,7 +636,7 @@ subtest 'the premise: spew_utf8 really does rehome the inode' => sub {
 };
 
 subtest '_write_skill keeps the inode, so every link in the chain updates' => sub {
-    my $dir = tempdir( CLEANUP => 1 );
+    my $dir = path( tempdir( CLEANUP => 1 ) )->realpath;
     my ( $primary, $secondary ) = linked_pair( $dir, $OLD );
     plan skip_all => 'filesystem does not support hardlinks' unless $primary;
 
@@ -662,7 +666,7 @@ subtest '_write_skill keeps the inode, so every link in the chain updates' => su
 };
 
 subtest 'the content is encoded exactly once' => sub {
-    my $dir  = tempdir( CLEANUP => 1 );
+    my $dir  = path( tempdir( CLEANUP => 1 ) )->realpath;
     my $file = path($dir)->child('SKILL.md');
 
     App::karr::Cmd::Skill->new->_write_skill( $file, $NEW );
@@ -678,7 +682,7 @@ subtest 'the content is encoded exactly once' => sub {
 };
 
 subtest 'a target that does not exist yet is still created' => sub {
-    my $dir  = tempdir( CLEANUP => 1 );
+    my $dir  = path( tempdir( CLEANUP => 1 ) )->realpath;
     my $file = path($dir)->child('deep/skills/kanban-issues-karr-ticket/SKILL.md');
 
     ok( !$file->exists, 'nothing there to begin with' );
@@ -691,7 +695,7 @@ subtest 'a target that does not exist yet is still created' => sub {
 };
 
 subtest 'a symlinked target is written through, and stays a symlink' => sub {
-    my $dir  = tempdir( CLEANUP => 1 );
+    my $dir  = path( tempdir( CLEANUP => 1 ) )->realpath;
     my $real = path($dir)->child('real/SKILL.md');
     $real->parent->mkpath;
     $real->spew_utf8($OLD);
@@ -719,7 +723,7 @@ subtest 'a read-only target is still updated, and a broken chain is reported' =>
     plan skip_all => 'running as root: a read-only file is still writable'
         if $> == 0;
 
-    my $dir = tempdir( CLEANUP => 1 );
+    my $dir = path( tempdir( CLEANUP => 1 ) )->realpath;
     my ( $primary, $secondary ) = linked_pair( $dir, $OLD );
     plan skip_all => 'filesystem does not support hardlinks' unless $primary;
     chmod 0444, "$primary" or plan skip_all => "cannot chmod the target: $!";
@@ -750,7 +754,7 @@ subtest 'a read-only target with no other links warns about nothing' => sub {
     plan skip_all => 'running as root: a read-only file is still writable'
         if $> == 0;
 
-    my $dir  = tempdir( CLEANUP => 1 );
+    my $dir  = path( tempdir( CLEANUP => 1 ) )->realpath;
     my $file = path($dir)->child('SKILL.md');
     $file->spew_utf8($OLD);
     chmod 0444, "$file" or plan skip_all => "cannot chmod the target: $!";
@@ -771,7 +775,7 @@ subtest 'an unwritable directory is still a clean one-line error' => sub {
     plan skip_all => 'running as root: an unwritable directory is still writable'
         if $> == 0;
 
-    my $dir = tempdir( CLEANUP => 1 );
+    my $dir = path( tempdir( CLEANUP => 1 ) )->realpath;
     my $sub = path($dir)->child('skills');
     $sub->mkpath;
     chmod 0500, "$sub" or plan skip_all => "cannot chmod the directory: $!";
@@ -791,7 +795,7 @@ subtest 'an unwritable directory is still a clean one-line error' => sub {
 };
 
 subtest '_write_skill_files writes a whole set, each file in place' => sub {
-    my $dir = tempdir( CLEANUP => 1 );
+    my $dir = path( tempdir( CLEANUP => 1 ) )->realpath;
     my ( $primary, $secondary ) = linked_pair( $dir, $OLD );
     plan skip_all => 'filesystem does not support hardlinks' unless $primary;
 
@@ -817,14 +821,14 @@ subtest '_write_skill_files writes a whole set, each file in place' => sub {
 };
 
 subtest 'karr skill install/update through the CLI keep the inode' => sub {
-    my $dir = tempdir( CLEANUP => 1 );
+    my $dir = path( tempdir( CLEANUP => 1 ) )->realpath;
 
     # A share dir of our own, ahead of everything else in @INC, so the run
     # reads a skill we control rather than an installed App::karr's (t/146 has
     # the long version of why this matters). The #285 layout: a directory
     # with SKILL.md and references/ under it. It holds both shipped skills, so
     # that neither is looked up in a checkout, which blib/ does not have.
-    my $share_lib = path( tempdir( CLEANUP => 1 ) );
+    my $share_lib = path( tempdir( CLEANUP => 1 ) )->realpath;
     my $coord = "# coordination \x{2014} planted\n";
     my $coord_dir = $share_lib->child(qw( auto share dist App-karr kanban-issues-karr-coordination ));
     $coord_dir->mkpath;
@@ -935,7 +939,7 @@ use JSON::MaybeXS qw( decode_json );
 # into one of them: `skill install` creates files, and none of them may ever
 # land in the developer's own tree or home.
 
-my $tmp  = path( tempdir( CLEANUP => 1 ) );
+my $tmp  = path( tempdir( CLEANUP => 1 ) )->realpath;
 my $home = $tmp->child('home');
 $home->mkpath;
 
