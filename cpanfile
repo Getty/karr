@@ -29,7 +29,7 @@ requires 'JSON::MaybeXS', '1.004';
 # (ticket #256), which is the runtime-plugin case use_module exists for.
 requires 'Module::Runtime';
 requires 'Moo';
-requires 'MooX::Cmd', '1.002';
+requires 'MooX::Cmd', '1.003';
 requires 'MooX::Options';
 # 0.065 added visit().
 requires 'Path::Tiny', '0.065';

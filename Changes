@@ -6,6 +6,9 @@
       `depends_on` as numbers whichever JSON backend is loaded; some gave
       strings.
 
+    - Requires MooX::Cmd 1.003. Installing no longer needs
+      MooX::ConfigFromFile, whose tests fail on some Windows perls.
+
     - t/390 no longer fails on Windows (MSWin32), where it stopped CPAN
       installs of 0.700.
 
