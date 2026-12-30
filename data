@@ -1,0 +1,32 @@
+---
+class: standard
+completed: 2026-12-30T20:13:48Z
+created: 2026-12-30T19:49:28Z
+id: 406
+priority: high
+started: 2026-12-30T19:55:48Z
+status: done
+tags:
+- json
+- cpantesters
+title: Ids are strings in --json output when JSON::MaybeXS picks JSON::XS
+updated: 2026-12-30T20:13:56Z
+---
+
+karr list/show --json prints "id":"3","depends_on":["1","2"] instead of numbers. Product bug, seen in CPAN Testers report 0a4651ec-0401-11f2-8ecf-aa8a66d06a9b (t/79 subtest 20, t/125 subtest 23). The report does not name the JSON backend; the reproduction gives exactly its failures.
+
+Cause: YAML::XS loads an integer as a scalar with both an integer and a string value (IOK and POK). Cpanel::JSON::XS and JSON::PP encode it as a number, JSON::XS as a string. JSON::MaybeXS uses JSON::XS when it is already loaded or when Cpanel::JSON::XS is missing.
+
+Reproduced on perl 5.40.1 with JSON::XS 4.06: both tests fail with exactly those subtests under PERL5OPT=-MJSON::XS, and pass with JSON::PP 4.16. A direct encode is right with Cpanel::JSON::XS 4.53 and JSON::PP. Adding +0 to the values gives numbers with all three.
+
+Fix idea: numify the integer fields (id, parent, depends_on) where the JSON payload is built, Task->to_json_hash, on copies. Not by guessing from scalar flags in json_encode: a title such as "7" must stay a string. Look for other integers which reach --json without to_json_hash (config values, needs, metrics, foundation, extra keys). The regression test must run with JSON::XS semantics, else it cannot fail on a host with Cpanel::JSON::XS.
+
+2026-12-30 19:55 Maintainer: karr uses only JSON::MaybeXS. So no JSON::XS in code, cpanfile or tests. Fix is +0 on copies in Task->to_json_hash. Test without JSON::XS: check through B flags that id, parent and depends_on in the to_json_hash result have an integer and no string value (POK), for a task parsed from YAML; and that a title of 7 stays a string and the task object itself is unchanged.
+
+2026-12-30 19:56 Maintainer decision: only add requires Cpanel::JSON::XS 4.38 to cpanfile and leave the choice to JSON::MaybeXS. No +0 in to_json_hash, no new test. Replaces the earlier fix idea. Known and accepted: ids stay strings if something outside karr has loaded JSON::XS first.
+
+2026-12-30 19:57 Final maintainer decision, replaces the previous note: do both. requires Cpanel::JSON::XS 4.38 in cpanfile, and +0 for id, parent and depends_on in Task->to_json_hash with a regression test.
+
+cpanfile requires Cpanel::JSON::XS 4.38; Task->to_json_hash gives id, parent, depends_on as numbers; tests in t/51. Review by the main agent: full suite prove -j6 -lr t/ PASS, 95 files, 2268 tests. Left as is: board, context, needs --json and the result ids of move/edit/archive/delete do not go through to_json_hash.
+
+2026-12-30 20:13 Committed as bb4915b on main (not pushed).
