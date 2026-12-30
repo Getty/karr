@@ -1,0 +1,31 @@
+---
+class: standard
+completed: 2026-12-30T22:18:49Z
+created: 2026-12-30T19:42:17Z
+id: 405
+priority: high
+started: 2026-12-30T22:02:30Z
+status: done
+tags:
+- tests
+- cpantesters
+title: '0.700 CPAN Testers: the FAIL reports outside Windows'
+updated: 2026-12-30T22:18:58Z
+---
+
+State 2026-12-30: 21 PASS, 14 FAIL, 3 NA. Three FAILs are MSWin32 (own card, t/390). The other 11, by failure (reports at https://api.cpantesters.org/v3/report/GUID):
+
+1. t/367 subtests 3-4, 9 reports (linux, freebsd, midnightbsd, darwin). Alone in 2b28d6de-03c8-11f2-96a4-cd1c3f70ac9e, 2f9b9544-03c8-11f2-96a4-cd1c3f70ac9e, a3658138-03cd-11f2-90ee-ed5c1f44a3cb, cda331f6-0482-11f2-b2ce-89b306c0f57c. With tasks/ not writable on the origin, log and next-id do not land either; the test expects them to.
+2. t/330, t/333, t/334, t/336, t/337 in addition, 5 of those 9 (201ba10e, 260f96e2, 225601f6, 2c1e0fa8, 2749ecfe). The remote gives only "unpacker error" for every ref, so karr reports a plain rejection: the denial is not recognized, the change is not taken back, the clone does not become read-only. Possibly a product gap, not only a test one.
+   Unverified guess for 1 and 2: another git version on those hosts. The reports do not show the git version; 2.47.3 passes here.
+3. t/285, darwin only (2749ecfe): /var/folders vs. /private/var/folders, the test compares an unresolved temp path.
+4. t/79 subtest 20 and t/125 subtest 23, one report (0a4651ec-0401-11f2-8ecf-aa8a66d06a9b, linux 5.44.0): --json emits ids as strings ("id":"3"). Cause open; affects real output, so look at the product first.
+5. t/122 subtest 3, one report (2657e3c2-03da-11f2-991a-a1cfa165ee6c, linux 5.20.3): a log lost mid-run is not reported. Cause open.
+
+2026-12-30 19:49 Item 4 (ids as strings in --json) is explained and has its own card: JSON::XS as backend. Handle it there, not here.
+
+2026-12-30 22:02 Causes, all reproduced on Linux with git built from source. (2) git 2.56 (2.55.1 still old): receive-pack says "error: unable to create temporary object directory" without the remote prefix, then "remote unpack failed: unable to start object transaction"; karr does not recognize the denial. Product bug. (1) from git 2.51 (2.50.1 still old) a non-atomic push lands no ref at all when one cannot be locked, reason "failed to update refs"; t/367 expects the partial landing. (3) test compares an unresolved temp path; reproduced with TMPDIR as a symlink. (5) test race: max_runtime 1 ends the agent before it replaced .karr.log; reproduced with a sleep 2 in front. Also: raise the MooX::Cmd pin to 1.003.
+
+Reviewed. Full suite: 95 files, 2280 tests PASS with git 2.47.3, and with git 2.56.1 plus a symlinked TMPDIR. dzil build ok. t/188 subtest 22 (darwin, same cause as t/285) was missing from this card and is fixed too. Not run on macOS or BSD.
+
+2026-12-30 22:18 Committed on main, not pushed: dcc1dae (MooX::Cmd 1.003), 1692f74 (denied push to a git 2.56 remote), c2684ee (t/367, t/122, t/188, t/285). Item 4 (ids as strings) is handled on its own card.
