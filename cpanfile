@@ -10,6 +10,9 @@ requires 'perl', '5.020';
 # distribution lib below the fix falls through to the bundled source build.
 requires 'Alien::Libgit2', '0.004';
 requires 'Carp';
+# Not used directly -- JSON::MaybeXS only picks it when it is installed. 4.38
+# is the version JSON::MaybeXS itself asks for on perl 5.36+.
+requires 'Cpanel::JSON::XS', '4.38';
 requires 'Digest::MD5';
 requires 'Encode';
 requires 'Exporter';

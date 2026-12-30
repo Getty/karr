@@ -24,6 +24,7 @@ use File::Temp qw( tempdir );
 use YAML::XS qw( Dump );
 use JSON::MaybeXS qw( decode_json );
 use Encode qw( encode_utf8 decode FB_CROAK LEAVE_SRC );
+use B ();
 
 use App::karr::Git;
 use App::karr::BoardStore;
@@ -107,6 +108,52 @@ subtest 'Task->to_json_hash: frontmatter plus body only when body is set' => sub
   my $h2      = $without->to_json_hash;
   is( $h2->{id}, 2, 'frontmatter still built when body is empty' );
   ok( !exists $h2->{body}, 'body key absent when body is empty' );
+};
+
+# Ticket k406: YAML::XS loads an integer with a string value beside it, and not
+# every JSON backend writes such a scalar as a number. The flags are what a
+# backend reads, so they are asserted here; a decoded payload would look right
+# under the backend installed on this host whatever the flags say.
+sub _flags { B::svref_2object( $_[0] )->FLAGS }
+
+sub _is_pure_integer {
+  my ( $ref, $name ) = @_;
+  my $flags = _flags($ref);
+  ok( ( $flags & B::SVf_IOK() ) && !( $flags & B::SVf_POK() ), $name );
+}
+
+subtest 'Task->to_json_hash: integer fields carry no string value' => sub {
+  my $task = App::karr::Task->from_string(
+    "---\nid: 3\ntitle: '7'\nparent: 1\ndepends_on:\n- 1\n- 2\n---\n" );
+  ok( _flags( \$task->depends_on->[0] ) & B::SVf_POK(),
+    'fixture: a parsed integer has a string value' );
+  my $deps = $task->depends_on;
+
+  my $h = $task->to_json_hash;
+  _is_pure_integer( \$h->{id},              'id' );
+  _is_pure_integer( \$h->{parent},          'parent' );
+  _is_pure_integer( \$h->{depends_on}[0],   'first dependency' );
+  _is_pure_integer( \$h->{depends_on}[1],   'second dependency' );
+  is_deeply( [ @{$h}{qw( id parent )}, @{ $h->{depends_on} } ],
+    [ 3, 1, 1, 2 ], 'values unchanged' );
+  ok( _flags( \$h->{title} ) & B::SVf_POK(), 'a title of 7 stays a string' );
+  ok( !( _flags( \$h->{title} ) & B::SVf_IOK() ), '... and only a string' );
+
+  is( $task->depends_on, $deps, 'task keeps its own depends_on array' );
+  ok( _flags( \$task->id ) & B::SVf_POK(),              'task id untouched' );
+  ok( _flags( \$task->parent ) & B::SVf_POK(),          'task parent untouched' );
+  ok( _flags( \$task->depends_on->[0] ) & B::SVf_POK(), 'task dependency untouched' );
+};
+
+subtest 'Task->to_json_hash: a value that is no integer passes through' => sub {
+  my $task = App::karr::Task->new(
+    id => 'abc', title => 'Alpha', parent => '007', depends_on => [ 'k1', '' ] );
+  my @warnings;
+  local $SIG{__WARN__} = sub { push @warnings, @_ };
+  my $h = $task->to_json_hash;
+  is_deeply( [ @{$h}{qw( id parent )}, @{ $h->{depends_on} } ],
+    [ 'abc', '007', 'k1', '' ], 'left as written' );
+  is_deeply( \@warnings, [], 'without a warning' );
 };
 
 subtest 'move --json: single id is a bare object, batch is an array' => sub {

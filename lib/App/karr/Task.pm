@@ -666,6 +666,11 @@ same C<true> kanban-md emits and never the free-text reason it used to get
 there (ticket #58). A body of C<"0"> is included, because emptiness is tested by
 length and not by truth (ticket #78).
 
+C<id>, C<parent> and the entries of C<depends_on> come back as numbers, so they
+are numbers in the JSON whichever backend L<JSON::MaybeXS> picked. They are
+copies: the task and its C<depends_on> array stay as they were. A value that is
+not a plain decimal integer is passed through unchanged.
+
 =cut
 
 sub to_json_hash {
@@ -676,7 +681,27 @@ sub to_json_hash {
   # encode Perl's !!1 as the number 1.
   $data->{blocked} = JSON::MaybeXS::true() if exists $data->{blocked};
   $data->{body} = $self->body if defined $self->body && length $self->body;
+  for my $key (qw( id parent )) {
+    $data->{$key} = $self->_json_integer( $data->{$key} ) if exists $data->{$key};
+  }
+  # A new array: to_frontmatter hands out the task's own.
+  $data->{depends_on} =
+    [ map { $self->_json_integer($_) } @{ $data->{depends_on} } ]
+    if exists $data->{depends_on};
   return $data;
+}
+
+# YAML::XS loads an integer with a string value beside it, and JSON::MaybeXS
+# may sit on a backend that writes such a scalar as a string. The sum is a new
+# scalar holding the number alone. Only a plain decimal is converted: anything
+# else a hand-edited card holds goes out as written, neither warned about nor
+# turned into 0.
+sub _json_integer {
+  my ( $self, $value ) = @_;
+  return $value
+    unless defined $value && !ref $value
+    && $value =~ /\A(?:0|[1-9][0-9]{0,17})\z/;
+  return $value + 0;
 }
 
 sub to_markdown {
