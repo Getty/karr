@@ -742,6 +742,36 @@ subtest 'receive-pack wording is contention too' => sub {
         'the wording a real remote sends is recognised as well as libgit2 own';
 };
 
+# k407: git 2.51 and newer commit a push without --atomic in one batch and name
+# the cause per ref. Recorded from receive-pack 2.51.2 and 2.56.1, with a
+# pre-receive hook moving, deleting or creating the ref in between.
+subtest 'the per-ref race wording of git 2.51 and newer is contention' => sub {
+    my ( $work, $git ) = board_with_remote();
+
+    for my $reason ( 'incorrect old value provided', 'reference does not exist',
+        'reference already exists' ) {
+        ok !push_rejecting( $git, [ { ref => 'refs/karr/config', reason => $reason } ] ),
+            "'$reason': the push fails";
+        ok $git->push_contention, '... and may be sent again';
+    }
+
+    # Two creates of one card: the counter moved, the card exists.
+    push_rejecting( $git, [
+        { ref => 'refs/karr/meta/next-id', reason => 'incorrect old value provided' },
+        { ref => 'refs/karr/tasks/1/data', reason => 'reference already exists' },
+    ] );
+    ok $git->push_contention, 'a push that lost several refs to races too';
+
+    # A directory/file conflict stays as long as the other ref does.
+    push_rejecting( $git, [
+        { ref => 'refs/karr/config',       reason => 'incorrect old value provided' },
+        { ref => 'refs/karr/tasks/1/data', reason => 'refname conflict' },
+    ] );
+    ok !$git->push_contention, "'refname conflict' is no race: the push is final";
+    is_deeply [ map { $_->{reason} } @{ $git->push_rejections } ], ['refname conflict'],
+        'and the conflict is the refusal reported';
+};
+
 subtest 'a genuine refusal is still final (#84)' => sub {
     my ( $work, $git ) = board_with_remote();
 

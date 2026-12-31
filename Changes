@@ -11,6 +11,12 @@
       is taken back and the clone becomes read-only for the board. It was
       reported as a plain rejection and the change stayed in the clone.
 
+    - A push that loses a race against another clone is recognized when the
+      remote runs git 2.51 or newer and takes no atomic pushes, or when karr
+      pushes without the git CLI: `create` takes the next free id and other
+      commands say which card changed, as with older gits. It was reported as
+      a final rejection by the remote.
+
     - Requires MooX::Cmd 1.003. Installing no longer needs
       MooX::ConfigFromFile, whose tests fail on some Windows perls.
 

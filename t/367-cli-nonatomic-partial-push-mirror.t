@@ -318,6 +318,97 @@ subtest 'denied beside a log entry that may land: nothing mirrored, nothing to r
     is_deeply( App::karr::Git->new( dir => $c )->unpublished_refs('origin'), {},
         'nothing is left to publish, so nothing gets rewound' );
 };
+
+# k407: a race lost inside the push itself. The lease held when git compared it
+# with what the remote advertised, and the ref changed before receive-pack
+# committed. Up to 2.50 it answers "failed to update ref"; from 2.51 on
+# "incorrect old value provided", "reference does not exist" or "reference
+# already exists". Whatever the wording, the push goes again, finds the ref
+# stale, and the command is told what happened -- never that the remote refuses
+# the ref for good.
+#
+# race_in_next_push() has a second clone, b, run @argv without publishing it,
+# and a pre-receive hook put b's refs on the origin during the next push.
+sub race_in_next_push {
+    my ( $s, @argv ) = @_;
+    my $o = $s->{origin};
+    my $b = "$s->{work}/b";
+    system("git clone -q '$o' '$b' 2>/dev/null");
+    system( 'git', '-C', $b, 'config', 'user.email', 'b@karr.test' );
+    system( 'git', '-C', $b, 'config', 'user.name',  'agent-b' );
+    run( { clone => $b }, 'sync' )->{exit} == 0 or die 'clone b could not adopt the board';
+    run( { clone => $b }, @argv, '--local-only' )->{exit} == 0 or die "clone b: @argv";
+
+    my ( $had, $has ) = map {
+        my $repo = $_;
+        +{ map { chomp; split / / }
+            `git -C '$repo' for-each-ref --format='%(refname) %(objectname)' refs/karr` };
+    } $o, $b;
+    system( 'git', '-C', $o, 'fetch', '-q', $b, '+refs/karr/*:refs/race/*' ) == 0
+        or die 'git fetch from clone b';
+    path("$s->{work}/race")->spew_raw(
+        ( map { "update $_ $has->{$_}\n" }
+            grep { ( $had->{$_} // '' ) ne $has->{$_} } sort keys %$has ),
+        ( map { "delete $_\n" } grep { !exists $has->{$_} } sort keys %$had ),
+    );
+    # The ref writes of a pre-receive hook are refused inside the quarantine.
+    path("$o/hooks/pre-receive")->spew_raw(<<"HOOK");
+#!/bin/sh
+[ -e '$s->{work}/race' ] || exit 0
+unset GIT_QUARANTINE_PATH
+git update-ref --stdin < '$s->{work}/race' && rm '$s->{work}/race'
+exit 0
+HOOK
+    chmod 0755, "$o/hooks/pre-receive";
+    return;
+}
+
+sub raced { return !-e "$_[0]{work}/race" }
+sub title {
+    my ( $dir, $id ) = @_;
+    my $task = App::karr::Git->new( dir => $dir )->load_task_ref($id);
+    return $task ? $task->title : undef;
+}
+
+for my $case (
+    [ 'moved',   [qw( edit 1 --title from-b )], 'from-b' ],
+    [ 'deleted', [qw( delete 1 --yes )],        undef ],
+) {
+    my ( $what, $theirs, $title ) = @$case;
+    subtest "karr edit, card $what on the remote during the push: stale, not refused" => sub {
+        my $s = new_scene( seed => 1 );
+        no_atomic($s);
+        race_in_next_push( $s, @$theirs );
+
+        my $r = run( $s, 'edit', '1', '--title', 'from-a' );
+        diag "stderr: $r->{stderr}" if $ENV{KARR_TEST_DIAG};
+
+        ok raced($s), 'the race ran (precondition)';
+        is $r->{exit}, 1, 'karr edit ends with exit 1';
+        like $r->{stderr}, qr/^task 1 changed on the remote while this command ran\.$/m,
+            'and says that the card changed';
+        unlike $r->{stderr}, qr/rejected by the remote|would only be refused again/,
+            'not that the remote refuses it';
+        is title( $s->{origin}, 1 ), $title, 'the origin keeps what clone b did';
+        is title( $s->{clone},  1 ), $title, 'and this clone has it now';
+    };
+}
+
+subtest 'karr create, same new card on the remote during the push: takes the next id' => sub {
+    my $s = new_scene( seed => 1 );
+    no_atomic($s);
+    race_in_next_push( $s, 'create', 'from-b' );
+
+    my $r = run( $s, 'create', 'from-a' );
+    diag "stderr: $r->{stderr}" if $ENV{KARR_TEST_DIAG};
+
+    ok raced($s), 'the race ran (precondition)';
+    is $r->{exit}, 0, 'karr create succeeds' or diag $r->{stderr};
+    is title( $s->{origin}, 2 ), 'from-b', "card 2 on the origin is clone b's";
+    is title( $s->{origin}, 3 ), 'from-a', 'card 3 is the one created here';
+    is_deeply( App::karr::Git->new( dir => $s->{clone} )->unpublished_refs('origin'), {},
+        'nothing is left unpublished' );
+};
 }
 
 # =========================================================================

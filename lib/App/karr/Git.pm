@@ -2166,6 +2166,16 @@ got here first", which is not an answer worth keeping.
 #   cannot lock ref / failed to lock
 #       the same thing, where the detail does survive.
 #
+#   incorrect old value provided / reference does not exist
+#       git-receive-pack from git 2.51 on, for a push without --atomic: it
+#       commits the refs in one batch and names what was wrong with each
+#       (k407). The ref was moved, or deleted, after it was advertised; one
+#       created in between is "reference already exists", as above.
+#
+# The same batch says "refname conflict" for a directory/file conflict, which
+# is no race and is left out: a ref at refs/karr/x keeps refs/karr/x/y out for
+# as long as it is there, so the push is refused again however often it is sent.
+#
 # This race is not a quirk of the local transport (#181): 8 parallel creates
 # in one clone left 3 of 10 runs with a failed create against a path remote,
 # and 4 to 5 of 8 creates failing in *every* run against a `git daemon` --
@@ -2183,6 +2193,8 @@ sub _is_contended_push_reason {
     return 0 unless defined $reason && length $reason;
     return 1 if $reason =~ /reference with that name already exists/i;
     return 1 if $reason =~ /reference already exists/i;
+    return 1 if $reason =~ /incorrect old value provided/i;
+    return 1 if $reason =~ /reference does not exist/i;
     return 1 if $reason =~ /failed to update ref/i;
     return 1 if $reason =~ /cannot lock ref/i;
     return 1 if $reason =~ /failed to lock/i;
@@ -2217,7 +2229,9 @@ receiving side, and the next push of the same refspec goes through. libgit2's
 local transport says C<"failed to write reference 'X': a reference with that
 name already exists">; C<git-receive-pack> -- every real remote -- says
 C<"failed to update ref">, having also lost updates whose advertised old value
-moved underneath the push. Both are recognised here, so
+moved underneath the push, or from git 2.51 on names the cause per ref:
+C<"reference already exists">, C<"incorrect old value provided">,
+C<"reference does not exist">. All of them are recognised here, so
 L<App::karr::Role::SyncLifecycle> and L<App::karr::SyncGuard> spend their
 retries on them instead of reporting a create that wrote its card as a failure
 (#181). It is not a local-transport quirk: against a real C<git daemon> it is
