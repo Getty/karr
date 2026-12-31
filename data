@@ -1,0 +1,24 @@
+---
+claimed_at: 2026-12-31T18:23:06Z
+claimed_by: karr
+class: standard
+completed: 2026-12-31T18:23:06Z
+created: 2026-12-31T17:56:56Z
+id: 411
+priority: low
+started: 2026-12-31T18:02:19Z
+status: done
+tags:
+- sync
+- log
+title: pick writes no log entry when it replays after a stale push
+updated: 2026-12-31T18:23:06Z
+---
+
+Found in k408, reproduced on the code before it, with and without atomic pushes. karr pick loses the push race, is run again on top of the pulled board and gets the same card: the claim is published, but the activity log has no entry for it.
+
+2026-12-31 18:08 Root cause: append_log/log_task_write skip an action:task pair already logged by this command object (_logged_writes, Role/BoardAccess.pm). A stale push takes the log entry back but the marker survived into the replay, so a replay ending at the same card logged nothing. Fix: Role/ReapplyOnStale.pm clears it at the start of every run. A different card on replay and create (always a fresh id) were not affected. New test t/411-stale-replay-log.t, atomic and non-atomic: 5 of 12 subtests red before the fix, all green after, with git 2.47.3 and 2.56.1. Not committed; full suite not run.
+
+2026-12-31 18:21 Reviewed. Full suite 99 files, 2335 tests PASS with git 2.47.3 and with 2.56.1; dzil build ok (Docker images left out).
+
+2026-12-31 18:22 Committed as e2004f0.
