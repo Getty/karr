@@ -1,0 +1,27 @@
+---
+claimed_at: 2026-12-31T14:55:40Z
+claimed_by: karr
+class: standard
+completed: 2026-12-31T14:55:48Z
+created: 2026-12-30T22:18:04Z
+id: 407
+priority: medium
+started: 2026-12-31T14:31:39Z
+status: done
+tags:
+- git
+- sync
+title: 'Push outcomes from git 2.51+ receive-pack: lost race reasons, landed deletions'
+updated: 2026-12-31T14:55:48Z
+---
+
+Read in the git source while working on k405, neither one reproduced yet. Both concern a push without --atomic to a remote with git 2.51 or newer, which commits refs in a batch.
+
+1. A push that loses a race can get the per-ref reason "incorrect old value provided" or "refname conflict". App::karr::Git::_is_contended_push_reason knows neither, so karr would report a final rejection instead of trying again.
+2. Deletions are committed first. If the later batch fails, git reports the deletions that landed as failed too, and karr would call them unpublished until the next pull.
+
+Reproduce first, with a git 2.51+ built from source.
+
+Reviewed. Full suite 95 files, 2284 tests PASS with git 2.47.3 and with 2.56.1; dzil build ok. Landed deletions (part 2) left as is: karr corrects itself at the next sync. Follow-ups: k408, k409, k410.
+
+2026-12-31 14:55 Committed as 105a61a.
