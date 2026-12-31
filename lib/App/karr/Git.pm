@@ -2039,8 +2039,10 @@ sub remote_has_board {
         # _repo has just applied the transport budget; the probe's is smaller.
         _set_native_transport_timeouts($share);
         try {
-            $names = $repo->remote($remote)
-                ->list_refs( credentials => _default_credentials_cb() );
+            $names = _without_sigpipe( sub {
+                $repo->remote($remote)
+                    ->list_refs( credentials => _default_credentials_cb() );
+            } );
         } catch {
             $native_why = clean_error($_);
         };
@@ -3100,6 +3102,25 @@ sub _misdirected_local_push {
       . "where this remote points";
 }
 
+# Run $code, which talks to a remote through libgit2, without a SIGPIPE ending
+# the process (k409). libgit2 writes to its sockets without MSG_NOSIGNAL, so a
+# remote that closes the connection early -- an upload-pack that died, a proxy
+# that gave up -- killed karr without a word. With the signal caught the write
+# fails with EPIPE instead, and libgit2 reports that like any other error.
+#
+# An empty handler, not 'IGNORE': an ignored signal stays ignored across exec,
+# a caught one goes back to its default, so nothing started meanwhile (an ssh
+# that a libgit2 built that way runs) inherits it. And only around these calls,
+# so that `karr list | head` still ends the ordinary way.
+#
+# $code looks the remote up itself and lets go of it: freeing a remote that is
+# still connected writes a last packet to the same socket.
+sub _without_sigpipe {
+    my ($code) = @_;
+    local $SIG{PIPE} = sub { };
+    return $code->();
+}
+
 # Send @$refspecs and report the outcome the way every caller here needs it:
 # native transport first, CLI fallback on a transport failure, and a per-ref
 # rejection turned into a false return with last_error and push_rejections set.
@@ -3124,18 +3145,21 @@ sub _push_refspecs {
         return $self->_cli_transport( 'push', $remote, $refspecs );
     };
 
-    my $result;
+    my ( $result, $misdirected );
     my $ok = try {
-        my $r = $repo->remote($remote);
-        if ( my $why = _misdirected_local_push($r) ) {
-            $self->{_last_error} = $why;
+        _without_sigpipe( sub {
+            my $r = $repo->remote($remote);
+            $misdirected = _misdirected_local_push($r) and return;
+            $result = $r->push(
+                refspecs    => $refspecs,
+                credentials => _default_credentials_cb(),
+                ( $opt{negotiation} ? ( negotiation => $opt{negotiation} ) : () ),
+            );
+        } );
+        if ($misdirected) {
+            $self->{_last_error} = $misdirected;
             return $fallback->();
         }
-        $result = $r->push(
-            refspecs    => $refspecs,
-            credentials => _default_credentials_cb(),
-            ( $opt{negotiation} ? ( negotiation => $opt{negotiation} ) : () ),
-        );
         1;
     } catch {
         $self->{_last_error} = _error_text($_);
@@ -3159,12 +3183,13 @@ sub _fetch_refspecs {
     my $repo = $self->_repo or return 0;
     my $native_only = delete $opt{native_only};
     return try {
-        my $r = $repo->remote($remote);
-        $r->fetch(
-            refspecs    => $refspecs,
-            credentials => _default_credentials_cb(),
-            ( $opt{prune} ? ( prune => 1 ) : () ),
-        );
+        _without_sigpipe( sub {
+            $repo->remote($remote)->fetch(
+                refspecs    => $refspecs,
+                credentials => _default_credentials_cb(),
+                ( $opt{prune} ? ( prune => 1 ) : () ),
+            );
+        } );
         1;
     } catch {
         $self->{_last_error} = _error_text($_);

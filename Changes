@@ -28,6 +28,9 @@
     - Requires Git::Native 0.008, which reads refs and cards with less CPU
       time: about a tenth less for `karr list` on a board with 400 cards.
 
+    - A remote that closes the connection early, seen over `git://`, no longer
+      ends karr without a message. It prints the error and exits 1.
+
     - Requires MooX::Cmd 1.003. Installing no longer needs
       MooX::ConfigFromFile, whose tests fail on some Windows perls.
 
