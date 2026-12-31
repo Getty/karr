@@ -1,0 +1,24 @@
+---
+claimed_at: 2026-12-31T18:22:34Z
+claimed_by: karr
+class: standard
+completed: 2026-12-31T18:22:34Z
+created: 2026-12-31T14:47:14Z
+id: 409
+priority: medium
+started: 2026-12-31T17:58:02Z
+status: done
+tags:
+- git
+- native
+title: karr dies silently from SIGPIPE when a git:// remote closes the connection
+updated: 2026-12-31T18:22:34Z
+---
+
+Found in k407. Native route over git://, during a fetch: the remote closed the connection (origin with a corrupt ref) and karr was killed by SIGPIPE without a message. Seen with git 2.47.3 and 2.51.2. Expected: an error line and the documented exit code.
+
+2026-12-31 18:11 Fixed, not committed. libgit2 sends without MSG_NOSIGNAL; native fetch, push and ref listing now run with an empty SIGPIPE handler (Git::_without_sigpipe), so a closed connection is an ordinary transport error, exit 1. Not IGNORE: children would inherit it. karr list on a closed pipe still ends by SIGPIPE. Test t/409-native-sigpipe.t, red before; targeted tests pass with git 2.47.3 and 2.56.1, the new one with 2.51.2 too.
+
+2026-12-31 18:20 Reviewed. Full suite 99 files, 2335 tests PASS with git 2.47.3 and with 2.56.1; dzil build ok (Docker images left out).
+
+2026-12-31 18:22 Committed as 4d89c65.
