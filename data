@@ -1,0 +1,27 @@
+---
+claimed_at: 2026-12-31T14:55:25Z
+claimed_by: karr
+class: standard
+completed: 2026-12-31T14:55:33Z
+created: 2026-12-28T18:16:09Z
+id: 403
+priority: medium
+started: 2026-12-31T14:31:45Z
+status: done
+tags:
+- performance
+title: Every karr start costs about 1.3 s CPU
+updated: 2026-12-31T14:55:33Z
+---
+
+Found in k402. `karr --version` takes about 1.3 s user CPU (16-core host under load), unchanged from 0.501 to 0.700, so not a regression. 234 modules are loaded, among them all command classes. Separately timed: Git::Native 0.57 s, of which Git::Native::Credential 0.43 s; Regexp::Common 0.26 s (loaded by MooX::Options::Role). Each user call and each test subprocess pays this.
+
+Ideas, not decided: load only the command class that is called; load Git::Native::Credential only for remote operations (sibling dist); avoid Regexp::Common on the normal path.
+
+2026-12-31 14:43 Measured. Command classes are already loaded one at a time, so that idea is void. Loading less of Git::Native would save at most 10-20 % of the start, Text::LineFold nothing; about a third is Moo/MooX. Not worth a rebuild. The real cost comes after the start: karr list on this board (425 refs) spent about a third of its time in FFI::Platypus->cast, called from Git::Native::Oid and Blob. Fixed in Git::Native (its k59, not released); here only the pin to 0.008 is left. Also seen: this board has no refs/karr/meta/encoding, so every read runs the mojibake repair (about 5-8 % of the command); karr repair would end that.
+
+2026-12-31 14:54 Correction, measured old against new in alternation (18 runs on two fixed cores): Git::Native 0.008 saves 9-18 % CPU of karr list and about 14 % of karr show on this board, not the third the profiler suggested (it inflates many small calls). The plain start stays at about 0.6-1.1 s; nothing found there is worth a rebuild.
+
+Reviewed. cpanfile pin and Changes only.
+
+2026-12-31 14:55 Committed as 6a68b8c (cpanfile pin and Changes).
