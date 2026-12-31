@@ -1,0 +1,24 @@
+---
+claimed_at: 2026-12-31T18:22:50Z
+claimed_by: karr
+class: standard
+completed: 2026-12-31T18:22:50Z
+created: 2026-12-31T14:47:20Z
+id: 410
+priority: low
+started: 2026-12-31T17:58:09Z
+status: done
+tags:
+- git
+- messages
+title: Misleading advice after a directory/file ref conflict on the remote
+updated: 2026-12-31T18:22:50Z
+---
+
+Found in k407. After a push refused for a directory/file conflict the next karr sync blames another karr process or a leftover .lock file. Neither is the cause; name the conflicting ref.
+
+2026-12-31 18:12 Fixed, not committed. The wrong advice came from the pull after the refused push: every ref it could not write was put down to a lock. A name clash is now recognized from the refs themselves; the message names both refs and how to delete one, lock advice stays for the rest. Deletions are applied before writes, and the native "there are refs beneath that folder" is final, not a race. Test t/410-ref-name-clash.t, red before; targeted tests pass with git 2.47.3 and 2.56.1, the new one with 2.51.2 too. Left open: without the git CLI a pull fails for good when the remote replaced one name by the clashing one, because Git::Native prunes after the fetch.
+
+2026-12-31 18:21 Reviewed. Full suite 99 files, 2335 tests PASS with git 2.47.3 and with 2.56.1; dzil build ok (Docker images left out).
+
+2026-12-31 18:22 Committed as 17e8234.
