@@ -17,6 +17,9 @@
       commands say which card changed, as with older gits. It was reported as
       a final rejection by the remote.
 
+    - Requires Git::Native 0.008, which reads refs and cards with less CPU
+      time: about a tenth less for `karr list` on a board with 400 cards.
+
     - Requires MooX::Cmd 1.003. Installing no longer needs
       MooX::ConfigFromFile, whose tests fail on some Windows perls.
 

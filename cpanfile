@@ -19,7 +19,7 @@ requires 'Exporter';
 requires 'Fcntl';
 requires 'File::ShareDir';
 requires 'Git::Libgit2', '0.009';
-requires 'Git::Native', '0.007';
+requires 'Git::Native', '0.008';
 requires 'IO::Handle';
 requires 'IO::Select';
 requires 'IPC::Open3';
