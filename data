@@ -1,0 +1,36 @@
+---
+claimed_at: 2026-12-31T17:57:48Z
+claimed_by: karr
+class: standard
+completed: 2026-12-31T17:57:48Z
+created: 2026-12-31T14:47:08Z
+id: 408
+priority: high
+started: 2026-12-31T17:28:06Z
+status: done
+tags:
+- git
+- sync
+- data-loss
+title: A partly landed push that turns stale takes back refs that did land
+updated: 2026-12-31T17:57:48Z
+---
+
+Found in k407, reproduced there on every git version. Needs a push without --atomic (a server without atomic pushes, or the native route), several refs in it, and a race on one of them.
+
+1. karr edit 1,2,3 with a race on card 2: cards 1 and 3 land on the origin, karr says nothing was published and takes all three back here; the next push sets 1 and 3 back on the origin. The edit is lost.
+2. karr delete 2 with a log ref the origin cannot write (git 2.47.3): the next sync brings the deleted card back.
+
+Since k407 case 1 is reachable on remotes with git 2.51+ too; before, the push ended there as a final refusal and 1 and 3 stayed published. Take back only what did not land, or let the mirror record what did (see t/367 for the denied case).
+
+2026-12-31 17:48 Fixed, uncommitted, ready for review. Both cases have one root cause: the mirror followed the refs that landed, but the command's journal did not, so the take-back rewound published refs and the next push sent the old versions out as this clone's own work. Case 2 brings the card back when the log ref loses a race or is contended first; a plainly denied log ref only restored the card in this clone until the next pull.
+
+Changed: refs that landed leave the journal (new Git->landed_own_writes), after a denied push too; without --atomic the activity log is pushed last, once everything else has landed; a log that alone went stale is joined and pushed again; on a partial take-back the log keeps the entries of the published cards; the messages name the published cards and which ones to run again. t/367: log claims changed (the entry of a refused or denied card is no longer sent).
+
+Tested: new t/408 (red before the fix) and t/367 on git 2.47.3, 2.50.1, 2.51.2, 2.56.1; 21 push/sync/journal/guard files on 2.47.3; t/78 t/322 t/330 t/336 t/390 also on 2.51.2 and 2.56.1. Full suite not run.
+
+Found, not fixed: karr pick that runs again after a stale push and gets the same card writes no activity log entry (append_log counts it as already logged). docs/adr/0008 and docs/storage.md do not describe the new order and the partial take-back yet.
+
+2026-12-31 17:57 Reviewed. Full suite 96 files, 2298 tests PASS with git 2.47.3 and with 2.56.1; dzil build ok (Docker images left out). Not run: git 2.53-2.55, ssh/https remotes without atomic pushes.
+
+2026-12-31 17:57 Committed as 81db3aa (not pushed).
