@@ -24,7 +24,12 @@ refusals that protect a board against a swapped or emptied remote are described
 in `perldoc App::karr::Cmd::Sync`. Fleet refs under `refs/karr-foundation/*`
 have a separate remote mirror and a guarded push; a stale fleet push requires
 reconciliation before retrying. The native route and the CLI route to a server
-without atomic-push support can publish only part of a multi-ref push. On board
+without atomic-push support can publish only part of a multi-ref push. What
+landed of a board push is published and stays, after a denial too; only the rest
+is taken back. A command that published something is not run again by itself:
+the message names the published cards and which ones to run it again for. Those
+two routes send the activity log in a second push, once everything else has
+landed; a race lost on the log alone is joined and pushed again. On board
 pull, proven activity-log appends are joined, remote content first and local
 new lines after it. A missing base, rewrite, invalid record or ambiguous equal
 first new lines falls back to reporting the conflict and parking any local
@@ -34,8 +39,9 @@ version.
 
 A push the remote denies write access to (a public repository cloned over
 `https://` without credentials, a read-only deploy key) is not retried. The
-change is taken back and the clone becomes read-only for the board: later
-writing commands are refused, reading and fetching keep working, and every
+change is taken back (except what had already landed, see [Sync](#sync)) and the
+clone becomes read-only for the board: later writing commands are refused,
+reading and fetching keep working, and every
 command warns on STDERR. The state is kept in the clone's git config.
 
 ```bash

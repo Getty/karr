@@ -54,6 +54,11 @@ What a failed push says, and what to do:
   make the clone read-only. Fix the access if you may (the message names how: usually a
   push URL over SSH, `git remote set-url --push origin git@…`), then run the
   command again. If you may not, the denial goes at the top of your report.
+- **`Published before that …`** (after a denial, or a lost race on another
+  card) — those cards are on the remote and stay. Run the command again only
+  for the cards the message names after "again for", never the whole command.
+  If it names none, rerun nothing: `karr sync` publishes what is still only in
+  this clone once the access works.
 - **`karr: this clone is read-only for the board … Nothing was changed.`** —
   the same state, met by a later write; the write was refused after the pull,
   `--local-only` included. Reads keep working. Same answer.

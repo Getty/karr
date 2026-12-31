@@ -31,7 +31,8 @@ remote, and a push that loses it is never sent again unchanged.
   one, and a ref the remote refuses then leaves the others landed (k348). On a
   file:// remote libgit2 does not re-check the old value when it writes the
   ref, so a narrow window between the callback and the write stays open there;
-  over the smart protocol receive-pack checks it again.
+  over the smart protocol receive-pack checks it again. (Amended: see [A push
+  that landed in part](#amendment-a-push-that-landed-in-part-k408).)
 - **Stale.** A push whose expectations failed reports the refs in
   `push_stale`, separate from `push_rejections`. Contention ("cannot lock
   ref", "a reference with that name already exists") is retried as before;
@@ -47,7 +48,8 @@ remote, and a push that loses it is never sent again unchanged.
   forward) and the remote's version is pulled in. `create` and `pick` then run
   again from the top -- the card takes the next free id, the pick moves on to
   the next candidate. Every other command stops with exit 1, names the card
-  that changed and says that nothing of it was published.
+  that changed and says that nothing of it was published. (Amended for a push
+  that landed in part, below.)
 - **Republishing** a board over a remote that is empty or presents a
   different board is `karr sync --push --force`, the old forced push, and
   nothing else uses it. The wholesale-wipe and foreign-board refusals name it.
@@ -78,3 +80,24 @@ remote, and a push that loses it is never sent again unchanged.
 - A command re-run after a stale push reads the board config once per
   process; a config change published in the same window is picked up by the
   next command, not the re-run.
+
+## Amendment: a push that landed in part (k408)
+
+A push that is not atomic -- the native route, or git against a server without
+atomic pushes -- can land some refs and lose others. Taking a landed ref back
+locally undid it on the remote with the next push, deletions included, while
+the message said that nothing was published.
+
+- **What landed is published.** It stays, here and on the remote, after a lost
+  race and after a denial alike; only the rest is taken back. The activity log
+  keeps the entries about the published cards and loses the others.
+- **The log goes last.** Without `--atomic` it is a second push, made only once
+  everything else has landed, so no entry is published about a change that was
+  not. A negotiation veto therefore stops the part being sent, not an earlier
+  one.
+- **No replay after a landing.** A command that published something, `create`
+  and `pick` included, is never run again by itself: run as it was, it would
+  change the published cards twice. The message names them and which cards to
+  run it again for.
+- **A race on the log alone**, after everything else landed, takes nothing
+  back: the remote's log is pulled and joined, and the push goes again.
