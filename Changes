@@ -17,6 +17,14 @@
       commands say which card changed, as with older gits. It was reported as
       a final rejection by the remote.
 
+    - When the remote has a ref whose name is a directory in the name of one in
+      this clone, or the other way round, `karr sync` and the commands that
+      write name the two refs and say how to remove one. They blamed another
+      karr process or a leftover `.lock` file. A remote that replaced one such
+      ref by the other is taken over at once if git is installed. When karr
+      pushes without the git CLI, a push refused for this reason is not
+      repeated.
+
     - A command that changes several cards keeps those that were published when
       it loses a race on another one, or is denied it, and the remote takes no
       atomic pushes or karr pushes without the git CLI. The message names the

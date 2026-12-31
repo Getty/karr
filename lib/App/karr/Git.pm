@@ -2274,6 +2274,9 @@ got here first", which is not an answer worth keeping.
 # The same batch says "refname conflict" for a directory/file conflict, which
 # is no race and is left out: a ref at refs/karr/x keeps refs/karr/x/y out for
 # as long as it is there, so the push is refused again however often it is sent.
+# libgit2's local transport words one direction of it as "cannot lock ref 'X',
+# there are refs beneath that folder", which is left out for the same reason
+# (k410). An older git's "failed to update ref" does not tell the two apart.
 #
 # This race is not a quirk of the local transport (#181): 8 parallel creates
 # in one clone left 3 of 10 runs with a failed create against a path remote,
@@ -2290,6 +2293,7 @@ got here first", which is not an answer worth keeping.
 sub _is_contended_push_reason {
     my ($reason) = @_;
     return 0 unless defined $reason && length $reason;
+    return 0 if $reason =~ /there are refs beneath that folder/i;
     return 1 if $reason =~ /reference with that name already exists/i;
     return 1 if $reason =~ /reference already exists/i;
     return 1 if $reason =~ /incorrect old value provided/i;
@@ -3819,7 +3823,9 @@ C<karr sync --prune> -- to allow it), a remote presenting a board with a
 different C<refs/karr/meta/board-id> (pass C<accept_foreign =E<gt> 1> --
 C<karr sync --accept-foreign-board> -- to allow it), and a ref the
 reconciliation decided on but could not write locally, because another process
-holds its lock file or left a stale one behind. None of
+holds its lock file or left a stale one behind, or because this clone has a ref
+above or below it by name, which Git cannot store beside it (the message names
+both). None of
 them moves the mirror for a ref the board did not take, and neither does a
 pull that fails in transport or is killed partway, so the next pull decides
 those refs again instead of mistaking the stale local version for unpushed
@@ -4125,6 +4131,9 @@ sub _mirror_plan {
             $survivors++ if defined $r;
         }
     }
+    # Deletions first: where the remote replaced refs/karr/x/y by refs/karr/x,
+    # the old name has to go before the new one can be written (k410).
+    @plan = ( grep( { !defined $_->[1] } @plan ), grep( { defined $_->[1] } @plan ) );
     return ( \@plan, $survivors, $deletes, \@settled );
 }
 
@@ -4156,9 +4165,22 @@ sub _advance_mirror_ref {
 # caller's next step is the push, and pushing after a partial pull is the
 # destructive step: this clone would force-write the older version it still
 # holds over the newer one it just failed to take (#154).
+#
+# A ref whose name clashes with one of this clone's is reported on its own
+# (k410): no lock is involved, and waiting or clearing one changes nothing.
 sub _unapplied_refs_error {
     my ( $self, $remote, $refs ) = @_;
     my $names = join ', ', @$refs;
+    my %failed = map { $_ => 1 } @$refs;
+    my ( @clash, @locked );
+    for my $ref (@$refs) {
+        # One that was to go away and could not is the locked ref, not a clash.
+        my @here = grep { !$failed{$_} } $self->_refs_in_the_way($ref);
+        if   (@here) { CORE::push @clash,  [ $ref, @here ] }
+        else         { CORE::push @locked, $ref }
+    }
+    return $self->_clashing_refs_error( $remote, $names, \@clash, \@locked ) if @clash;
+
     my $those = @$refs == 1 ? 'that ref' : 'those refs';
     return "karr: could not apply the remote's version of $names.\n"
       . "Another karr process is writing $those, or a .lock file under "
@@ -4168,6 +4190,43 @@ sub _unapplied_refs_error {
       . "the remote's.\n"
       . "Clear the lock (or wait for the other process) and run 'karr sync' "
       . "again.\n";
+}
+
+# The refs of this clone that keep $ref from being written: Git stores a ref's
+# name as a path, so refs/karr/x and refs/karr/x/y cannot both exist.
+sub _refs_in_the_way {
+    my ( $self, $ref ) = @_;
+    my @way = sort $self->list_refs("$ref/");
+    ( my $above = $ref ) =~ s{/[^/]+\z}{};
+    while ( $above =~ m{\Arefs/.} ) {
+        CORE::push @way, $above if $self->ref_exists($above);
+        last unless $above =~ s{/[^/]+\z}{};
+    }
+    return @way;
+}
+
+# karr cannot tell which side is right -- it writes neither name beside the
+# other itself, so one of the two came from somewhere else -- and deletes
+# nothing on its own.
+sub _clashing_refs_error {
+    my ( $self, $remote, $names, $clash, $locked ) = @_;
+    my $out = "karr: could not apply the remote's version of $names.\n";
+    for my $entry (@$clash) {
+        my ( $ref, $here, @more ) = @$entry;
+        $out .= "The remote '$remote' has $ref, this clone has $here"
+          . ( @more ? ' and ' . @more . ' more refs below the same name' : '' )
+          . ". Git cannot store both: no ref can lie below another one.\n";
+    }
+    $out .= "Another karr process is writing " . join( ', ', @$locked )
+      . ", or a .lock file under .git/refs/ was left behind by one that was "
+      . "killed.\n" if @$locked;
+    return $out
+      . "The pull stopped there and nothing was pushed. It will stop there "
+      . "again until one of the two is deleted.\n"
+      . "Find out which one does not belong to the board (karr keeps a card at "
+      . "refs/karr/tasks/ID/data) and delete that one: on the remote with 'git "
+      . "push $remote :REF', here with 'git update-ref -d REF'. Then run 'karr "
+      . "sync' again.\n";
 }
 
 # Refuse to reconcile a board out of existence.
