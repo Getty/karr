@@ -8,7 +8,8 @@ use Moo::Role;
 # included.
 use App::karr::Error ();
 
-requires 'execute';
+# _logged_writes is App::karr::Role::BoardAccess's.
+requires qw( execute _logged_writes );
 
 # Set by App::karr::Role::SyncLifecycle when it takes a stale push's writes back
 # and wants the command to run again; read and cleared by the wrapper below.
@@ -55,6 +56,9 @@ around execute => sub {
   my ( $orig, $self, @args ) = @_;
   for my $run ( 1 .. REAPPLY_RUNS ) {
     $self->_stale_reapply(0);
+    # The log entries of the run before were taken back with its writes, so a
+    # run that ends at the same card has to log it again (k411).
+    %{ $self->_logged_writes } = ();
     my @result;
     my $ok = eval { @result = $self->$orig(@args); 1 };
     return wantarray ? @result : $result[-1] if $ok;

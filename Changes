@@ -33,6 +33,9 @@
       on the remote, deleted ones included. The activity log is pushed after
       the cards there, so it has no entry for a change that was not published.
 
+    - `karr pick` writes its activity log entry when it loses a push race, runs
+      again and gets the same card. The claim was published without one.
+
     - Requires Git::Native 0.008, which reads refs and cards with less CPU
       time: about a tenth less for `karr list` on a board with 400 cards.
 
