@@ -43,6 +43,7 @@ sub import {
 our @EXPORT_OK = qw(
     new_scene run run_subproc deny allow pushes pushes_in reset_log refs_dump karr_config
     add_mirror origin_has_refs can_deny closed_port_url lines_matching
+    no_atomic race_in_next_push raced
 );
 
 my @SCENES;
@@ -237,5 +238,53 @@ sub lines_matching {
     my ( $text, $re ) = @_;
     return scalar grep { $_ =~ $re } split /\n/, $text;
 }
+
+# Make the origin a server that takes no atomic pushes (k367).
+sub no_atomic {
+    my ($s) = @_;
+    system( 'git', '-C', $s->{origin}, 'config', 'receive.advertiseAtomic', 'false' ) == 0
+        or die 'git config receive.advertiseAtomic';
+    return;
+}
+
+# race_in_next_push() has a second clone, b, run @argv without publishing it,
+# and a pre-receive hook put b's refs on the origin during the next push.
+# A leading { email => ... } is the identity of b, 'b@karr.test' without.
+sub race_in_next_push {
+    my ( $s, @argv ) = @_;
+    my $opt = ref $argv[0] ? shift @argv : {};
+    my $o = $s->{origin};
+    my $b = "$s->{work}/b";
+    system("git clone -q '$o' '$b' 2>/dev/null");
+    system( 'git', '-C', $b, 'config', 'user.email', $opt->{email} // 'b@karr.test' );
+    system( 'git', '-C', $b, 'config', 'user.name',  'agent-b' );
+    run( { clone => $b }, 'sync' )->{exit} == 0 or die 'clone b could not adopt the board';
+    run( { clone => $b }, @argv, '--local-only' )->{exit} == 0 or die "clone b: @argv";
+
+    my ( $had, $has ) = map {
+        my $repo = $_;
+        +{ map { chomp; split / / }
+            `git -C '$repo' for-each-ref --format='%(refname) %(objectname)' refs/karr` };
+    } $o, $b;
+    system( 'git', '-C', $o, 'fetch', '-q', $b, '+refs/karr/*:refs/race/*' ) == 0
+        or die 'git fetch from clone b';
+    path("$s->{work}/race")->spew_raw(
+        ( map { "update $_ $has->{$_}\n" }
+            grep { ( $had->{$_} // '' ) ne $has->{$_} } sort keys %$has ),
+        ( map { "delete $_\n" } grep { !exists $has->{$_} } sort keys %$had ),
+    );
+    # The ref writes of a pre-receive hook are refused inside the quarantine.
+    path("$o/hooks/pre-receive")->spew_raw(<<"HOOK");
+#!/bin/sh
+[ -e '$s->{work}/race' ] || exit 0
+unset GIT_QUARANTINE_PATH
+git update-ref --stdin < '$s->{work}/race' && rm '$s->{work}/race'
+exit 0
+HOOK
+    chmod 0755, "$o/hooks/pre-receive";
+    return;
+}
+
+sub raced { return !-e "$_[0]{work}/race" }
 
 1;

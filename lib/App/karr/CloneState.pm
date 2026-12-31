@@ -462,7 +462,7 @@ sub fix_lines {
         CORE::push @lines, "This clone needs write access to the remote '$remote'.";
     }
     CORE::push @lines,
-        'Then run the command again. The read-only state lifts by itself when '
+        ( $arg{again} // 'Then run the command again.' ) . ' The read-only state lifts by itself when '
           . "the push URL changes; otherwise run 'karr readonly off' first.",
         'If this clone is only for reading: karr readonly on.';
     return @lines;
@@ -472,6 +472,7 @@ sub fix_lines {
 
     my @lines = App::karr::CloneState->fix_lines(
         remote => 'origin', push_url => 'https://github.com/owner/repo.git' );
+    # again => 'Then ...'   # instead of "Then run the command again."
 
 The way out of a denial, as lines: for an https push URL the SSH push URL that
 keeps fetching as it is (C<git remote set-url --push ...>) or a credential;
@@ -491,15 +492,25 @@ sub denial_message {
 
     my @lines = ( "karr: write access to the remote $where was denied: $reason." );
     my @left = @{ $arg{left} || [] };
+    my @published = @{ $arg{published} || [] };
+    # Said first, and then the sentences below are about the rest.
+    CORE::push @lines, 'Published before that, and not taken back: '
+      . join( ', ', @published ) . '.' if @published;
     if (@left) {
         # Some or all of it is still here (App::karr::Git/take_back_journal):
         # "Nothing was changed" would be the one thing this must not say.
         my $now = $arg{already} ? 'stays' : 'is now';
-        CORE::push @lines, ( @{ $arg{taken_back} || [] } ? 'Part of this' : 'This' )
+        CORE::push @lines, ( @{ $arg{taken_back} || [] } || @published ? 'Part of this' : 'This' )
           . " command's change could not be taken back and is still in this clone, "
           . 'not on the remote: ' . join( ', ', @left ) . ". This clone $now "
           . 'read-only for the board; the change stays here until this clone can '
           . "write, then 'karr sync' publishes it.";
+    }
+    elsif (@published) {
+        CORE::push @lines, ( @{ $arg{taken_back} || [] }
+            ? "The rest of this command's change was taken back, and this" : 'This' )
+          . ' clone is now read-only for the board.'
+          . ( $arg{kept_here} ? ' What the command changed in this clone alone stays.' : '' );
     }
     elsif ( @{ $arg{taken_back} || [] } && $arg{kept_here} ) {
         # The take-back covers the board; the rest of the command's change
@@ -526,7 +537,15 @@ sub denial_message {
         CORE::push @lines, ( @left ? 'Also still' : 'Still' )
           . ' only in this clone, not on the remote: ' . join( ', ', @still ) . '.';
     }
-    CORE::push @lines, $class->fix_lines( remote => $remote, push_url => $url );
+    # Run again as it was, the command would change what is published twice.
+    my $again;
+    if (@published) {
+        my @rest = grep { !/\A(?:log|next-id)\z/ }
+            $class->short_ref_names( { map { $_ => 'changed' } @{ $arg{taken_back} || [] } } );
+        $again = @rest ? 'Then run the command again for ' . join( ', ', @rest ) . ' alone.'
+            : "Then 'karr sync' publishes what is still only in this clone.";
+    }
+    CORE::push @lines, $class->fix_lines( remote => $remote, push_url => $url, again => $again );
     return join "\n", @lines;
 }
 
@@ -537,6 +556,7 @@ sub denial_message {
         push_url    => $git->push_url,
         taken_back  => $took->{back},        # what take_back_journal put back
         left        => [ '#12', 'log' ],     # and what it could not, short names
+        published   => [ '#11' ],            # and what had landed, short names
         already     => 0,                    # the clone was read-only before
         unpublished => [ $state->unpublished ],
         kept_here   => 0,                    # the command changed more than the board
@@ -564,8 +584,21 @@ line:
     what it changed in this clone alone stays, and this clone is now read-only
     for the board. Run the command again once this clone can write.
 
-It changes nothing when the take-back had nothing to put back (C<Nothing was
-published> is said then anyway) or could not put all of it back.
+C<published> names what the push had landed before the denial, on a remote
+without atomic pushes (L<App::karr::Git/landed_own_writes>). That is published
+and stays, so the second line is not C<Nothing was changed> but
+
+    Published before that, and not taken back: #11.
+    The rest of this command's change was taken back, and this clone is now
+    read-only for the board.
+
+(the second sentence is one line, and only C<This clone is now read-only for
+the board.> when there was no rest). L</fix_lines> then asks for the command to
+be run again for the cards taken back alone, or for C<karr sync> when there
+are none.
+
+C<kept_here> changes nothing when the take-back had nothing to put back
+(C<Nothing was published> is said then anyway) or could not put all of it back.
 
 When the take-back left something behind (C<left>, by the short names of
 L</short_ref_names>), the second line says so instead of C<Nothing was
@@ -766,6 +799,9 @@ sub denied_push {
     my @left = short_ref_names( { map {
         $_ => ( $git->can('ref_exists') && !$git->ref_exists($_) ? 'deleted' : 'changed' )
     } @{ $took->{left} || [] } } );
+    # What had landed before the denial is published, whatever the denial says.
+    my @published = short_ref_names( { map { $_ => 'changed' }
+        $opt{take_back} && $git->can('landed_own_writes') ? $git->landed_own_writes : () } );
 
     my $state = $class->for_git( $git, remote => $remote );
     my ( $already, $url, @still, $unrecorded );
@@ -785,6 +821,7 @@ sub denied_push {
         push_url    => $url,
         taken_back  => $took->{back} || [],
         left        => \@left,
+        published   => \@published,
         already     => $already,
         unpublished => \@still,
         kept_here   => $opt{kept_here},
@@ -857,7 +894,8 @@ with the id counter), the clone learns C<denied> (L</learn_denied>), and
 L</reported> is set. Returns the L</denial_message> for the caller to raise or
 warn -- naming, by their short names, the refs the take-back could not put
 back (another process wrote them since, or the reset failed) as still in this
-clone, the clone made read-only all the same. C<kept_here> is handed to
+clone, the clone made read-only all the same, and those that had landed before
+the denial (L<App::karr::Git/landed_own_writes>). C<kept_here> is handed to
 L</denial_message> as it is: the command changed this clone outside the board
 too, and that stays. A C<$git> without git config (a test double) learns
 nothing and gets the message alone.

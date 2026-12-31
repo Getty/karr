@@ -364,7 +364,9 @@ C<Nothing was changed: this command's change was taken back, ...> and the way
 to give this clone write access (L<App::karr::CloneState/denial_message>). A
 ref the take-back could not put back -- another process wrote it since, or
 the reset failed -- is named instead, as still in this clone and not on the
-remote; the clone becomes read-only all the same.
+remote; the clone becomes read-only all the same. So is a change that had
+landed before the denial, on a remote without atomic pushes: it is published
+and stays, here and there (L<App::karr::Git/landed_own_writes>).
 
 Only a remote that could not be I<reached> -- the name did not resolve, the
 connection was refused or timed out -- and a failure of no recognised kind get
@@ -390,8 +392,9 @@ What happens instead depends on whose refs went stale:
 =over 4
 
 =item * Only refs this command did not write -- older local work, the id
-counter: the other clone's versions are pulled in (a genuine conflict parked
-and reported, as on every pull) and the push goes again, up to three rounds.
+counter -- or its activity log alone, after its cards landed: the other
+clone's versions are pulled in (a genuine conflict parked and reported, as on
+every pull) and the push goes again, up to three rounds.
 
 =item * Refs this command wrote: they were decided against a board that no
 longer exists. They are taken back (L<App::karr::Git/take_back_journal> --
@@ -408,6 +411,14 @@ id counter, the log -- follows on the saved-here line
 C<Run the command again if it still applies.> Like every other push-failure
 message this one counts as reported (L<App::karr::CloneState/reported>), so no
 lasting warning repeats it.
+
+A push that is not atomic may have landed some of the command's cards before
+it lost the race on another. Those are published and not taken back
+(L<App::karr::Git/landed_own_writes>), and such a command never runs again by
+itself: the message names them (C<Published before that: task 1, task 3.>) and
+asks for the command to be run again for the others alone. The activity log
+keeps the entries about the published cards, and one more push is made for
+them.
 
 =back
 
@@ -541,11 +552,14 @@ sub _push_landed {
 }
 
 # A guarded push came back stale (k322): another clone published refs this
-# push carried, in the window since this command's pull. Nothing went out.
+# push carried, in the window since this command's pull. An atomic push sent
+# nothing then. Any other may have landed some of the refs (k408); those are
+# out of the journal, and nothing below undoes them.
 #
 # When the stale refs are only refs this command did not write -- older local
-# work, the id counter -- the other clone's versions are pulled in (a genuine
-# conflict parked and reported, as every pull does) and the push goes again.
+# work, the id counter -- or the log of changes that did land, the other
+# clone's versions are pulled in (a genuine conflict parked and reported, as
+# every pull does) and the push goes again.
 #
 # When the command's own writes are among them, they were decided against a
 # board that no longer exists. They are taken back first (App::karr::Git/
@@ -570,13 +584,15 @@ sub _pull_after_stale_push {
         return;
     }
 
-    my $took = $git->take_back_journal;
+    my @landed = $git->can('landed_own_writes') ? $git->landed_own_writes : ();
+    my $took   = $git->take_back_journal;
     # What the guard would insure has just been withdrawn.
     $self->_release_guard;
     $self->sync_pull;
 
     my $what = $self->_name_board_refs(@own);
-    if ( $self->can('reapplies_after_stale_push') ) {
+    # Never on top of something it published already: that would do it twice.
+    if ( !@landed && $self->can('reapplies_after_stale_push') ) {
         print STDERR "$what changed on the remote while this command ran; "
           . "running it again on top of that.\n" unless $self->quiet;
         $self->_stale_reapply(1);
@@ -587,9 +603,13 @@ sub _pull_after_stale_push {
     # still holds this clone's version unless the pull just brought the
     # remote's in; only the ones it did not are worth naming.
     my @left = @{ ( ref $took eq 'HASH' && $took->{left} ) || [] };
+    # The log entries about what landed are all this command still has to
+    # publish. Whether that works is on the saved-here line below. Not with
+    # something left behind, which would go out too.
+    my $remote = ( $git->can('push_failure') && $git->push_failure || {} )->{remote};
+    $git->push if @landed && !@left;
     my $unpublished;
     if ( $git->can('unpublished_refs') ) {
-        my $remote = ( $git->can('push_failure') && $git->push_failure || {} )->{remote};
         $unpublished = $git->unpublished_refs( $remote // 'origin' ) || {};
         @left = grep { $unpublished->{$_} } @left;
     }
@@ -604,21 +624,35 @@ sub _pull_after_stale_push {
     my $saved = @still ? App::karr::CloneState->saved_here_line(@still) . "\n" : '';
     App::karr::CloneState->mark_reported;
 
+    my ( $published, $again ) = (
+        'Nothing this command wrote was published',
+        'Run the command again if it still applies.' );
+    if (@landed) {
+        # Run again as it was, the command would change the published cards a
+        # second time.
+        $published = 'Published before that: ' . $self->_name_board_refs(@landed)
+          . '. The rest was not';
+        my %rest = map { $_ => 1 } @own, grep { !m{\Arefs/karr/(?:log/|meta/next-id\z)} }
+            @{ $took->{back} }, @{ $took->{left} };
+        $again = 'Run the command again for ' . $self->_name_board_refs( sort keys %rest )
+          . ' alone if it still applies.';
+    }
+
     App::karr::Error::user_error(
         "$what changed on the remote while this command ran.\n"
-      . "Nothing this command wrote was published, but not all of it could be "
+      . "$published, but not all of it could be "
       . "taken back here: " . $self->_name_board_refs(@left) . " still "
       . ( @left == 1 ? 'holds' : 'hold' ) . " this clone's version, not the "
       . "remote's, and would go out with the next push.\n"
       . $saved
-      . "Run the command again if it still applies." ) if @left;
+      . $again ) if @left;
 
     App::karr::Error::user_error(
         "$what changed on the remote while this command ran.\n"
-      . "Nothing this command wrote was published, and it was taken back here: "
+      . "$published, and it was taken back here: "
       . "this clone now holds the remote's version.\n"
       . $saved
-      . "Run the command again if it still applies." );
+      . $again );
 }
 
 # "task 12", or the ref's path below refs/karr/ for anything that is not a card.

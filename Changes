@@ -17,6 +17,14 @@
       commands say which card changed, as with older gits. It was reported as
       a final rejection by the remote.
 
+    - A command that changes several cards keeps those that were published when
+      it loses a race on another one, or is denied it, and the remote takes no
+      atomic pushes or karr pushes without the git CLI. The message names the
+      published cards and which ones to run the command for again. It said
+      that nothing was published, and the next push undid the published cards
+      on the remote, deleted ones included. The activity log is pushed after
+      the cards there, so it has no entry for a change that was not published.
+
     - Requires Git::Native 0.008, which reads refs and cards with less CPU
       time: about a tenth less for `karr list` on a board with 400 cards.
 

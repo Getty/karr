@@ -361,9 +361,16 @@ each changed card marked C<(saved in this clone, not on the remote)>, before
 the push failure ends the command with exit C<1>. C<--json> prints its payload
 too: the change exists, in this clone, and the exit code says the rest.
 
+=item * The push failed, but landed all the cards this command changed (one that
+is not atomic can): the outcome as always, before the push failure ends the
+command with exit C<1>. When it landed some of them and the others stay in this
+clone, every changed card is marked C<(not everything this command changed is
+on the remote)>, and the push failure names the ones that are not.
+
 =item * The push took the change back -- write access denied, or another
 clone changed the same refs first: no outcome at all, because there is none;
-the push failure is all that is said.
+the push failure is all that is said. Cards that had landed before that are
+named there.
 
 =back
 
@@ -385,8 +392,21 @@ sub sync_after_and_report {
         return;
     }
 
+    # Of the cards and the rest of the board it changed, what is on the remote
+    # all the same (App::karr::Git/landed_own_writes). The log and the id
+    # counter are not what the outcome is about.
+    my $change = sub { scalar grep { !m{\Arefs/karr/(?:log/|meta/next-id\z)} } @_ };
+    my $landed = $git->can('landed_own_writes') ? $change->( $git->landed_own_writes ) : 0;
+
     my $taken_back = @mine && !$git->journal_refs;
-    $report->(' (saved in this clone, not on the remote)') unless $taken_back;
+    if ( $landed && $landed == $change->(@mine) ) {
+        $report->('');
+    }
+    elsif ( !$taken_back ) {
+        $report->( $landed
+            ? ' (not everything this command changed is on the remote)'
+            : ' (saved in this clone, not on the remote)' );
+    }
     die $err;
 }
 
@@ -401,10 +421,10 @@ sub sync_after_and_report {
 L<App::karr::Role::SyncLifecycle/sync_after>, then the command's outcome
 (see above). The callback prints it and is handed the note to put after each
 changed card: C<''> after a push that landed, C<' (saved in this clone, not on
-the remote)'> after one that failed with the change kept here. It is not
-called when the push took the change back. A failed push is re-raised after
-the callback, so the exit code and the push failure stay what
-C<sync_after> made them.
+the remote)'> after one that failed with the change kept here, or the note for
+a part of it (see above). It is not called when the push took the change back.
+A failed push is re-raised after the callback, so the exit code and the push
+failure stay what C<sync_after> made them.
 
 =method print_outcome
 

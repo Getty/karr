@@ -318,12 +318,14 @@ sub _insurance_push {
         return 0;
     }
     my $saved = App::karr::CloneState->failed_push($git);
+    my $landed = $git->can('landed_own_writes') && $git->landed_own_writes;
     warn $self->_rejected
       ? "Push rejected by the remote.\n$saved\n"
         . "The refs above were refused, not lost in transit, so pushing again "
         . "would only be refused again.\n"
       : ( $git->can('push_stale') && @{ $git->push_stale } )
-      ? "Push not sent: the remote changed refs this clone had changed too.\n"
+      ? ( $landed ? 'Push sent only in part' : 'Push not sent' )
+        . ": the remote changed refs this clone had changed too.\n"
         . "$saved\n"
         . "Run 'karr sync' to pull the other clone's version in and push "
         . "again.\n"

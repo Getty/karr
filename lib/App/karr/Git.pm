@@ -1569,6 +1569,10 @@ use constant CONFLICT_ROOT => 'refs/karr-conflict';
 # A ref that was deliberately deleted here is the only thing that writes one.
 use constant TOMBSTONE_ROOT => 'refs/karr-local/deleted';
 
+# The activity log (App::karr::ActivityLog), which a push that is not atomic
+# sends after everything else (_push_guarded_in_turn).
+use constant ACTIVITY_LOG_ROOT => 'refs/karr/log/';
+
 # ----- The fleet-coordination namespace (#190) -----
 #
 # karr-foundation's shared half: the chain of planned steps, the run logs, the
@@ -1650,6 +1654,10 @@ use constant KEPT_LOCAL => 'kept-local';
 # where it still holds this process's last write. Another process of the same
 # clone that wrote the ref since owns it now, and its write stands.
 #
+# A push that is not atomic can have landed some of those writes all the same.
+# They are published: they leave the journal (_journal_landed), so no take-back
+# reaches them, and landed_own_writes names them for the report (k408).
+#
 # Only refs/karr/*: the pick lock, the tombstones and the mirrors are this
 # clone's bookkeeping, never pushed. And never the id counter, which only moves
 # forward -- an id this command allocated is burnt rather than handed out
@@ -1699,10 +1707,27 @@ sub _journal {
     return;
 }
 
+# A push put %$send's refs @$landed on the remote although it failed as a whole.
+# A ref this process wrote again since stays in the journal: that write is not
+# the one that landed.
+sub _journal_landed {
+    my ( $self, $send, $landed ) = @_;
+    my $journal = $self->{_journal} or return;
+    for my $ref (@$landed) {
+        next unless $journal->{$ref} && _same_oid( $journal->{$ref}[1], $send->{$ref} );
+        # Put back to what it held: nothing this process changed.
+        next if _same_oid( @{ $journal->{$ref} } );
+        delete $journal->{$ref};
+        $self->{_journal_published}{$ref} = 1;
+    }
+    return;
+}
+
 sub start_journal {
     my ( $self, %opt ) = @_;
-    $self->{_journal}      = {};
-    $self->{_journal_root} = $opt{root};
+    $self->{_journal}           = {};
+    $self->{_journal_published} = {};
+    $self->{_journal_root}      = $opt{root};
     return;
 }
 
@@ -1736,14 +1761,37 @@ sub journal_refs {
     my @refs = $git->journal_refs;
 
 The board refs the journal (L</start_journal>) has seen this object change,
-sorted. A ref written and then put back to what it held is not among them.
+sorted. A ref written and then put back to what it held is not among them, and
+neither is one a push landed although it failed as a whole
+(L</landed_own_writes>).
 
 =cut
+
+sub landed_own_writes {
+    my ($self) = @_;
+    return grep { $_ ne NEXT_ID_REF } sort keys %{ $self->{_journal_published} || {} };
+}
+
+=method landed_own_writes
+
+    my @refs = $git->landed_own_writes;
+
+The board refs this object changed since L</start_journal> that are on the
+remote although the L</push> carrying them failed: one that is not atomic can
+land some of its refs and lose the others. Sorted, and without the id counter,
+like L</stale_own_writes>. They are published, so L</take_back_journal> leaves
+them alone; whoever reports the failure has to name them.
+
+=cut
+
+sub _is_log_ref { return index( $_[0], ACTIVITY_LOG_ROOT ) == 0 }
 
 sub stale_own_writes {
     my ($self) = @_;
     my %stale = map { $_ => 1 } @{ $self->push_stale };
-    return grep { $stale{$_} && $_ ne NEXT_ID_REF } $self->journal_refs;
+    my @mine  = grep { $_ ne NEXT_ID_REF } $self->journal_refs;
+    return if $self->landed_own_writes && !grep { !_is_log_ref($_) } @mine;
+    return grep { $stale{$_} } @mine;
 }
 
 =method stale_own_writes
@@ -1754,6 +1802,11 @@ The refs that are both stale after the last L</push> (L</push_stale>) and
 written by this object since L</start_journal> -- the id counter excepted,
 which converges on its own (L</pull> keeps the further one). Non-empty means
 the command's own writes were made against a board the remote has moved past.
+
+Empty, too, when everything but the activity log landed
+(L</landed_own_writes>): the log entries are about changes that are published,
+so they are not to be taken back but joined to the remote's log by a pull and
+pushed again.
 
 =cut
 
@@ -1773,6 +1826,11 @@ sub take_back_journal {
     # of it is still there.
     my $repo = $self->_repo or return { back => [], left => \@mine };
 
+    # The cards that are published all the same (_journal_landed): what the
+    # activity log says about them is true and stays.
+    my %published = map { m{\Arefs/karr/tasks/([0-9]+)/data\z} ? ( $1 => 1 ) : () }
+        $self->landed_own_writes;
+
     my ( @back, @left );
     for my $ref (@mine) {
         my ( $before, $ours ) = @{ $journal->{$ref} };
@@ -1780,7 +1838,13 @@ sub take_back_journal {
         # Another process has written the ref since, and its write stands --
         # but this object's write is not taken back, and the caller has to
         # know: in a clone that cannot publish, it is still here.
-        my $done = _same_oid( $self->_ref_oid($ref), $ours ) && try {
+        my $mine_still = _same_oid( $self->_ref_oid($ref), $ours );
+        if ( %published && defined $ours && _is_log_ref($ref) ) {
+            $before = $self->_log_of_published( $repo, $before, $ours, \%published );
+            # Every entry is about a published card: nothing to take back.
+            next if $mine_still && _same_oid( $before, $ours );
+        }
+        my $done = $mine_still && try {
             if ( defined $before ) {
                 $repo->reference_create( $ref, $before, expected_old => $ours );
             }
@@ -1804,6 +1868,32 @@ sub take_back_journal {
         CORE::push @back, $ref;
     }
     return { back => \@back, left => \@left };
+}
+
+# The commit an activity log ref goes back to when some of the command's cards
+# are published and others are taken back: what it held before, plus the lines
+# this process appended about the published ones. $before when there are none,
+# $ours when they are all of them -- and $before whenever the content is not
+# exactly that log with lines appended, because a log is never rebuilt from
+# something that could not be read.
+sub _log_of_published {
+    my ( $self, $repo, $before, $ours, $published ) = @_;
+    my $now  = $self->_content_at_oid( $repo, $ours, exact => 1 );
+    my $head = '';
+    if ( defined $before ) {
+        my $was = $self->_content_at_oid( $repo, $before, exact => 1 );
+        $head = $was . "\n";
+        return $before unless length $was && index( $now, $head ) == 0;
+    }
+    my @added = split /\n/, substr( $now, length $head );
+    my @keep  = grep {
+        my $entry = eval { json_decode($_) };
+        ref $entry eq 'HASH' && $published->{ $entry->{task_id} // '' };
+    } @added;
+    return $before unless @keep;
+    return $ours if @keep == @added;
+    return _oid_hex( $self->_commit_for_content( $repo,
+        $head . join( "\n", @keep ) ) );
 }
 
 =method take_back_journal
@@ -1836,6 +1926,13 @@ a board that no longer exists, and L<App::karr::Role::SyncLifecycle/sync_after>
 takes them back before it pulls in what the other clone published. The ref
 writes are bookkeeping, not board edits: they do not count towards
 L</pending_writes> and they record no tombstone.
+
+What a push already put on the remote is not taken back (L</landed_own_writes>):
+other clones have it, and this clone going back to the version before would
+send that out again with its next push. The activity log keeps this object's
+entries about those cards and loses the others. It is in C<back> when it lost
+any, in neither list when it kept them all; what it kept is still to be
+published (L</unpublished_refs>).
 
 C<< next_id => 1 >> takes the counter back as well, on the same terms as
 every other ref (only while it still holds this object's write). That is the
@@ -2880,15 +2977,18 @@ left. Empty when C<$remote> (default C<origin>) is not configured.
 # entry and refuses the card: a clone that could write part of the push can
 # write, and "nothing was changed" would be untrue about the remote. That push
 # stays the rejection of the refs that did not land.
+#
+# $before counts the refs an earlier part of the same push landed
+# (_push_guarded_in_turn).
 sub _accept_push_result {
-    my ( $self, $remote, $result ) = @_;
+    my ( $self, $remote, $result, $before ) = @_;
     return 1 unless $result;                    # CLI fallback ran instead
     # The refs the remote reported as written, by their remote-side names:
     # a partly refused native push needs them (_push_guarded_native).
     $self->{_push_updated} = [ map { $_->{ref} } @{ $result->updated || [] } ];
     my $rejected = $result->rejected;
     return 1 unless $rejected && @$rejected;
-    my $accepted = scalar @{ $result->updated };
+    my $accepted = scalar @{ $result->updated } + ( $before // 0 );
 
     unless ($accepted) {
         my ( $class, $reason ) = _classify_push_error(
@@ -3012,7 +3112,8 @@ sub _misdirected_local_push {
 # no CLI fallback, and a misdirected push URL (#208) is the named refusal it is
 # under KARR_NO_CLI_FALLBACK. negotiation => coderef, handed to Git::Native's
 # push as is: it sees each update with the remote's current value and can
-# veto the whole push before anything is sent.
+# veto the whole push before anything is sent. landed => count, the refs an
+# earlier part of the same push landed (_push_guarded_in_turn).
 sub _push_refspecs {
     my ( $self, $remote, $refspecs, %opt ) = @_;
     my $repo = $self->_repo or return 0;
@@ -3045,7 +3146,7 @@ sub _push_refspecs {
         $fallback->();
     };
     return 0 unless $ok;
-    return $self->_accept_push_result( $remote, $result ) ? 1 : 0;
+    return $self->_accept_push_result( $remote, $result, $opt{landed} ) ? 1 : 0;
 }
 
 # The fetch half of the same: native first, CLI fallback, no reconciliation.
@@ -3254,14 +3355,10 @@ sub _push_namespace_guarded {
     }
     $self->_clear_pending_deletes( $tombstones, \@deletes ) if @deletes;
 
-    # A tick can push again after a partial failure. Its next take-back
-    # must not turn a published step or log into an edit in reverse.
-    if ( $root eq FOUNDATION_ROOT && ( my $journal = $self->{_journal} ) ) {
-        for my $ref (@$landed) {
-            delete $journal->{$ref}
-                if $journal->{$ref} && _same_oid( $journal->{$ref}[1], $send{$ref} );
-        }
-    }
+    # A take-back must not turn what is published into an edit in reverse: the
+    # mirror says the remote has it, so the version before would read as this
+    # clone's newer work and go out with the next push (k390, k408).
+    $self->_journal_landed( \%send, $landed );
     return 0;
 }
 
@@ -3304,16 +3401,54 @@ sub _push_guarded {
         my $done = $self->_push_guarded_cli( $remote, $send, $expect );
         return $done unless $done eq 'unavailable';
     }
-    return $self->_push_guarded_native( $remote, $send, $expect );
+    return $self->_push_guarded_in_turn( $send, sub {
+        my ( $part, $landed ) = @_;
+        return $self->_push_guarded_native( $remote, $part, $expect, $landed );
+    } );
+}
+
+# A push that is not atomic, in two parts: the activity log goes out only once
+# everything else has landed. In one push the log entry could land beside a
+# card that did not, and an entry about a change the board never had cannot be
+# withdrawn once other clones have it (k408). The other way round only costs a
+# second connection: a log that did not make it follows with the next push.
+#
+# $push sends one part and is told how many refs the parts before it landed.
+# push_landed and push_updated cover both parts afterwards.
+sub _push_guarded_in_turn {
+    my ( $self, $send, $push ) = @_;
+    my ( @landed, @updated );
+    my $ok = 1;
+    for my $refs (
+        [ grep { !_is_log_ref($_) } sort keys %$send ],
+        [ grep { _is_log_ref($_) } sort keys %$send ],
+    ) {
+        next unless @$refs;
+        $self->{_push_landed}  = [];
+        $self->{_push_updated} = [];
+        $ok = $push->( { map { $_ => $send->{$_} } @$refs }, scalar @landed );
+        # git could not be started again: too late for the native route, which
+        # would send the first part a second time.
+        $ok = 0 if $ok eq 'unavailable' && @landed;
+        CORE::push @landed, $ok eq '1' ? @$refs : @{ $self->{_push_landed} };
+        CORE::push @updated, @{ $self->{_push_updated} };
+        last unless $ok eq '1';
+    }
+    $self->{_push_landed}  = \@landed;
+    $self->{_push_updated} = \@updated;
+    return $ok;
 }
 
 # --atomic as well: either every ref lands or none does. A push that landed the
 # activity log entry and lost the card it talks about would publish exactly
 # the half that take_back_journal is there to withdraw. A server too old for
-# it gets the push without, and then the refs its porcelain lists as accepted
-# are left in push_landed (k367).
+# it gets the push without, the log last (_push_guarded_in_turn), and then the
+# refs its porcelain lists as accepted are left in push_landed (k367).
+# %opt: no_atomic => bool, that second push; landed => count, as in
+# _push_refspecs.
 sub _push_guarded_cli {
-    my ( $self, $remote, $send, $expect, $no_atomic ) = @_;
+    my ( $self, $remote, $send, $expect, %opt ) = @_;
+    my $no_atomic = $opt{no_atomic};
     my @refs = sort keys %$send;
     my @args = (
         'push', '--porcelain', ( $no_atomic ? () : '--atomic' ),
@@ -3354,6 +3489,17 @@ sub _push_guarded_cli {
     $self->{_push_updated} = _push_porcelain_accepted( $run->{out}, 1 );
     return 1 unless $run->{status} >> 8;
 
+    # A server without atomic pushes gets the push ref by ref (see below), and
+    # that one can land partly, like the native route (k348): the refs the
+    # porcelain lists as accepted are on the remote, whatever else failed, and
+    # the caller mirrors them (k367). After an --atomic push that failed the
+    # porcelain lists none but those already up to date there. A denial is no
+    # exception: what landed beside the denied ref is just as published, and
+    # the take-back leaves it alone (k408).
+    my %sent = map { $_ => 1 } @refs;
+    $self->{_push_landed} =
+        [ grep { $sent{$_} } @{ _push_porcelain_accepted( $run->{out} ) } ];
+
     # Denied before the refusals are settled: a remote this clone may not
     # write still lists every ref as refused -- "unpacker error", or "atomic
     # transaction failed", which _settle_guarded_rejections would read as
@@ -3368,20 +3514,6 @@ sub _push_guarded_cli {
         $self->_note_push_failure( $remote, $class, $reason );
         return 0;
     }
-
-    # A server without atomic pushes gets the push ref by ref (see below), and
-    # that one can land partly, like the native route (k348): the refs the
-    # porcelain lists as accepted are on the remote, whatever else failed, and
-    # the caller mirrors them (k367). After an --atomic push that failed the
-    # porcelain lists none but those already up to date there.
-    #
-    # Not after a denial, above: the caller takes the command's refs back
-    # then, the landed ones included, and a mirror that said the remote has
-    # them would make the next push rewind them there. Left unmirrored, the
-    # next pull adopts them from the remote instead.
-    my %sent = map { $_ => 1 } @refs;
-    $self->{_push_landed} =
-        [ grep { $sent{$_} } @{ _push_porcelain_accepted( $run->{out} ) } ];
 
     # The summary makes every ref collateral, but the remote's diagnostic says
     # its ref store could not create a directory. That is not a stale lease:
@@ -3398,26 +3530,29 @@ sub _push_guarded_cli {
     unless (@$rejected) {
         # A server too old for atomic pushes says so before a single ref is
         # considered. The expectations still hold ref by ref without it.
-        return $self->_push_guarded_cli( $remote, $send, $expect, 1 )
-            if !$no_atomic && $detail =~ /does not support --atomic/i;
+        return $self->_push_guarded_in_turn( $send, sub {
+            my ( $part, $landed ) = @_;
+            return $self->_push_guarded_cli( $remote, $part, $expect,
+                no_atomic => 1, landed => $landed );
+        } ) if !$no_atomic && $detail =~ /does not support --atomic/i;
         $self->{_last_error} = "git push failed: $detail";
         $self->_note_push_failure( $remote, $class, $reason );
         return 0;
     }
     return $self->_settle_guarded_rejections( $remote, $rejected,
-        _count_push_porcelain_accepted( $run->{out} ) );
+        _count_push_porcelain_accepted( $run->{out} ) + ( $opt{landed} // 0 ) );
 }
 
 # Without the CLI the expectations are checked in the push's negotiation
 # callback (k366): libgit2 calls it once the remote has advertised its refs
 # and before anything is sent, with one update per ref and the remote's
 # current value of it as src (undef for a ref the remote does not have). One
-# expectation the remote no longer meets vetoes the whole push, so nothing
-# lands, and it is reported stale like the CLI's --force-with-lease refusal.
-# Over the smart protocol the update then carries that same old value, which
-# receive-pack checks once more as it writes.
+# expectation the remote no longer meets vetoes this part of the push whole
+# (_push_guarded_in_turn), so nothing of it lands, and it is reported stale like
+# the CLI's --force-with-lease refusal. Over the smart protocol the update then
+# carries that same old value, which receive-pack checks once more as it writes.
 sub _push_guarded_native {
-    my ( $self, $remote, $send, $expect ) = @_;
+    my ( $self, $remote, $send, $expect, $landed ) = @_;
 
     my @stale;
     my $lease = sub {
@@ -3430,7 +3565,7 @@ sub _push_guarded_native {
 
     my @refspecs = map { defined $send->{$_} ? "+$_:$_" : ":$_" } sort keys %$send;
     return 1 if $self->_push_refspecs( $remote, \@refspecs,
-        native_only => 1, negotiation => $lease );
+        native_only => 1, negotiation => $lease, landed => $landed );
     return $self->_report_stale( $remote, \@stale ) if @stale;
 
     my $rejected = $self->push_rejections;
@@ -3444,7 +3579,7 @@ sub _push_guarded_native {
     my %updated = map { $_ => 1 } @{ $self->{_push_updated} || [] };
     $self->{_push_landed} = [ grep { $updated{$_} } sort keys %$send ];
     return $self->_settle_guarded_rejections( $remote, $rejected,
-        scalar( keys %$send ) - @$rejected );
+        scalar( keys %$send ) - @$rejected + ( $landed // 0 ) );
 }
 
 # Sort the refused refs of a guarded push into the answers it can get:
@@ -3581,12 +3716,14 @@ C<--atomic>), the reverse of every other transport call here: libgit2 has no
 lease option and cannot push atomically. Where the CLI cannot run, or
 C<KARR_NO_CLI_FALLBACK> is set, the native transport checks the conditions in
 the push's negotiation callback, against the refs the remote advertises at
-that moment; one failed condition stops the whole push. Not being atomic, it
+that moment; one failed condition stops the push. Not being atomic, it
 can still land part of a push the remote refuses ref by ref -- and so can the
 CLI against a server that does not support C<--atomic>, which gets the push
-without it. Either way the mirror follows the refs that landed, unless the
-push was denied: the command's change is taken back then (L</take_back_journal>),
-and the next pull brings in whatever of it the remote holds.
+without it. Both send the activity log last, in a push of its own once
+everything else has landed, so that no log entry is published about a change
+that was not. Either way, and after a denied push too, the mirror follows the
+refs that landed, and L</take_back_journal> leaves them alone
+(L</landed_own_writes>).
 
 C<< force => 1 >> is the board push as it was before: every local board ref
 under the forced refspec C<+refs/karr/*:refs/karr/*>, whatever the remote
