@@ -1,0 +1,23 @@
+---
+class: standard
+created: 2027-01-02T07:26:03Z
+id: 425
+priority: low
+status: todo
+tags:
+- config
+- concurrency
+- stability
+title: Config writes in one clone are read-modify-write without compare-and-swap
+updated: 2027-01-02T13:53:32Z
+---
+
+Found in the stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+save_config (lib/App/karr/BoardStore.pm:270-284) ends in write_config_ref, an unconditional write_ref (lib/App/karr/Git.pm:5475-5478); set_foundation_enabled goes the same way (BoardStore.pm:245-256). Cards and the activity log use CAS (Role/TaskMutation.pm:247-280, ActivityLog.pm:391-412); the config is the one board ref that does not.
+
+Scenario: karr disable and karr config set overlap in one clone. Both read the old config, the later writer wins, and a disable is undone silently with both commands exiting 0. Across clones the guarded push catches it.
+
+Done when: two overlapping config writers in one clone either both land or one fails with a message; a test with a writer injected between read and write pins it.
+
+2027-01-02 13:53 After k515: this is one more case of two commands in one clone (k520, blocked: per-clone lock or re-fetch). A per-clone lock over fetch, reconcile, write and push closes this window as well; without the lock the config ref needs the compare-and-swap asked for here. Held until k520 is answered, so that nothing is built twice.
