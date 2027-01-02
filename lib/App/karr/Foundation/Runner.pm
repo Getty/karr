@@ -526,7 +526,11 @@ sub _run_command {
 
   my $elapsed = time - $started;
   $self->foundation->_append_log( $repo, "END elapsed=${elapsed}s exit=$exit_code" );
-  return ( $exit_code, $output );
+
+  # The reason goes back with the exit code (k443), for a caller that writes
+  # down how the run ended: 127 alone is also what a command that ran and
+  # exited 127 leaves. Undef for a command that started.
+  return ( $exit_code, $output, ( $said ? $start_error : undef ) );
 }
 
 # Hold SIGTERM, SIGINT and SIGHUP back in this process, for the few statements

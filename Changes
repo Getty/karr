@@ -45,6 +45,9 @@
     - karr-foundation reports a command it cannot start and counts it as a
       failed run.
 
+    - karr-foundation: a chain shell step whose command could not be started
+      says why in its step detail and on the tick's line.
+
     - karr-foundation stops its command on SIGTERM, SIGINT and SIGHUP also in
       chain, in the coordination agent's run and while a command is starting.
 

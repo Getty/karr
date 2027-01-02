@@ -790,18 +790,28 @@ sub _run_shell_step {
   return { state => 'pending', detail => 'the board lock is held' }
     unless $f->_acquire_lock( $repo );
 
-  my ( $exit ) = try {
+  # Why a run that did not get as far as its command ended (k443): what the
+  # runner threw -- a board log it cannot open, no pipe, no process -- or what
+  # it handed back for a command the child could not start (k439). The runner
+  # has said the second on STDERR and the first nowhere; both go into the
+  # detail, which is what the tick prints and what the planner reads, on
+  # whatever machine it runs.
+  my $why;
+  my ( $exit, undef, $unstarted ) = try {
     $f->_run_command( $repo, $f->_load_karr( $repo ), $cmd, undef, undef,
       role => 'chain',
       ( defined $step->{timeout} ? ( max_runtime => $step->{timeout} ) : () ),
     );
   } catch {
+    $why = clean_error($_);
     ( -1 );
   };
   $f->_release_lock( $repo );
+  $why //= "cannot start the command: $unstarted" if defined $unstarted;
 
   return { state => 'done', exit => $exit, detail => 'exit=0' } if $exit == 0;
-  return { state => 'failed', exit => $exit, detail => "exit=$exit" };
+  return { state => 'failed', exit => $exit,
+    detail => "exit=$exit" . ( defined $why ? ": $why" : '' ) };
 }
 
 # ---------------------------------------------------------------------------
