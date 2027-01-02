@@ -1,0 +1,24 @@
+---
+block_reason: 'Decision for the maintainer. Should init push the new board at once
+  when origin is reachable? Recommended: yes. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:29:24Z
+id: 437
+priority: low
+status: backlog
+tags:
+- init
+- decision
+title: 'Decide: should init push the new board when origin is reachable?'
+updated: 2027-01-02T07:29:32Z
+---
+
+Stability round 2027-01-02, reproduced in passing (lines at 8c17d39).
+
+karr init has no sync lifecycle (lib/App/karr/Cmd/Init.pm:136-140); it probes the remote for an existing board (260-273) and then writes locally. The board reaches the remote with the next writing command; until then only a later command says "changes still not on the remote 'origin': board-id, config, encoding, next-id".
+
+Scenario: a second clone running init in that window passes the probe (k182) and starts a rival board; sync later refuses it as a different board.
+
+Option A (recommended): init pushes the new board right away when origin exists and answers, and says so; when the push fails it keeps the board local with the usual message.
+Option B: keep init local; the first write publishes.
