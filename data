@@ -1,0 +1,18 @@
+---
+class: standard
+created: 2027-01-02T07:26:26Z
+id: 428
+priority: low
+status: todo
+tags:
+- push
+- stability
+title: CLI output is cut at 128 KiB in the middle of a record
+updated: 2027-01-02T07:26:26Z
+---
+
+Found in the stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+_run_git reads back at most CLI_OUTPUT_LIMIT (lib/App/karr/Git.pm:4944, 5069). A push of roughly 1,400 refs or more loses per-ref verdicts from the porcelain output, and a cut last line parses as a final refusal (4901, 3644).
+
+Done when: the porcelain output of a push is read whole (or a cut is detected and reported as such instead of parsed); a test with a fake git that prints more than the limit shows every ref accounted for.
