@@ -1,0 +1,22 @@
+---
+class: standard
+created: 2027-01-02T07:41:02Z
+id: 467
+priority: medium
+status: todo
+tags:
+- board
+- stability
+title: board counts cards whose status the config does not list, but shows them nowhere
+updated: 2027-01-02T07:41:02Z
+---
+
+Found in the stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+board builds its columns from the configured statuses only, while its total counts every card (lib/App/karr/Cmd/Board.pm:150-240).
+
+Repro: a card in status "doing" on a default board: board shows no column for it, the footer says "6 tasks"; list --status doing answers "Usage error: invalid status "doing"", exit 2. A config with statuses [todo, done]: board --compact prints "todo(2): 2,3" / "done(0): -", exit 0, and hides four backlog cards.
+
+Scenario: a column is renamed or removed in the config; its cards vanish from the board view with exit 0. (Derived from code: such a card is still pickable, lib/App/karr/Role/PickRules.pm:60-68.)
+
+Done when: board (plain, --compact, --json) says on STDERR which cards sit in a status the config does not list (ids and status), so nothing is counted without being named; a test pins it. Showing them as columns of their own would change the output format and is left to the maintainer.
