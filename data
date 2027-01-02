@@ -1,0 +1,29 @@
+---
+block_reason: 'Decision for Getty: should the first write through karr store the ref
+  id in the frontmatter of such a card (heal) or leave the payload as it is (keep)?
+  Recommendation: heal -- the ref is the identity, and otherwise the warning never
+  ends.'
+blocked: true
+class: standard
+created: 2027-01-02T09:15:29Z
+id: 490
+priority: low
+status: backlog
+tags:
+- task
+- decision
+- stability
+title: A write to a card whose frontmatter id differs from its ref keeps the wrong
+  id in the payload
+updated: 2027-01-02T09:15:44Z
+---
+
+Left open by k464 (stability round 2027-01-02).
+
+Since k464 a card at refs/karr/tasks/7/data saying "id: 2" is card 7 for every command, and each command names the mismatch on STDERR. A write to it (edit, move, archive, handoff) puts the payload back with "id: 2", so the warning stays until someone fixes the payload by hand -- no karr command does.
+
+Two defensible behaviours:
+(a) heal: the first write through karr stores the ref id in the frontmatter; the warning ends there.
+(b) keep: karr never rewrites what the payload says about itself (as built).
+
+Done when: the chosen behaviour is pinned by t/464 (one line in Task::to_markdown and one assertion differ).
