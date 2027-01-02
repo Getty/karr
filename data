@@ -1,0 +1,25 @@
+---
+class: standard
+completed: 2027-01-02T15:01:04Z
+created: 2027-01-02T07:41:50Z
+id: 473
+priority: medium
+started: 2027-01-02T15:01:04Z
+status: done
+tags:
+- tests
+- foundation
+- stability
+title: karr-foundation timeout tests assume the agent command starts within a second
+updated: 2027-01-02T15:01:04Z
+---
+
+Found in the stability round 2027-01-02, derived from reading; the same pattern as the t/122 race a slow smoker hit in 0.700 (lines at 8c17d39).
+
+The agent must write a pid file or set a trap within 1 s of max_runtime: t/188-foundation-agents.t:1150-1167; t/33-foundation-run.t:403, 421, 768-771 (trap '' TERM), 781-786. t/31-foundation-drain.t:964-967 allows 4 s for "sleep 1" plus a perl "karr move" and requires exit 0. t/33-foundation-run.t:760 and 838 require a stop in under 0.75 s ($FAST, :729); the file's own comment names the limit.
+
+Done when: those subtests synchronise on what the agent did (a marker file) instead of on the clock, or their limits scale, so that they pass with an artificial 2 s delay at the start of the agent command.
+
+The timeout subtests in t/33, t/188 and t/31 have the agent mark the point it reached (pid file, marker after the trap, marker after the streams are closed); a run stopped before the mark is repeated with twice the limit, up to 16 s (new t/lib/ScaledLimit.pm). A fast machine runs with the limits it had. The product assertions are unchanged; the elapsed-time bounds scale with the limit. Proof with a 2 s delay between fork and exec of the agent command: before FAIL (t/188 test 27; t/33 tests 12, 18, 19), after Files=3, Tests=112, PASS; the t/31 drain budget was red at 3 s before and passes now. Without the delay: t/188 and t/33 Files=2, Tests=61, PASS, runtimes as before. The k161 after-EOF subtest passed under the delay before without reaching the path it is about; it now asserts the streams were closed. Unchanged: the 0.75 s stop limits ($FAST) are measured from the TIMEOUT line or the signal, pass with a start delay, and stay wall-clock limits. Test files only.
+
+2027-01-02 15:00 Committed as 6e848e7 on worktree-stabilitaet-2027-01-02 (index check: t/33 t/188 t/31 t/216 t/520, Files=5, Tests=161, PASS).
