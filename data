@@ -1,0 +1,28 @@
+---
+block_reason: 'Decision for the maintainer. Once the agent itself has exited: kill
+  what is left of its process group? Recommended: yes. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:34:33Z
+id: 452
+priority: high
+status: backlog
+tags:
+- foundation
+- runner
+- decision
+title: 'Decide: what an agent leaves in its process group is neither killed nor tolerated'
+updated: 2027-01-02T07:34:42Z
+---
+
+Stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+The runner kills the agent's process group only on timeout, not on a normal exit (lib/App/karr/Foundation/Runner.pm:438-440), and its tee loop reads until every writer of the pipe has closed without reaping the leader meanwhile (316-365).
+
+Repro a: command "sleep 8 & echo agent-done", max_runtime 3 -> exit=143, "TIMEOUT after 3s", although the shell finished at once.
+Repro b: command "sleep 20 >/dev/null 2>&1 & echo agent-done" -> exit=0 after 0 s, the background job is still alive afterwards.
+
+Scenario: an agent leaves a dev server or a watcher behind. If it holds stdout, the finished run holds the board lock until max_runtime and is booked as a timeout (and then as an agent outage). If it does not, such processes pile up tick after tick.
+
+Option A (recommended): the run ends when the agent (the group leader) exits; its exit code is the result, and the rest of its process group is then terminated (TERM, grace, KILL).
+Option B: the run ends with the leader's exit, but leftovers are left alone and only named in the log.
