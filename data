@@ -1,0 +1,42 @@
+---
+claimed_at: 2027-01-02T08:11:09Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T08:11:22Z
+created: 2027-01-02T07:31:41Z
+id: 439
+priority: high
+started: 2027-01-02T08:11:22Z
+status: done
+tags:
+- foundation
+- stability
+title: 'karr-foundation: a runner child whose exec fails carries on as a second foundation'
+updated: 2027-01-02T08:11:22Z
+---
+
+Found in the stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+In the forked child, chdir, the two dups and exec end in die, not in POSIX::_exit (lib/App/karr/Foundation/Runner.pm:235-250). The die unwinds into the catch at lib/App/karr/Foundation.pm:2149 and the child continues the parent's loop over the remaining boards. k147 covered only the parent side.
+
+Repro: two boards a and b, both mode single; a/.karr has a 200,000-byte prompt (execve fails with E2BIG), b/.karr has command: "echo ran-b pid=$$ >> marker". One tick: terminal empty, exit 0. marker holds two lines with two different pids. a/.karr.log shows "Can't exec "/bin/sh": Argument list too long ... Runner.pm line 250" followed by "END elapsed=1s exit=0"; a/.karr.state has "last_exit":0.
+
+Scenario: exec fails (E2BIG, ENOMEM on a swapping host, the repository directory removed between discovery and run). Every later board gets two agents in one tick, and the failed board is booked as a clean run.
+
+Done when: a forced start failure in the child gives exactly one run per later board, a non-zero last_exit for the failed board and a message on the terminal; a test pins it.
+
+2027-01-02 08:09 Fixed in lib/App/karr/Foundation/Runner.pm (_run_command), regression in t/122-foundation-runner-errors.t (new block 439-foundation-start-failure, three subtests). Tree is commit-ready, nothing committed.
+
+What changed: the forked child now leaves only through exec or POSIX::_exit. chdir, the two dups and exec no longer die; the child body sits in an eval and ends in _exit whatever happens. The reason travels to the parent through a second, close-on-exec pipe (one syswrite), and the parent, after the reap, warns "karr-foundation: cannot start the command in REPO: REASON" on STDERR and writes "START-FAILED REASON" to .karr.log before the END line. Exit code: 127 when chdir/dup fails or exec gets ENOENT (could not be started), 126 for any other exec errno such as E2BIG (could not be executed) - the codes a shell gives. No new classification: a non-zero exit is already a common-error, so the board gets last_exit 126/127, last_error exit=126/127 and the usual cooldown. karr-foundation itself still exits 0 (the tick finished).
+
+Fork sites checked: Runner.pm _run_command - affected, fixed; it is the single door for the drain, the on_drained hook, chain shell steps (Executor) and the coordination agent (Coordinator), so all four are covered. Foundation.pm _spawn_repo (concurrent runner) - not affected, its child body is try/catch plus POSIX::_exit. Agents, State, Limits, Overview, Picker, Questions, ChainStore, Cmd/Disable, Cmd/Enable - no fork/exec/system. bin/karr-foundation has an exec for msys/cygwin, no fork, not touched.
+
+Red before the fix (prove -l t/122-foundation-runner-errors.t): Failed tests 4-6; exit 99 instead of 127/126 (the child came back out of _run_command), marker held two ran-b lines, no reason in log or on STDERR. Green after: t/122 6 tests PASS, t/33 20 PASS, t/31 51 PASS, t/124 14 PASS, t/186 16 PASS, t/202 43 PASS - each a single prove call. The card repro against the binary (two scratch boards, 200000-byte prompt): one marker line, last_exit 126, message on STDERR, exit 0.
+
+Drift, not fixed here: between fork and exec the child still carries the inherited SIGTERM/INT/HUP handler (_handle_shutdown_signal); a signal in that window would run it in the child, which in a concurrent run TERMs the sibling children. Narrow window, ends in _exit - worth its own card on this board.
+
+Docs for the doc-writer: Runner.pm POD DESCRIPTION (the paragraph on an unopenable .karr.log) and docs/foundation.md "How a run is judged" do not mention a failed start or the START-FAILED log line.
+
+ready for review
+
+2027-01-02 08:11 Committed as 5f2ff86 on branch worktree-stabilitaet-2027-01-02 (not yet on main).
