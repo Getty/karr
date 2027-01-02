@@ -1,0 +1,33 @@
+---
+class: standard
+created: 2027-01-02T10:33:36Z
+id: 497
+priority: medium
+status: todo
+tags:
+- sync
+- activity-log
+- dogfood
+- stability
+title: 'Two writers under one identity: a lost race on the activity-log ref ends the
+  command with exit 1'
+updated: 2027-01-02T13:28:08Z
+---
+
+Met while dogfooding in the stability round 2027-01-02: several agents in one checkout (one git identity, one KARR_CLAIM) write the board within the same seconds.
+
+A plain note, karr edit N -t -a "...", exited 1 with:
+
+  log/user/<identity>+000020 changed on the remote while this command ran.
+  Nothing this command wrote was published, and it was taken back here: this clone now holds the remote's version.
+  Run the command again if it still applies.
+
+The note was not on the card; the same command run once more exited 0. The ref that lost the race is not the card but the writer's own activity-log ref: another command of the same identity had appended to it meanwhile.
+
+Not analysed yet -- to find out: whether the sync lifecycle re-applies a command after a lost race on a log ref as it does for a card ref (three attempts), or gives up on the first; and whether a log entry can be re-applied on top of the remote's version by construction (it is an append, the two entries do not conflict).
+
+Done when: a test with two clones under one identity, both appending to the same log ref, shows the second command landing without a rerun by hand (or the analysis shows why it cannot, and the message says what is specific to that case).
+
+2027-01-02 11:17 Second observation, to be analysed apart from the lost race: after a concurrent write the command said a card just created (k501) was "saved in this clone, not on the remote", while the card and refs/karr/meta/next-id were on the remote when checked right after. That is a statement about the state, not a lost race. The analysis answers separately: can that message be true at the moment it is printed (the push of that card had not landed yet and a later retry published it), or is it printed for a card that is already on the remote? Done when covers both: the exit 1 on the own log ref, and a message that says "not on the remote" only for what is not there.
+
+2027-01-02 13:28 After phase 1 of k515: the false "not on the remote" between two commands of one clone has a lasting form, filed as k522 (the taken-back move is reverted on the remote by the next sync). The decision that covers the whole family is k520 (per-clone lock or re-fetch). This card stays for the statement itself.
