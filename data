@@ -1,0 +1,30 @@
+---
+claimed_at: 2027-01-02T16:34:36Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+created: 2027-01-02T15:51:50Z
+id: 536
+priority: medium
+status: in-progress
+tags:
+- sync
+- push
+- stability
+title: A denial after an unanswered push attempt in the same command takes the change
+  back and says nothing was changed
+updated: 2027-01-02T16:34:36Z
+---
+
+Found while building k529, read from the code, not run as a scene.
+
+One command, two push attempts: the first ends without an answer (timeout, lost reply), the retry is denied write access. The take-back of a denial then removes the command's change from this clone and says "Nothing was changed." -- although the first attempt may have landed on the remote. That is behaviour, not wording: the change is taken back here while the remote may hold it, and the message says it is certain.
+
+k529 already makes the line about what could not be taken back say "may or may not be on the remote" in that situation; the complete take-back still claims certainty.
+
+Wanted: after an unanswered attempt in the same command a denial does not say "Nothing was changed"; it says what is known (taken back in this clone; the earlier attempt may have landed) and what karr sync will do about it. Whether the take-back itself should still happen then is to be looked at first: if two defensible ways remain, block with the question.
+
+Done when: a red test first (first push loses its reply, second is denied), the message no longer claims that nothing changed, and the next pull after the access works again leaves the board as the remote has it, without a duplicate and without a loss.
+
+2027-01-02 16:03 Coordinator view, same as the main session: on the 0.701 list if the scene can be measured (a false statement about the state). First step: the red test.
+
+2027-01-02 16:34 Measured on both routes (test writer, at b4b9e93): the first attempt lands and loses its whole report, the second is denied at connect (as an SSH server without access answers). karr create, exit 1: "git push failed: send-pack: unexpected disconnect ..." (native: "could not read report from remote repository"), "Push retry 2 of 3...", "write access to the remote ... was denied", "Nothing was changed: this command's change was taken back, and this clone is now read-only for the board. Run the command again once this clone can write." -- the remote holds card 2, the clone does not; karr.lastPushAnswered=no is recorded and the message ignores it when the take-back is complete. After the access works, karr sync brings the card back, no loss, no duplicate; whoever follows the advice and runs create again gets #3 beside #2. edit and delete alike. Red test in the tree, uncommitted: t/536-denied-after-unanswered.t, 6 of 6 subtests red (create, edit, delete on both routes); no assertion depends on whether the take-back stays. Exit 1 and the read-only state are kept as expectation. The access help line "Then run the command again." leads to the duplicate too and needs the same look. On the 0.701 list (measured).
