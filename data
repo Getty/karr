@@ -1,0 +1,32 @@
+---
+block_reason: 'Maintainer decision: TAKEBACK (keep today''s take-back, recommended)
+  or KEEP (leave the change in the clone after an unanswered attempt)? k536 fixes
+  the wording either way.'
+blocked: true
+class: standard
+created: 2027-01-02T16:39:25Z
+id: 543
+priority: medium
+status: todo
+tags:
+- sync
+- push
+- decision
+title: 'Decide: after an unanswered push attempt, does a denial still take the command''s
+  change back, or does the change stay in the clone?'
+updated: 2027-01-02T16:39:38Z
+---
+
+Split off from k536, which fixes the wording only.
+
+Scene (measured on both routes, k536): one command, two push attempts. The first lands on the remote and loses its reply; the retry is denied write access. Today the denial takes the command's change back (k333: nothing of a command stays in a clone that may not write), so the remote holds the card and the clone does not. After the access works, karr sync brings it back: no loss, no duplicate.
+
+Two defensible ways:
+
+TAKEBACK (today): the change is taken back as for every denial; the message (k536) says that the earlier attempt may have reached the remote and that karr sync shows what the remote holds once the clone can write. One rule for a denial, no card in a read-only clone that it might never publish. The clone does not show a card the remote may hold until the next pull that works.
+
+KEEP: when an attempt of the same command stayed unanswered, the denial takes nothing back; the card stays "saved in this clone, may or may not be on the remote", as after any unanswered push. The clone shows what the remote probably holds. If the first attempt did not land, a read-only clone keeps a card it cannot publish, which is what k333 set out to end.
+
+Recommendation: TAKEBACK. It keeps k333 whole, and the measured scene converges by itself.
+
+Answer with one word: TAKEBACK or KEEP.
