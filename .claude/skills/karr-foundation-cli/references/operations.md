@@ -42,6 +42,26 @@ karr config set foundation.reason "why"
 every discovered board is disabled (or has no agent), `karr-foundation` falls
 back to the overview instead of draining.
 
+## A board that is skipped for its files
+
+The board is named on STDERR and skipped for the tick; the tick goes on.
+
+- **`.karr`** cannot be read, does not parse, is not a mapping, or gives a
+  numeric key something that is not a number: no agent runs under the defaults
+  instead. `--status` flags the board `[karr-error]` with a `karr-error:` line.
+- **`.karr.state`** cannot be read (permissions, I/O error, a directory): left
+  as it is, same flag. One that reads but does not decode as a JSON object does
+  **not** skip the board: it is treated as empty, said once, and replaced by the
+  next write.
+- **`.karr.lock`** cannot be written: `karr-foundation:
+  <repo>/.karr.lock cannot be written: <errno> -- board skipped`. One that
+  cannot be removed after a run skips nothing: `cannot remove <file>: <errno>
+  -- the lock is released, the file stays`.
+
+A chain step aimed at such a board stays `pending`; a `kind: shell` step does
+not use `.karr.state`, so that file does not hold it back. A command that could
+not be started leaves `START-FAILED <reason>` in `.karr.log`.
+
 ## Overview
 
 `karr-foundation --status` (and the default when no board has an agent) prints a
@@ -56,7 +76,8 @@ dbio-informix
   disabled:    abandoned driver, backlog parked
 ```
 
-`disabled` leads the flag list and the `disabled:` line carries the reason
+`karr-error` marks a board whose `.karr` or `.karr.state` cannot be used (see
+above). `disabled` leads the flag list and the `disabled:` line carries the reason
 (`no reason given` when none was stored). The `agent` flag is suppressed for a
 disabled board, because that agent will never run there; otherwise it names
 which agent (`agent:minimax`, plus ` failing` when that one is unavailable). A

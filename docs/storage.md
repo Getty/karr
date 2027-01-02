@@ -27,7 +27,9 @@ reconciliation before retrying. The native route and the CLI route to a server
 without atomic-push support can publish only part of a multi-ref push. What
 landed of a board push is published and stays, after a denial too; only the rest
 is taken back. A command that published something is not run again by itself:
-the message names the published cards and which ones to run it again for. Those
+the message names the published cards and which ones to run it again for. On a
+remote with several push URLs a card counts as published only when every URL
+took it. Those
 two routes send the activity log in a second push, once everything else has
 landed; a race lost on the log alone is joined and pushed again. On board
 pull, proven activity-log appends are joined, remote content first and local
@@ -88,9 +90,20 @@ updated: 2026-03-12T10:05:00Z
 Task description here.
 ```
 
+The id of a card is the id of its ref: frontmatter that names another id or
+none does not move the card. CRLF line ends, one byte order mark before the
+opening `---`, and spaces or tabs after a `---` are read like the LF card.
+Reading writes nothing; the next edit writes LF. CR-only line ends, and
+anything else before the opening `---`, make it no card
+(`Invalid task format`). kanban-md wants `---` followed by LF, so it cannot
+read such a card until karr has written it once.
+
 The format is kanban-md's. `karr materialize ../board` writes the board there as
 `config.yml` and `tasks/*.md` to grep or to hand to kanban-md, and
 `karr import ../board --yes` reads it back, deleting cards that have no file.
+A card the board already holds as the view has it is left untouched. Import
+names and logs the cards it deleted or replaced with different content, also
+when it stops half way.
 The directory is required; `materialize` refuses one that already holds a
 `config.yml` or cards unless `--force` is given, and leaves other files alone.
 Before writing refs, import rejects malformed cards, invalid IDs (anything
@@ -98,6 +111,15 @@ other than a canonical positive decimal integer) and duplicate IDs, naming the
 offending files. The view is never the source of truth. kanban-md's `parent` field survives the
 round trip, but karr does not use it: relate cards with `depends_on` and
 `needs`.
+
+## Repair
+
+`karr repair` reports what it would migrate on a board written by an old karr;
+`karr repair --yes` does it. On a board without the encoding marker a card that
+is re-serialised (a CRLF or BOM card with non-ASCII text, for one) loses the
+mark, the CRs and any YAML comment in its frontmatter; unknown keys and the
+body stay, and a missing `created` or `updated` gets the time of loading. See
+`perldoc App::karr::Cmd::Repair`.
 
 ## Helper refs
 

@@ -17,11 +17,11 @@ use Scalar::Util qw( looks_like_number );
 L<App::karr::Foundation::Runner> runs a single agent command for
 L<App::karr::Foundation>. It forks the command under C</bin/sh -c>, reads its
 combined stdout/stderr over a native pipe, and tees each chunk to the
-persistent C<.karr.log>, the terminal (when streaming), and an in-memory buffer
-the run is classified from, enforcing the per-run C<max_runtime> timeout. A
-weak back-reference to the owning foundation supplies shared options and helpers
-(C<dry_run>, C<_stream_to_terminal>, C<_prompt_for>, C<_append_log>,
-C<_say_verbose>).
+persistent C<.karr.log>, the terminal (when streaming), and an in-memory
+buffer the run is classified from, enforcing the per-run C<max_runtime>
+timeout. A weak back-reference to the owning foundation supplies shared
+options and helpers (C<dry_run>, C<_stream_to_terminal>, C<_prompt_for>,
+C<_append_log>, C<_say_verbose>).
 
 That buffer is read twice over, in this order. First for the run's B<own
 report>: an agent invoked with C<--output-format json> ends its output with a
@@ -31,32 +31,40 @@ of the output, which is the only place a mixture of prose and JSON cannot be
 misread -- and C<_result_error> says whether the ending it describes is a
 common error and of what kind.
 
-Only where a run left no report does the older text scan run: observable common
-errors (rate limit, auth, network, 5xx, ...) matched against the transcript,
-where a symptom word counts only next to a failure word on the same line, or
-inside a phrase an API really emits, and an HTTP status only where something
-adjacent marks it as one. The drain asks that at all only for a run that made
-no progress -- see L<App::karr::Foundation>'s "Drain semantics".
+Only where a run left no report does the older text scan run: observable
+common errors (rate limit, auth, network, 5xx, ...) matched against the
+transcript, where a symptom word counts only next to a failure word on the
+same line, or inside a phrase an API really emits, and an HTTP status only
+where something adjacent marks it as one. The drain asks that at all only for
+a run that made no progress -- see L<App::karr::Foundation>'s "Drain
+semantics".
 
 The command is a shell template, not a string karr rewrites: C<PROMPT>,
 C<KARR_REPO>, C<KARR_ROLE> and C<KARR_TASK> are exported into the child's
-environment and C</bin/sh> expands them like any other parameter. A prompt's own
-backticks therefore stay text, and C<< awk '{print $2}' >> reaches awk intact.
-C<KARR_TASK> holds the id of the task a C<< mode: ticket >> run was given and is
-empty in every other mode; the same id is spelled out in the prompt.
+environment and C</bin/sh> expands them like any other parameter. A prompt's
+own backticks therefore stay text, and C<< awk '{print $2}' >> reaches awk
+intact. C<KARR_TASK> holds the id of the task a C<< mode: ticket >> run was
+given and is empty in every other mode; the same id is spelled out in the
+prompt.
 
 Where the agent came from a definition with an invocation contract that asks
-for structured live output (C<kind: claude-code>, #188), the tee renders it: the
-assistant's own text goes to the terminal and to F<.karr.log> as it arrives,
-while the raw stream stays in the classification buffer. That is what lets the
-contract ask for a machine-readable format without losing the live output an
-interactive run is watched for. A board that names no agent is on the older
-path -- the octets the command printed, verbatim, to both sinks.
+for structured live output (C<kind: claude-code>, #188), the tee renders it:
+the assistant's own text goes to the terminal and to F<.karr.log> as it
+arrives, while the raw stream stays in the classification buffer. That is what
+lets the contract ask for a machine-readable format without losing the live
+output an interactive run is watched for. A board that names no agent is on
+the older path -- the octets the command printed, verbatim, to both sinks.
 
-A C<.karr.log> it cannot open ends the run for that board B<before> the command
-is started, never after: the agent is refused rather than launched unwatched.
-Once the fork has happened the parent owes it a C<waitpid>, so nothing between
-the two may throw.
+A command the forked child cannot start (the repository cannot be entered,
+C</bin/sh> cannot be executed) is said on STDERR and written to C<.karr.log>
+as C<< START-FAILED <reason> >>, before the C<END> line. The exit code is then
+127, or 126 for a shell that is there and cannot be executed, and the reason
+is returned as the third value beside exit code and output.
+
+A C<.karr.log> it cannot open ends the run for that board B<before> the
+command is started, never after: the agent is refused rather than launched
+unwatched. Once the fork has happened the parent owes it a C<waitpid>, so
+nothing between the two may throw.
 
 The agent is not the only thing that goes through this door. The C<on_drained>
 hook (L<App::karr::Foundation>) is a command in a repository that must not
@@ -66,10 +74,10 @@ the live child is registered for the shutdown handler. What it does B<not>
 share is the identity: C<< role => 'hook' >> puts C<KARR_ROLE=hook> in its
 environment and leaves C<PROMPT> empty, so its own C<karr> writes land in a
 different activity log from the agent's and it is never handed the instruction
-to go and pick a card. C<< max_runtime => N >> gives it its own budget, because
-how long a board's agent may run says nothing about how long whatever the
-operator hung on C<on_drained> may take. Nothing else in this method asks who
-the caller is: the run is classified by the drain, which simply does not
+to go and pick a card. C<< max_runtime => N >> gives it its own budget,
+because how long a board's agent may run says nothing about how long whatever
+the operator hung on C<on_drained> may take. Nothing else in this method asks
+who the caller is: the run is classified by the drain, which simply does not
 classify a hook.
 
 The coordination agent (L<App::karr::Foundation::Coordinator>) is the third,

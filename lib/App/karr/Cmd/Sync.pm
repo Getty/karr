@@ -22,22 +22,25 @@ with 'App::karr::Role::BoardAccess';
 =head1 DESCRIPTION
 
 Synchronises the C<refs/karr/*> namespace with the configured remote. Without
-flags it fetches the remote ref state and then pushes the local ref state back,
-plus one delete refspec for every ref this clone deleted and has not published
-yet -- read off the tombstones under C<refs/karr-local/deleted/> -- so
-destructive restore operations are mirrored correctly. The push itself does not
-prune: a remote ref this clone has never seen is another agent's card, not a
-leftover, and pruning it is how a card was lost outright
+flags it fetches the remote ref state and then pushes the local ref state
+back, plus one delete refspec for every ref this clone deleted and has not
+published yet -- read off the tombstones under C<refs/karr-local/deleted/> --
+so destructive restore operations are mirrored correctly. The push itself does
+not prune: a remote ref this clone has never seen is another agent's card, not
+a leftover, and pruning it is how a card was lost outright
 (L<App::karr::Git/push>).
+
+On a remote with several push URLs a card counts as published only when every
+push URL took it.
 
 It then does the same for C<refs/karr-foundation/*>, karr-foundation's shared
 chain, run logs and question mailbox (L<App::karr::Foundation::ChainStore>) --
 one command for both, because a second one would be a second thing to forget
-and forgetting it is silent. The board half runs first and this half never runs
-alone: the board's identity and wholesale-wipe refusals are what protects the
-fleet namespace against a swapped remote, since it carries neither of its own
-(L<App::karr::Git/pull_foundation>). C<--pull>, C<--push> and C<--quiet> apply
-to both halves; C<--prune> and C<--accept-foreign-board> are board-only,
+and forgetting it is silent. The board half runs first and this half never
+runs alone: the board's identity and wholesale-wipe refusals are what protects
+the fleet namespace against a swapped remote, since it carries neither of its
+own (L<App::karr::Git/pull_foundation>). C<--pull>, C<--push> and C<--quiet>
+apply to both halves; C<--prune> and C<--accept-foreign-board> are board-only,
 because they answer refusals only the board makes. A clone with nothing under
 C<refs/karr-foundation/> and no unpublished deletion there pushes nothing, so
 this costs an ordinary board repository one fetch and no push.
@@ -72,8 +75,8 @@ this clone's writes (L<App::karr::Git/probe_push_access>) -- lifts the state,
 and says so. A push denied again leaves it as it is and ends on the denial
 message.
 
-=item * Read-only by hand (C<karr readonly on>): it pulls only, and says in one
-line that the push was skipped.
+=item * Read-only by hand (C<karr readonly on>): it pulls only, and says in
+one line that the push was skipped.
 
 =back
 

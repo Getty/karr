@@ -22,6 +22,7 @@ perl -Ilib bin/karr-foundation --config ex/config.yml --status
 ```
 
 - [One repository](#one-repository), [how a run is judged](#how-a-run-is-judged)
+- [A board that is skipped](#a-board-that-is-skipped)
 - [A fleet](#a-fleet), [when a board is drained](#when-a-board-is-drained)
 - [Named agents and routing](#named-agents-and-routing)
 - [Chain and plan](#chain-and-plan), [questions](#questions)
@@ -86,6 +87,33 @@ The agent's output goes to `.karr.log`, and to the terminal when there is one.
 A card held by somebody else is never blocked, and nothing is blocked without
 evidence that the agent worked on it. A cooldown starts at `cooldown_base`
 minutes, doubles up to `cooldown_max` and ends with the next clean run.
+
+An auto-block is pushed to the board's remote. When the remote answers and
+refuses, the card is blocked in this clone only. A push that gets no answer is
+sent once more; without an answer again, `.karr.log` says
+`AUTOBLOCK-UNPUSHED task#N: push failed (<class>), may or may not be on the
+remote -- <reason>`. A push denied write access takes the block back.
+
+A command that could not be started (the repository cannot be entered,
+`/bin/sh` cannot be run) leaves `START-FAILED <reason>` in `.karr.log` and on
+STDERR, and exit code 127, or 126 when the shell is there and cannot be
+executed.
+
+## A board that is skipped
+
+A file of the board that foundation cannot use skips that board, is named on
+STDERR, and leaves the rest of the tick running:
+
+| File | Problem | What happens |
+|---|---|---|
+| `.karr` | cannot be read, does not parse, is not a mapping, or a numeric key is not a number | skipped; `--status` flags it `[karr-error]` |
+| `.karr.state` | cannot be read | left as it is, skipped; `--status` flags it `[karr-error]` |
+| `.karr.state` | does not decode as a JSON object | not skipped: treated as empty, said once, replaced by the next write |
+| `.karr.lock` | cannot be written | `karr-foundation: <repo>/.karr.lock cannot be written: <errno> -- board skipped` |
+| `.karr.lock` | cannot be removed after a run | `cannot remove <file>: <errno> -- the lock is released, the file stays` |
+
+A chain step aimed at a skipped board stays `pending`. A shell step does not
+use `.karr.state`, so that file does not hold it back.
 
 ## A fleet
 
@@ -224,7 +252,20 @@ rejected. A denied push does not permit this confirmation. A sent ref reported
 as already up to date is not this omitted-ref case. A stale push is reconciled,
 not treated as a claim; if refresh fails and stops the tick, the executor first
 rolls back its own still-unpublished claim if the step was not updated. With no
-remote, the local claim suffices. The facts a precheck can use are in
+remote, the local claim suffices.
+
+A claim push the hub did not answer is sent once more, and the step runs when
+the hub holds the claim as sent. Without an answer again, the line says
+`the claim push failed (<class>) -- not executing; the hub may or may not hold
+the step as running under this run`.
+
+What a step and its run log store about a failure is a fixed reason. The text
+of an error, with its paths and values, stays on STDERR of the machine that ran
+the tick, as `karr-foundation: error in <repo>: ...`. The repository itself is
+the exception: a step's `repo` field and the run log's `repo` entry hold its
+absolute path, and are pushed with the rest.
+
+The facts a precheck can use are in
 `perldoc App::karr::Foundation::Executor`. Each run writes a log ref in the hub,
 read with `karr get-refs refs/karr-foundation/log/<run>`.
 

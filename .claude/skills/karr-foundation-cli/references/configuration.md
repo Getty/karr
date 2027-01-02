@@ -120,8 +120,9 @@ error, and two marked definitions are refused rather than guessed between —
 **Availability.** karr keeps the least it can per agent: `ok`, or `failing`
 since a moment with the next attempt due at another. No cost, no tokens, no
 quotas — a rate limit and a spent budget look identical from the outside. A
-drain ending in `common-error` marks its agent failing; any other outcome says
-it works. While an agent is failing, **every** board on it is skipped, and
+drain ending in `common-error` marks its agent failing; a run of the agent that
+ended any other way says it works, and a pass that started no agent says
+nothing. While an agent is failing, **every** board on it is skipped, and
 `--force` does not override that either — the wait is bounded by `probe_every`
 and ends by itself. When the next attempt comes round the agent is simply run
 again on the work that was waiting: the probe **is** the run, and every

@@ -78,6 +78,13 @@ nor is one the agent merely left claimed in an earlier run (that is what
 command that never calls `karr` — foundation auto-blocks **nothing** rather
 than guess (#158).
 
+The auto-block is pushed to the board's remote. When the remote answers and
+refuses, the board log says `AUTOBLOCK-UNPUSHED task#N: ...` and the card is
+blocked in this clone only. A push that gets no answer is sent once more;
+without an answer again the line is `AUTOBLOCK-UNPUSHED task#N: push failed
+(<class>), may or may not be on the remote -- <reason>`. A push denied write
+access takes the block back (`AUTOBLOCK-SKIP`).
+
 ### Exponential cooldown
 
 On common-error: repo waits `cooldown_base × 2^level` minutes (capped at `cooldown_max`).

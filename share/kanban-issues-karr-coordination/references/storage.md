@@ -19,6 +19,9 @@ karr sync --accept-foreign-board   # accept a pull whose remote presents a diffe
 mailbox, design documents) after the board, in the same run; mutating commands
 sync the board only. Deletions travel: a pruned run log does not come back.
 
+On a remote with several push URLs a card counts as published only when every
+URL took it.
+
 `--local-only` (on every command that syncs) writes the local refs and skips both
 fetch and push. It exists for a configured remote that is unreachable or silent,
 where the inline fetch and push would run into the caller's timeout; with no
@@ -78,6 +81,13 @@ appear once the card reaches that point. This is the document under
 `refs/karr/tasks/*/data` and the file `materialize` writes — the format to read
 or generate when working on cards programmatically.
 
+The card's id is the id of its ref: frontmatter that names another id or none
+does not move it. CRLF line ends, one byte order mark before the opening `---`,
+and spaces or tabs after a `---` are read like the LF card; reading writes
+nothing, the next edit writes LF. CR-only line ends or anything else before the
+opening `---` are no card (`Invalid task format`). kanban-md wants `---`
+followed by LF and cannot read such a card until karr has written it once.
+
 ## File view (kanban-md interop)
 
 ```bash
@@ -93,6 +103,10 @@ costs nothing until `import`. `materialize` writes nothing when the directory
 already holds a `config.yml` or cards, unless `--force` is given. Other files
 there are never touched, and no `.gitignore` is read or written.
 
+`import` leaves a card the board already holds as the view has it untouched. It
+names and logs the cards it deleted or replaced with different content, and
+after a stop half way it names that partial result.
+
 ## repair
 
 ```bash
@@ -105,6 +119,11 @@ repaired on read meanwhile, and this migrates the refs once. It also raises a
 `started` stamp written as a bare date (before k68) up to the card's own
 `created` — the dry run says how many cards. `completed` stamps with the same
 problem are reported, not touched.
+
+On a board without the encoding marker, a card `--yes` re-serialises (a CRLF or
+BOM card with non-ASCII text, for one) loses the mark, the CRs and any YAML
+comment in its frontmatter; unknown keys and the body stay, and a missing
+`created` or `updated` gets the time of loading.
 
 ## backup / restore / destroy
 

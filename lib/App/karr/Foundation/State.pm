@@ -11,12 +11,18 @@ use Try::Tiny;
 
 =head1 DESCRIPTION
 
-L<App::karr::Foundation::State> owns the gitignored per-repo sidecar files that
-L<App::karr::Foundation> keeps outside the board: the advisory C<.karr.lock>,
-the JSON C<.karr.state> (board hash, per-task attempt counters, cooldown), and
-the exponential cooldown backoff applied after a common-error run. It holds a
-weak back-reference to the owning foundation for shared options (C<dry_run>) and
-helpers (C<_say_verbose>).
+L<App::karr::Foundation::State> owns the gitignored per-repo sidecar files
+that L<App::karr::Foundation> keeps outside the board: the advisory
+C<.karr.lock>, the JSON C<.karr.state> (board hash, per-task attempt counters,
+cooldown), and the exponential cooldown backoff applied after a common-error
+run. It holds a weak back-reference to the owning foundation for shared
+options (C<dry_run>) and helpers (C<_say_verbose>).
+
+A state file that does not decode as a JSON object counts as empty, is named
+once on STDERR and is replaced by the next write. One that is there and cannot
+be read is never written over. A lock file that cannot be written is reported
+as a problem rather than as held; one that cannot be removed on release is
+warned about, and the lock is released all the same.
 
 =cut
 

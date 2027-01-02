@@ -506,11 +506,25 @@ C<command>, C<mode>, C<on_drained>, C<on_drained_max_runtime>,
 C<on_drained_max_rounds> and C<prompt>/C<default_prompt> may also be set
 globally in the config file; the per-repo F<.karr> value wins.
 
-A F<.karr> that does not parse or is not a mapping, or that gives a numeric key
-something that is not a number (C<30m>, C<none>, an empty string), runs no
-agent: the board is skipped for the tick and the reason is printed on STDERR
-and by C<--status>. An absent or empty file, and a key without a value, mean
-the defaults. C<true> and C<false> are not numbers either.
+A F<.karr> that cannot be read, does not parse or is not a mapping, or that
+gives a numeric key something that is not a number (C<30m>, C<none>, an empty
+string), runs no agent: the board is skipped for the tick, the reason is
+printed on STDERR, and C<--status> flags the board C<karr-error>. An absent or
+empty file, and a key without a value, mean the defaults. C<true> and C<false>
+are not numbers either.
+
+A F<.karr.state> that is there and cannot be read (permissions, an I/O error,
+a directory of that name) skips the board the same way and is left as it is.
+One that reads and does not decode as a JSON object is treated as empty, said
+once on STDERR, and replaced by the next write.
+
+A F<.karr.lock> that cannot be written skips the board as well, with
+C<< karr-foundation: <repo>/.karr.lock cannot be written: <errno> -- board
+skipped >>. One that cannot be removed after a run is said as
+C<< cannot remove <file>: <errno> -- the lock is released, the file stays >>,
+and the tick goes on. A chain step on a skipped board stays C<pending>; a
+C<kind: shell> step does not use F<.karr.state>, so that file does not hold it
+back.
 
 The reason names the file and the key, or the line and column where the parser
 gives one, and never quotes anything out of the file, which may hold tokens.
@@ -519,9 +533,9 @@ there is a fixed wording: it says that the step could not run and, where that
 is known, what kind of failure it was. The text of an error, with its names,
 values and paths, is printed on STDERR of the machine that ran the tick.
 
-B<Named agents.> A board has one C<command>. A fleet has several agent commands
-with different strengths and different failure modes, so the config can name
-them and a board can pick one:
+B<Named agents.> A board has one C<command>. A fleet has several agent
+commands with different strengths and different failure modes, so the config
+can name them and a board can pick one:
 
   agents:
     minimax:
@@ -577,15 +591,15 @@ definition rather than something baked into a wrapper script.
 The output format is C<stream-json --verbose --include-partial-messages>, not
 plain C<json>, and that is the one deliberate choice in this contract. karr
 needs the run's own report (see "The run's own report" below), which only a
-structured format emits -- but plain C<json> prints B<nothing at all> until the
-run ends, which would silently cancel the live output promised under "Live
+structured format emits -- but plain C<json> prints B<nothing at all> until
+the run ends, which would silently cancel the live output promised under "Live
 output" below on exactly the runs that take half an hour. C<stream-json> ends
 with the same result object and streams on the way, so
-L<App::karr::Foundation::Runner> renders the assistant's text out of it for the
-terminal and F<.karr.log> while the raw stream is what the run is classified
-from. The ticket of a C<< mode: ticket >> run is B<not> appended: claude-code
-has no flag for it, so the id keeps travelling as a closing sentence in
-C<$PROMPT> and as C<$KARR_TASK>.
+L<App::karr::Foundation::Runner> renders the assistant's text out of it for
+the terminal and F<.karr.log> while the raw stream is what the run is
+classified from. The ticket of a C<< mode: ticket >> run is B<not> appended:
+claude-code has no flag for it, so the id keeps travelling as a closing
+sentence in C<$PROMPT> and as C<$KARR_TASK>.
 
 B<Agent availability.> karr keeps the least it can per named agent: C<ok>, or
 C<failing> since a moment with a next attempt due at another. No cost, no
@@ -596,12 +610,13 @@ every other reason a command can stop working comes along for free.
 A drain that ends in a C<common-error> marks its agent failing; a run of the
 agent that ended any other way says it works. A pass that started no agent --
 ticket mode with no card to give, C<--dry-run> -- or whose drain threw says
-nothing about the agent. While an agent is failing, B<every> board that uses it
-is skipped -- the fact is about the command and the machine, not about a
-repository, so two boards on one agent share the outage instead of each burning
-a window rediscovering it. That is a level above the per-board cooldown, which
-keeps working exactly as before underneath it. Like the cooldown, C<--force>
-does not override it; the wait is bounded by C<probe_every> and ends by itself.
+nothing about the agent. While an agent is failing, B<every> board that uses
+it is skipped -- the fact is about the command and the machine, not about a
+repository, so two boards on one agent share the outage instead of each
+burning a window rediscovering it. That is a level above the per-board
+cooldown, which keeps working exactly as before underneath it. Like the
+cooldown, C<--force> does not override it; the wait is bounded by
+C<probe_every> and ends by itself.
 
 When the next attempt comes round the agent is simply run again on the work
 that was waiting: the probe B<is> the run. Where the reset rhythm is known it
@@ -648,13 +663,13 @@ exists reaching a machine where it does not is the expected case.
 =back
 
 One hard rule stays: B<one agent per repository>. The unit of concurrency is
-one board, run by one forked child that owns that board's F<.karr.lock> for the
-length of its drain. Two agents in one working tree would collide over the
+one board, run by one forked child that owns that board's F<.karr.lock> for
+the length of its drain. Two agents in one working tree would collide over the
 index and the checkout, so concurrency is across repositories and never inside
 one; anything else would need a git worktree per agent and is deliberately out
-of scope. Several ticks knocking at the same board at the same time is the case
-F<.karr.lock> already answered (#162) and still answers: the C<flock(2)> admits
-exactly one.
+of scope. Several ticks knocking at the same board at the same time is the
+case F<.karr.lock> already answered (#162) and still answers: the C<flock(2)>
+admits exactly one.
 
 A signal to F<karr-foundation> takes every running agent with it. The parent
 sends C<SIGTERM> to its children and each child runs the same shutdown path a
@@ -675,8 +690,8 @@ and writes no step state. Executing the chain is C<karr-foundation chain>, a
 command of its own (see below), and that one does write and does push.
 
 B<Running the chain.> C<karr-foundation chain> is the VM of the design's
-"the AI is the compiler, the chain is the program": it takes the steps the plan
-says are ready, checks each precheck against facts it measures, runs
+"the AI is the compiler, the chain is the program": it takes the steps the
+plan says are ready, checks each precheck against facts it measures, runs
 C<kind: ticket> steps through B<ticket mode> in the target repository and
 C<kind: shell> steps as a command under that repository's own lock, and writes
 each step's state and the run log back to the hub.
@@ -684,26 +699,27 @@ each step's state and the run log back to the hub.
 It is deliberately B<not> a fourth C<mode:> beside C<drain>, C<single> and
 C<ticket>. Those are per-repository settings and the chain is fleet-wide, so a
 C<mode: chain> in a F<.karr> file could not answer the only question the chain
-poses -- which step of the DAG is next. The executor is therefore the caller of
-those modes, and a chain step inherits the board lock, the claim discipline, the
-ownership guard and the run's own report from the mode it calls rather than
-carrying a second copy of them.
+poses -- which step of the DAG is next. The executor is therefore the caller
+of those modes, and a chain step inherits the board lock, the claim
+discipline, the ownership guard and the run's own report from the mode it
+calls rather than carrying a second copy of them.
 
 It is also a command rather than something an ordinary tick does on the side:
 C<karr-foundation> with no arguments has meant "drain the boards in my config"
-for as long as it has existed, and picking the chain up automatically would have
-changed what every cron entry in a fleet does on the day somebody wrote one.
+for as long as it has existed, and picking the chain up automatically would
+have changed what every cron entry in a fleet does on the day somebody wrote
+one.
 
   karr-foundation chain              # execute what is ready
   karr-foundation chain --dry-run    # list the ready set and its verdicts
 
 With no C<hub:> configured this is an error and not a quiet no-op, exactly as
-the mailbox commands are: the chain is fleet state, and executing a plan nobody
-else can see is not a smaller version of executing the fleet's plan. With a hub
-but no chain written, it says so and returns C<0> -- a fleet nobody has planned
-for yet is a normal state, not a failure. The full argument, the fact vocabulary
-a precheck may use and what a failed step does to the DAG are in
-L<App::karr::Foundation::Executor>.
+the mailbox commands are: the chain is fleet state, and executing a plan
+nobody else can see is not a smaller version of executing the fleet's plan.
+With a hub but no chain written, it says so and returns C<0> -- a fleet nobody
+has planned for yet is a normal state, not a failure. The full argument, the
+fact vocabulary a precheck may use and what a failed step does to the DAG are
+in L<App::karr::Foundation::Executor>.
 
 B<Writing the chain.> C<karr-foundation plan> is the other half of that
 command: it reads a chain as one YAML document on stdin -- or out of the file
@@ -739,26 +755,26 @@ It B<replaces> the chain rather than adding to it, which is what the header
 already means: only steps whose chain id matches the header are ever ready, so
 appending would be a new chain over the old steps plus the new ones, with a
 merge policy of its own for an id that is already there and a state that has
-already been reached. The plan is what the planner currently thinks. What makes
-replacing safe is the guard: a chain that still has a step in state C<running>
-is refused unless C<--force>, and the whole document -- every step, the ids,
-the edges, the cycle check -- is validated before the first ref is written, so
-a chain karr will not take leaves the one in the hub exactly as it was
-(L<App::karr::Foundation::ChainStore/validate_chain>).
+already been reached. The plan is what the planner currently thinks. What
+makes replacing safe is the guard: a chain that still has a step in state
+C<running> is refused unless C<--force>, and the whole document -- every step,
+the ids, the edges, the cycle check -- is validated before the first ref is
+written, so a chain karr will not take leaves the one in the hub exactly as it
+was (L<App::karr::Foundation::ChainStore/validate_chain>).
 
-The command is what an agent gets because everything else karr asks an agent to
-do is a command. Before it, writing a chain was C<write_chain> from Perl and
-the coordination agent was handed that one-liner in its prompt to type out --
-the one place karr gave an agent Perl instead of a call, where a rename in a
-storage class broke a prompt and nothing said so (#213).
+The command is what an agent gets because everything else karr asks an agent
+to do is a command. Before it, writing a chain was C<write_chain> from Perl
+and the coordination agent was handed that one-liner in its prompt to type out
+-- the one place karr gave an agent Perl instead of a call, where a rename in
+a storage class broke a prompt and nothing said so (#213).
 
 B<The question mailbox.> A question is a file with an answer field, not a
 dialogue, which is what removes the special case for "a human happens to be
-present". C<karr-foundation ask> writes one into the hub and returns; the chain
-carries on with everything that does not depend on it, and only the steps that
-do wait. Whoever answers -- a person at a terminal, a chat bridge, the
-coordination agent -- types C<karr-foundation answer ID ANSWER> and needs to
-know nothing about the chain. One mailbox, many writers.
+present". C<karr-foundation ask> writes one into the hub and returns; the
+chain carries on with everything that does not depend on it, and only the
+steps that do wait. Whoever answers -- a person at a terminal, a chat bridge,
+the coordination agent -- types C<karr-foundation answer ID ANSWER> and needs
+to know nothing about the chain. One mailbox, many writers.
 
   karr-foundation ask "Which registry do we publish to?" \
       --context "the release gate is waiting" \
@@ -768,22 +784,22 @@ know nothing about the chain. One mailbox, many writers.
 
 C<--policy> is what happens when nobody answers: C<block> (the default: wait),
 C<use_default> (C<--default> becomes the answer once C<--wait> has passed) or
-C<escalate_to_ai> (the coordination agent decides). Both commands sync the fleet
-namespace around what they write, and C<--status> lists the open mailbox with
-the id each one is answered by. The storage, the retention and the argument for
-why an answer is its own ref rather than a field in the question are in
-L<App::karr::Foundation::Questions>.
+C<escalate_to_ai> (the coordination agent decides). Both commands sync the
+fleet namespace around what they write, and C<--status> lists the open mailbox
+with the id each one is answered by. The storage, the retention and the
+argument for why an answer is its own ref rather than a field in the question
+are in L<App::karr::Foundation::Questions>.
 
 B<The coordination agent.> The third layer of the design and the only one that
 is an AI: coordination is shared state in refs, execution is local, and
-B<judgement> -- planning, routing, reacting to what nobody planned for -- is an
-agent. It is an agent like every other one: an entry in C<agents:>, invoked
+B<judgement> -- planning, routing, reacting to what nobody planned for -- is
+an agent. It is an agent like every other one: an entry in C<agents:>, invoked
 through its own C<command> under its own C<kind> contract, classified from its
 own result object, and marked C<failing> by the same availability record. What
 sets it apart is B<when> it runs, which is never in the hot path.
-F<karr-foundation> works through written plans by itself and calls this one only
-where a plan is missing or has broken. Between two of those, no AI runs at all,
-and that is what makes the arrangement affordable.
+F<karr-foundation> works through written plans by itself and calls this one
+only where a plan is missing or has broken. Between two of those, no AI runs
+at all, and that is what makes the arrangement affordable.
 
 Which agent it is, is a marker on the definition:
 
@@ -794,15 +810,15 @@ Which agent it is, is a marker on the definition:
       role: coordinator
 
 and not a second config key naming an agent that is already named. Two marked
-definitions are refused rather than guessed between; C<< role: >> with anything
-else in it is a config error, because a typo there would leave a fleet with no
-judgement layer at all and say nothing about it.
+definitions are refused rather than guessed between; C<< role: >> with
+anything else in it is a config error, because a typo there would leave a
+fleet with no judgement layer at all and say nothing about it.
 
 There are four deviations, and every one of them was already a place that
 recorded "the planner is wanted" and nothing else: a C<kind: plan> step, a
 question past its deadline whose policy is C<escalate_to_ai>, a step whose
-precheck no longer holds (stale), and a repository the assignment cannot route.
-The first three come out of the chain executor, the fourth out of agent
+precheck no longer holds (stale), and a repository the assignment cannot
+route. The first three come out of the chain executor, the fourth out of agent
 resolution. A tick collects them and makes B<one> call at the end of itself,
 carrying all of them: a tick that met five deviations has learned one thing --
 the plan is out of date -- and five calls would pay five times to hear it. The
@@ -811,13 +827,13 @@ against a board the tick was still moving, and nothing is re-read afterwards:
 what it wrote is what the B<next> tick runs.
 
 The run happens in the hub, under the hub's own F<.karr.lock> (one agent per
-repository holds there as everywhere), with C<KARR_ROLE=coordinator> so its own
-C<karr> writes stay out of a board agent's activity log, and with its
+repository holds there as everywhere), with C<KARR_ROLE=coordinator> so its
+own C<karr> writes stay out of a board agent's activity log, and with its
 instruction in C<$PROMPT>: the deviations, where the fleet's files are, the
-agent list with each one's availability and prose, and the operator's own prose
-from the config's C<routing:> key. That prose is the routing criterion and karr
-never parses it -- the thing choosing is a language model, and it reads better
-than it matches taxonomies.
+agent list with each one's availability and prose, and the operator's own
+prose from the config's C<routing:> key. That prose is the routing criterion
+and karr never parses it -- the thing choosing is a language model, and it
+reads better than it matches taxonomies.
 
 B<The assignment> is what it writes so that routing needs no AI afterwards:
 
@@ -831,12 +847,13 @@ Repository path to an ordered list of agents, with an explicit C<WAIT> for
 "rather wait than use anything further down". F<karr-foundation> looks the
 repository up and takes the first entry that currently works; a chain that
 reaches C<WAIT>, or whose agents are all failing, means the board runs nothing
-this tick and says so (C<agent-waiting> in the overview) rather than reading as
-a board nobody configured. C<--force> does not override that, for the same
+this tick and says so (C<agent-waiting> in the overview) rather than reading
+as a board nobody configured. C<--force> does not override that, for the same
 reason it overrides neither the cooldown nor an agent's availability: the wait
-is bounded and ends by itself. It sits below a board's own C<agent:> -- a board
-that names one has said the most specific thing there is to say about itself --
-and above C<default_agent>, which is per fleet where this is per repository.
+is bounded and ends by itself. It sits below a board's own C<agent:> -- a
+board that names one has said the most specific thing there is to say about
+itself -- and above C<default_agent>, which is per fleet where this is per
+repository.
 
 Like the agent definitions it names, the assignment is B<local and never in
 refs>: an agent command that exists on one machine does not exist on the next,
@@ -854,7 +871,8 @@ B<Run mode.> C<mode> says what one pass over a repo is:
 stops moving. This is what F<karr-foundation> has always done and what
 "Drain semantics" below describes.
 
-=item * C<single> - exactly one agent run; the agent still chooses its own work.
+=item * C<single> - exactly one agent run; the agent still chooses its own
+work.
 
 =item * C<ticket> - exactly one agent run, about B<one card foundation names>.
 
@@ -871,12 +889,12 @@ to draining it.
 B<Ticket mode.> Before the agent starts, foundation picks the card the run is
 about -- L<App::karr::Foundation::Picker>, applying C<karr pick>'s eligibility
 and ranking (not terminal, not held back in C<backlog>, not blocked, not held
-by a live claim; class, then priority, then id). It is told to the agent twice:
-spliced into C<$PROMPT> as a closing sentence naming the id, and exported as
-C<$KARR_TASK> for a command template that wants the bare number. Nothing is
-appended to the command itself -- how arguments are appended belongs to the
-per-agent contract (C<kind:>), which is a separate piece of work, and an
-environment variable works with every template that exists today.
+by a live claim; class, then priority, then id). It is told to the agent
+twice: spliced into C<$PROMPT> as a closing sentence naming the id, and
+exported as C<$KARR_TASK> for a command template that wants the bare number.
+Nothing is appended to the command itself -- how arguments are appended
+belongs to the per-agent contract (C<kind:>), which is a separate piece of
+work, and an environment variable works with every template that exists today.
 
 Foundation names the card; it does B<not> claim it. The claim is the agent's
 work session: the C<KARR_CLAIM> foundation exports for the run (the checkout's
@@ -884,17 +902,18 @@ C<karr agent-name --unique>, minted once per run), which the agent's own
 C<move> and C<handoff> default to (#176, #281), and the board's per-repo lock
 plus the one-agent-per-repository rule already keep anybody else off the card
 for the length of the run. So an agent that dies mid-work leaves at most its
-own claim -- released by C<claim_timeout>, or by C<karr unlock> for a pick lock
--- and costs one attempt on foundation's counter.
+own claim -- released by C<claim_timeout>, or by C<karr unlock> for a pick
+lock -- and costs one attempt on foundation's counter.
 
-The run is then judged by that card and not by the board hash: C<progress> when
-it moved (status, claim or C<updated> changed, or it left the actionable set),
-C<stall> when it did not, whatever else on the board did move. A stall bumps
-the card's attempt counter and auto-blocks it at C<max_attempts>, under the same
-ownership guard as a drain -- a card somebody else took during the run is never
-blocked on foundation's say-so. With no assignable card at all, ticket mode runs
-B<no agent>, logs C<TICKET none assignable>, and returns C<idle>; C<--force> and
-C<< on_idle: always-run >> force the check, not a run without a card.
+The run is then judged by that card and not by the board hash: C<progress>
+when it moved (status, claim or C<updated> changed, or it left the actionable
+set), C<stall> when it did not, whatever else on the board did move. A stall
+bumps the card's attempt counter and auto-blocks it at C<max_attempts>, under
+the same ownership guard as a drain -- a card somebody else took during the
+run is never blocked on foundation's say-so. With no assignable card at all,
+ticket mode runs B<no agent>, logs C<TICKET none assignable>, and returns
+C<idle>; C<--force> and C<< on_idle: always-run >> force the check, not a run
+without a card.
 
 B<Board-level disable.> A board can opt out of automated agent runs in its own
 karr state -- C<foundation.enabled> in C<refs/karr/config>, set with
@@ -906,8 +925,8 @@ there is no drain, no auto-block and no agent run. It therefore wins over
 C<--command>, the config's C<default_command>, the F<.karr> C<command> and
 C<< claude: true >>, and C<--force> does B<not> override it. Use it for a
 repository whose backlog is parked (an abandoned project kept for reference)
-that a globally configured C<default_command> would otherwise drain. C<--status>
-shows such a board with a C<disabled> flag and its reason.
+that a globally configured C<default_command> would otherwise drain.
+C<--status> shows such a board with a C<disabled> flag and its reason.
 
 B<Read-only clone.> A clone whose remote denied it write access, or that was
 set read-only by hand with C<karr readonly on>, is read-only for its board
@@ -927,13 +946,13 @@ write meets the denial, takes itself back and puts the clone into C<denied>.
 The drain then ends without judging that run -- a card that did not move
 because its move was taken back is no stall -- and returns C<skipped>, which
 a chain step reads as "try again", not as a failure. An auto-block whose push
-is denied is taken back the same way, and the clone learns C<denied>. A push of
-an auto-block that the remote answers with a refusal leaves the block in this
-clone only: the board log says C<AUTOBLOCK-UNPUSHED> and STDERR says it was
-not pushed. A push that fails without an answer is sent once more; the remote
-that holds the block by then makes it an C<AUTOBLOCK>, and without an answer
-the second time the log and STDERR say that the block may or may not be on the
-remote.
+is denied is taken back the same way, and the clone learns C<denied>. A push
+of an auto-block that the remote answers with a refusal leaves the block in
+this clone only: the board log says C<AUTOBLOCK-UNPUSHED> and STDERR says it
+was not pushed. A push that fails without an answer is sent once more; the
+remote that holds the block by then makes it an C<AUTOBLOCK>, and without an
+answer the second time the log and STDERR say that the block may or may not be
+on the remote.
 
 The hub follows the same rule. In a hub clone that is read-only, C<ask>,
 C<answer>, C<plan> and C<chain> write nothing: they pull, then refuse with
@@ -949,14 +968,14 @@ the fleet this design came from it starts a release gate that builds a
 distribution, installs it, tests every dependent against it and raises version
 requirements -- none of which belongs in a kanban tool, and all of which would
 otherwise arrive here as rules about what an exit code means. So the exit code
-is written to F<.karr.log> and F<.karr.state> and interpreted by nobody: a hook
-that fails does not park the board, does not mark the board's agent failing,
-and is never the run's C<last_error>. It is not an agent run and is not
-classified as one -- no report is read out of it, no error pattern is matched
-against it, no ticket is assigned to it.
+is written to F<.karr.log> and F<.karr.state> and interpreted by nobody: a
+hook that fails does not park the board, does not mark the board's agent
+failing, and is never the run's C<last_error>. It is not an agent run and is
+not classified as one -- no report is read out of it, no error pattern is
+matched against it, no ticket is assigned to it.
 
-It is told where it is and nothing else: C<KARR_REPO>, and C<KARR_ROLE=hook> so
-that C<karr> writes of its own land in their own activity log rather than
+It is told where it is and nothing else: C<KARR_REPO>, and C<KARR_ROLE=hook>
+so that C<karr> writes of its own land in their own activity log rather than
 counting as the agent's engagement with a card. C<PROMPT> is empty (the prompt
 is the agent's instruction) and so is C<KARR_TASK>. It runs in the board's
 directory, under the board's own F<.karr.lock>, with the same process-group
@@ -968,41 +987,43 @@ about how long a release gate may.
 B<Drained> is a fact about the board, not a name for an outcome: no actionable
 task is left on it -- everything is in the board's own final status (or
 archived), held back in C<backlog>, or blocked. A backlog card waits for a
-person to promote it, not for an agent (L<App::karr::Config/is_held_back_status>),
-so a board with only backlog left is drained, is skipped while it does not
-change, and runs C<on_drained>. That is deliberately the same question C<--force> and
-C<< on_idle: always-run >> are answers to, and it is the only one that stays
-meaningful across the run modes. A drain that ends in a C<common-error> does
-not count: a rate-limited agent leaves a board that looks exactly like one it
-worked through, and foundation does not believe that run itself.
+person to promote it, not for an agent
+(L<App::karr::Config/is_held_back_status>), so a board with only backlog left
+is drained, is skipped while it does not change, and runs C<on_drained>. That
+is deliberately the same question C<--force> and C<< on_idle: always-run >>
+are answers to, and it is the only one that stays meaningful across the run
+modes. A drain that ends in a C<common-error> does not count: a rate-limited
+agent leaves a board that looks exactly like one it worked through, and
+foundation does not believe that run itself.
 
 B<An empty board is not the same as finished work.> The hook may fail and file
 tickets, at which point the board is no longer drained; the next tick works
 them, the board drains again, and the hook is asked again. That cycle is the
 point -- a gate that reports what it found and is re-run once it is fixed is
-what the hook is for -- so the two guards below bound it rather than forbid it:
+what the hook is for -- so the two guards below bound it rather than forbid
+it:
 
 =over 4
 
 =item * B<The same board is not asked twice.> The board fingerprint the hook
-last ran at is kept in F<.karr.state>; a board that has not moved since gets no
-second run. Without this, a repository nobody touches would start a release
+last ran at is kept in F<.karr.state>; a board that has not moved since gets
+no second run. Without this, a repository nobody touches would start a release
 gate on every cron tick for ever, because a drained board stays drained.
 
 =item * B<A chain that never settles is capped.> Every hook run that puts work
 back on the board changes the fingerprint, so the first guard cannot see the
 loop of "hook files a ticket, agent works it, board drains, hook files
 another". Consecutive rounds in which the hook itself made work are counted;
-a run that leaves the board alone -- the gate that finally passed -- clears the
-count, and at C<on_drained_max_rounds> (default 3, C<0> disables) the hook is
-suppressed with a line in F<.karr.log> saying so.
+a run that leaves the board alone -- the gate that finally passed -- clears
+the count, and at C<on_drained_max_rounds> (default 3, C<0> disables) the hook
+is suppressed with a line in F<.karr.log> saying so.
 
 =back
 
-C<--force> overrides both. They are statements about board state, which is what
-C<--force> is documented to override, and unlike the cooldown and the agent
-availability the cap is not time-bounded and does not end by itself -- so it
-needs a way out, and the operator is it.
+C<--force> overrides both. They are statements about board state, which is
+what C<--force> is documented to override, and unlike the cooldown and the
+agent availability the cap is not time-bounded and does not end by itself --
+so it needs a way out, and the operator is it.
 
 B<Coordinator and overview.> Agent execution is opt-in per board. Its local
 configuration can come from C<--command>, C<default_command>, the F<.karr>
@@ -1012,11 +1033,11 @@ alone is not an opt-in. Command resolution follows the precedence above.
 
 On a regular tick, a locally disabled board with that opt-in is refreshed once
 before deciding whether to show the overview; if remotely enabled, it can run
-in that tick without a second refresh. A failed pull or reconciliation exception
-skips that board. C<--status>, C<--dry-run>, a board with no local opt-in and a
-read-only clone do not perform this refresh. If no board will run, the default
-action is an overview; C<--status> forces the read-only overview regardless of
-configuration.
+in that tick without a second refresh. A failed pull or reconciliation
+exception skips that board. C<--status>, C<--dry-run>, a board with no local
+opt-in and a read-only clone do not perform this refresh. If no board will
+run, the default action is an overview; C<--status> forces the read-only
+overview regardless of configuration.
 
 B<Live output.> When run interactively (TTY) or with C<--verbose>, the agent's
 output is streamed to the terminal in real time as foundation reads it; it is
@@ -1041,63 +1062,65 @@ output:
 
 =item * B<progress> -- the board changed; keep draining.
 
-=item * B<stall> -- a task B<this run's agent engaged> did not move. That task's
-attempt counter is bumped; at C<max_attempts> it is auto-blocked
-(C<blocked: auto-block: no progress after N attempts (foundation)>) so it drops
-out of the actionable set and the drain can finish. The agent may always set a
-better reason itself with C<karr edit --block>; the auto-block is a fallback.
+=item * B<stall> -- a task B<this run's agent engaged> did not move. That
+task's attempt counter is bumped; at C<max_attempts> it is auto-blocked
+(C<blocked: auto-block: no progress after N attempts (foundation)>) so it
+drops out of the actionable set and the drain can finish. The agent may always
+set a better reason itself with C<karr edit --block>; the auto-block is a
+fallback.
 
 B<Engaged> means foundation can prove the agent worked on that card during
 B<this> drain: the agent runs with C<KARR_ROLE=agent>, so every C<karr> write
 it makes is recorded in the board's own activity log under the C<agent>
 identity, and only the tasks named there -- held by nobody, or by a claim name
-the agent itself wrote under -- can be penalized. A card somebody else holds is
-never touched, and neither is one the agent merely left claimed in an earlier
-run: a stale claim is what C<claim_timeout> and C<karr unlock> are for. Where
-that evidence is missing altogether -- an agent that does not write through
-C<karr>, an unreadable log -- foundation auto-blocks B<nothing> rather than
-guess: the drain then simply ends on its iteration cap, which is far cheaper
-than blocking a human's in-progress card out from under them (#158).
+the agent itself wrote under -- can be penalized. A card somebody else holds
+is never touched, and neither is one the agent merely left claimed in an
+earlier run: a stale claim is what C<claim_timeout> and C<karr unlock> are
+for. Where that evidence is missing altogether -- an agent that does not write
+through C<karr>, an unreadable log -- foundation auto-blocks B<nothing> rather
+than guess: the drain then simply ends on its iteration cap, which is far
+cheaper than blocking a human's in-progress card out from under them (#158).
 
 =item * B<common-error> -- a non-zero/timeout exit, or an error pattern in the
-output of a run that moved B<nothing> (rate limit, auth, network, 5xx, ...). No
-task is penalized; the repo enters an exponential cooldown (C<cooldown_base> x
-2^level minutes, capped at C<cooldown_max>, reset on the next clean run) and is
-skipped until it expires.
+output of a run that moved B<nothing> (rate limit, auth, network, 5xx, ...).
+No task is penalized; the repo enters an exponential cooldown
+(C<cooldown_base> x 2^level minutes, capped at C<cooldown_max>, reset on the
+next clean run) and is skipped until it expires.
 
-What the run did is asked before what it printed: a run that exited 0 and moved
-the board is progress whatever text scrolled past, and is never reclassified by
-its own transcript. The scan is evidence only where there is no other -- a run
-that produced no board movement at all, which is what a rate-limited or
-unauthenticated agent looks like. A pattern seen in a run that B<did> move the
-board is noted in F<.karr.log> and otherwise ignored.
+What the run did is asked before what it printed: a run that exited 0 and
+moved the board is progress whatever text scrolled past, and is never
+reclassified by its own transcript. The scan is evidence only where there is
+no other -- a run that produced no board movement at all, which is what a
+rate-limited or unauthenticated agent looks like. A pattern seen in a run that
+B<did> move the board is noted in F<.karr.log> and otherwise ignored.
 
 The default patterns are correspondingly narrow: a symptom word counts next to
 a failure word on the same line ("network error", "invalid credentials",
 "quota exceeded"), not on its own, and an HTTP status counts only where
-something adjacent marks it as one ("API error: 429", "429 Too Many Requests"),
-not in a diffstat or a line number. Before this, an agent that printed its own
-board tripped the scan on a backlog title, and a diffstat of 403 changed lines
-tripped it on C<403> (#160).
+something adjacent marks it as one ("API error: 429", "429 Too Many
+Requests"), not in a diffstat or a line number. Before this, an agent that
+printed its own board tripped the scan on a backlog title, and a diffstat of
+403 changed lines tripped it on C<403> (#160).
 
 =item * B<idle> -- the agent did nothing and grabbed nothing; stop.
 
 =back
 
-B<The run's own report.> An agent invoked with C<--output-format json> ends its
-output with one line: a JSON object saying whether the run failed, how it
+B<The run's own report.> An agent invoked with C<--output-format json> ends
+its output with one line: a JSON object saying whether the run failed, how it
 ended, how many turns it took, how long it ran and what it cost. Where a run
 leaves one, foundation classifies from it and the text scan below does not run
 at all.
 
 Foundation is not configured for this and does not inspect the command string
-for it -- it reads the tail of the output, because that is where the format puts
-its result and nothing else has to be kept in step with anything. Only the
-B<last> non-empty line counts: prose before the object is irrelevant, prose
-containing one cannot be mistaken for it (an agent printing a board can print a
-pasted result object the same way #160's board printed a C<503>), and anything
-after it makes the run unstructured again, so the scan takes over. The
-reasoning is written out at C<_run_result> in L<App::karr::Foundation::Runner>.
+for it -- it reads the tail of the output, because that is where the format
+puts its result and nothing else has to be kept in step with anything. Only
+the B<last> non-empty line counts: prose before the object is irrelevant,
+prose containing one cannot be mistaken for it (an agent printing a board can
+print a pasted result object the same way #160's board printed a C<503>), and
+anything after it makes the run unstructured again, so the scan takes over.
+The reasoning is written out at C<_run_result> in
+L<App::karr::Foundation::Runner>.
 
 A reported error ranks with the exit code, not with the scan: it is the run's
 statement about itself, not an inference drawn from its prose, so the
@@ -1106,17 +1129,17 @@ B<kind> decides what happens next. A provider status (C<api_error_status>) is
 the case the scan was written for and backs the board off as a rate limit
 always did. A spent turn budget (C<error_max_turns>) is not: the agent worked,
 the provider answered, and the task was simply larger than the budget it was
-given -- so it is logged, the board is not parked, and the run is judged by what
-it moved. Any other reported error keeps its own name (C<error_during_execution>)
-and cools the board down. A non-zero exit a report of B<success> does not
-account for is still a common error: the report is the agent's, the exit code
-may be its wrapper's.
+given -- so it is logged, the board is not parked, and the run is judged by
+what it moved. Any other reported error keeps its own name
+(C<error_during_execution>) and cools the board down. A non-zero exit a report
+of B<success> does not account for is still a common error: the report is the
+agent's, the exit code may be its wrapper's.
 
-In ticket mode the report is what finally separates the two stalls that used to
-look identical -- "the agent reports it could not proceed" and "the agent did
-nothing" -- and F<.karr.log> names which one it was
-(C<STALL task#N -- the agent ran out of turns>). With no report it says exactly
-that rather than guessing.
+In ticket mode the report is what finally separates the two stalls that used
+to look identical -- "the agent reports it could not proceed" and "the agent
+did nothing" -- and F<.karr.log> names which one it was (C<STALL task#N -- the
+agent ran out of turns>). With no report it says exactly that rather than
+guessing.
 
 All per-board state files are gitignored: C<.karr.state> (board hash, per-task
 attempts, cooldown, last error, last report, and the hook's board fingerprint,
@@ -1125,8 +1148,8 @@ Agent availability is not among them: it is not per board and does not live in
 the repository at all (see "Agent availability" above). C<last_error>
 describes the B<last> run and is removed again by the next run that is not a
 common error, so it never outlives the cooldown it caused. C<last_result> is
-the same for the report -- how the last run ended, its turns, duration and cost
--- and is dropped again by a run that reported nothing.
+the same for the report -- how the last run ended, its turns, duration and
+cost -- and is dropped again by a run that reported nothing.
 
 =cut
 
@@ -1962,12 +1985,13 @@ sub _handle_shutdown_signal {
     exit App::karr::Foundation->new_with_options->run(@ARGV);
 
 The single entry point, invoked by F<bin/karr-foundation>. What is left of
-C<@ARGV> after option parsing is a hub command and is answered first: C<ask> and
-C<answer> (see "The question mailbox" above) work on the hub alone, discover no
-board and start no agent, and C<chain> (see "Running the chain" above) executes
-the fleet's plan through L<App::karr::Foundation::Executor>. An argument that is
-none of the three is a user error rather than a silent drain. With no arguments -- how cron invokes it --
-it is one pass over every configured repo, then returns -- there is no internal loop; running
+C<@ARGV> after option parsing is a hub command and is answered first: C<ask>
+and C<answer> (see "The question mailbox" above) work on the hub alone,
+discover no board and start no agent, and C<chain> (see "Running the chain"
+above) executes the fleet's plan through L<App::karr::Foundation::Executor>.
+An argument that is none of the three is a user error rather than a silent
+drain. With no arguments -- how cron invokes it -- it is one pass over every
+configured repo, then returns -- there is no internal loop; running
 periodically is left to cron/systemd-timer/an external C<while> loop, per
 L</DESCRIPTION>. Returns C<1> (a process exit code, not an exception) when
 C<_discover_repos> finds nothing at all -- an empty C<dirs>/C<scan> in the
@@ -1979,12 +2003,12 @@ rest of the run.
 With C<--status> it prints L<App::karr::Foundation::Overview>'s read-only
 overview and returns without refreshing any board. A regular tick plans each
 repo, refreshing locally disabled boards with local opt-in as described under
-Coordinator and overview; a failed refresh skips that repo. If no repo will run
-an agent, it falls back to the overview, since agent execution is opt-in. Otherwise it calls
-C<_process_repo> for each repo, which is what applies the disable flag, the
-read-only state, the
-lock, the cooldown, the change/actionability check, and finally the drain loop
-described under "Drain semantics" above.
+Coordinator and overview; a failed refresh skips that repo. If no repo will
+run an agent, it falls back to the overview, since agent execution is opt-in.
+Otherwise it calls C<_process_repo> for each repo, which is what applies the
+disable flag, the read-only state, the lock, the cooldown, the
+change/actionability check, and finally the drain loop described under "Drain
+semantics" above.
 
 One repo at a time unless the effective machine ceiling says otherwise, which
 is what it says by default -- see "Concurrency" above for the three levels and

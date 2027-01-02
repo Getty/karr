@@ -34,13 +34,14 @@ with 'App::karr::Role::Output';
 Two migrations of old board data, reported and applied together but kept apart
 in the output, because a board can need either one without the other.
 
-Neither of them touches C<updated>: a migration is not an edit, and bumping the
-stamp on every card it rewrites would destroy the very history it is repairing.
+Neither of them touches C<updated>: a migration is not an edit, and bumping
+the stamp on every card it rewrites would destroy the very history it is
+repairing.
 
 =head2 Double-encoded UTF-8
 
-karr up to and including 0.402 handed C<YAML::XS::Dump> output -- UTF-8 octets --
-around as if it were characters, so every board written by those versions
+karr up to and including 0.402 handed C<YAML::XS::Dump> output -- UTF-8 octets
+-- around as if it were characters, so every board written by those versions
 carries UTF-8 encoded twice in its task frontmatter, its board config, and its
 activity log. Task bodies are not affected: they were concatenated onto the
 Markdown document verbatim and are correctly encoded.
@@ -50,6 +51,12 @@ absent and everything that loads board state undoes the second encoding on the
 way in (see L<App::karr::Encoding/repair_mojibake>). This command makes that
 permanent: it rewrites the affected refs once and stamps the marker, after
 which nothing guesses at the board's bytes again.
+
+A card it rewrites here is re-serialised from what karr read: a byte order
+mark, CRs at line ends and YAML comments in the frontmatter are gone, unknown
+keys and the body stay, and a card that carries no C<created> or no C<updated>
+gets the time it was loaded. A card of plain ASCII is not looked at by this
+migration, CRLF or not.
 
 It is safe to run on any board:
 
@@ -95,36 +102,38 @@ audited from the data.
 equal to their lead time and a flow efficiency of 100%. That is arithmetic on
 the clamped value, not a finding about how the work ran.
 
-=item * The same old karr wrote C<completed> day-granular too, and this command
-does not touch it. Where such a C<completed> falls before the card's own
-C<created>, raising C<started> to C<created> steps over it, and the card's cycle
-time reads negative afterwards where before it was merely absent. That is 42 of
-the 75 clamped cards on karr's own board. They are counted on a line of their
-own in the report and in C<started_clamped_over_completed> under C<--json>,
-because the clamp creates that state rather than inheriting it (ticket #139).
+=item * The same old karr wrote C<completed> day-granular too, and this
+command does not touch it. Where such a C<completed> falls before the card's
+own C<created>, raising C<started> to C<created> steps over it, and the card's
+cycle time reads negative afterwards where before it was merely absent. That
+is 42 of the 75 clamped cards on karr's own board. They are counted on a line
+of their own in the report and in C<started_clamped_over_completed> under
+C<--json>, because the clamp creates that state rather than inheriting it
+(ticket #139).
 
 =back
 
 The criterion is deliberately narrow. A card is clamped only when its
 C<started> is a bare C<YYYY-MM-DD> date I<and> its C<created> is a full
 C<YYYY-MM-DDTHH:MM:SSZ> stamp of karr's own writing I<and> midnight of that
-date really does precede that C<created>. A C<started> that precedes C<created>
-in any other shape is a different, unknown fault -- a hand edit, a clock skew,
-an import from another tool -- and clamping it blind would erase the evidence
-for it, so it is reported and left alone.
+date really does precede that C<created>. A C<started> that precedes
+C<created> in any other shape is a different, unknown fault -- a hand edit, a
+clock skew, an import from another tool -- and clamping it blind would erase
+the evidence for it, so it is reported and left alone.
 
 =head2 Stamps this command does not repair
 
 Every card is checked for the other orderings that cannot be true either
 (C<completed> before C<started>, C<completed> before C<created>, C<updated>
-before C<created>), and for stamps in a shape karr cannot compare at all. Those
-are counted and reported, never rewritten: this command clamps C<started> and
-nothing else (ticket #138), and a repair that quietly normalised the rest would
-be the same mistake in a larger size. The counts describe the board as the run
-leaves it, so a dry run shows what C<--yes> would produce rather than what is
-there now. C<completed> is the one with a ticket of its own (#139): karr wrote
-it day-granular before #68 as well, on more cards than C<started>, and unlike
-C<started> it has no single defensible value to be raised to.
+before C<created>), and for stamps in a shape karr cannot compare at all.
+Those are counted and reported, never rewritten: this command clamps
+C<started> and nothing else (ticket #138), and a repair that quietly
+normalised the rest would be the same mistake in a larger size. The counts
+describe the board as the run leaves it, so a dry run shows what C<--yes>
+would produce rather than what is there now. C<completed> is the one with a
+ticket of its own (#139): karr wrote it day-granular before #68 as well, on
+more cards than C<started>, and unlike C<started> it has no single defensible
+value to be raised to.
 
 =head1 OPTIONS
 
@@ -137,12 +146,12 @@ change.
 
 =item * C<--json>
 
-Emit the report as JSON instead of text. C<up_to_date> answers for the encoding
-migration alone, as it always has, so it is not on its own an answer to "does
-this board need repairing" -- read C<started_clamped> beside it. C<applied>
-distinguishes a dry run's C<repaired>/C<started_clamped> ("would") from a
-C<--yes> run's ("did"). C<stamp_anomalies> carries the findings above, and its
-lists are never acted on.
+Emit the report as JSON instead of text. C<up_to_date> answers for the
+encoding migration alone, as it always has, so it is not on its own an answer
+to "does this board need repairing" -- read C<started_clamped> beside it.
+C<applied> distinguishes a dry run's C<repaired>/C<started_clamped> ("would")
+from a C<--yes> run's ("did"). C<stamp_anomalies> carries the findings above,
+and its lists are never acted on.
 
 =back
 

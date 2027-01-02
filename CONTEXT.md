@@ -90,6 +90,9 @@ A **Task**'s number, allocated from the board's counter
 is written `k12`, because a forge resolves `#12` against its own issue tracker.
 Commands accept `k12` (or `K12`) for `12`, the id side of a cross-board
 `BOARD#k12` included; the stored `id` and the ref name stay the bare number.
+**The ref is the identity**: a card on the board has the id of its ref
+(`refs/karr/tasks/N/data`), and a frontmatter that names another id or none
+does not move it.
 _Avoid_: `#12` for a karr card.
 
 **Identity**:

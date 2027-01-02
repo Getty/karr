@@ -51,6 +51,11 @@ ticket-mode's eligibility and scoring: [references/drain.md](references/drain.md
   into `refs/karr/config`; it is checked before the agent command is resolved
   and before the drain decision, and `--force` does not override it —
   [references/operations.md](references/operations.md) (Board-level disable).
+- **A board whose files cannot be used is skipped, not run on defaults.** A
+  broken `.karr`, an unreadable `.karr.state` or an unwritable `.karr.lock`
+  names the board on STDERR and the tick goes on —
+  [references/operations.md](references/operations.md) (A board that is
+  skipped for its files).
 - **`--dry-run` is never scored.** It stops right after logging the would-be
   START, before an iteration can be judged progress, stall or idle — never a
   STALL, never a count toward auto-block —

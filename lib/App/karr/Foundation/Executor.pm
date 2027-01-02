@@ -20,15 +20,15 @@ use App::karr::CrossBoard;
 =head1 DESCRIPTION
 
 The VM. L<App::karr::Foundation::ChainStore> holds the program -- the planned
-steps, their edges, their prechecks and the log of the runs that worked through
-them -- and this is what executes it: it takes a step the chain says is ready,
-measures the facts its precheck asks about, runs it, and writes back what
-happened.
+steps, their edges, their prechecks and the log of the runs that worked
+through them -- and this is what executes it: it takes a step the chain says
+is ready, measures the facts its precheck asks about, runs it, and writes back
+what happened.
 
 =head2 A layer above the repo modes, not a fourth one beside them
 
-C<drain>, C<single> and C<ticket> are per-repository settings, and the chain is
-fleet-wide. A C<mode: chain> in a F<.karr> file could not answer the only
+C<drain>, C<single> and C<ticket> are per-repository settings, and the chain
+is fleet-wide. A C<mode: chain> in a F<.karr> file could not answer the only
 question that matters here -- B<which step of the DAG is next> -- because that
 answer lives in the hub and is about every repository at once. So the executor
 is the B<caller> of those modes rather than their sibling:
@@ -41,26 +41,27 @@ is the B<caller> of those modes rather than their sibling:
     update_step (CAS) + log_run
     push refs/karr-foundation/*
 
-A C<kind: ticket> step therefore inherits the board lock, the claim discipline,
-the C<#158> ownership guard and the run's own report from ticket mode
-(L<App::karr::Foundation/_drain_repo>) instead of carrying a second copy of
-them, and ticket mode stays a unit that can be tested on its own.
+A C<kind: ticket> step therefore inherits the board lock, the claim
+discipline, the C<#158> ownership guard and the run's own report from ticket
+mode (L<App::karr::Foundation/_drain_repo>) instead of carrying a second copy
+of them, and ticket mode stays a unit that can be tested on its own.
 
 =head2 Pull before reading, push before working
 
-The compare-and-swap on a step (L<App::karr::Foundation::ChainStore/update_step>)
-is the B<second> line of defence, not the first. Two machines that never
-exchange refs would each read C<pending> out of their own clone and each win
-their own local CAS. The ordering combines that local CAS with a guarded
-remote push before a step may run:
+The compare-and-swap on a step
+(L<App::karr::Foundation::ChainStore/update_step>) is the B<second> line of
+defence, not the first. Two machines that never exchange refs would each read
+C<pending> out of their own clone and each win their own local CAS. The
+ordering combines that local CAS with a guarded remote push before a step may
+run:
 
 =over 4
 
 =item * B<pull first>, and refuse the chain tick when the fleet pull fails. A
 step's target board is also refreshed before its facts are measured; a failed
-pull or a reconciliation exception skips that board and leaves the step pending.
-An ordinary board tick likewise skips a board it cannot refresh rather than
-running against a stale view.
+pull or a reconciliation exception skips that board and leaves the step
+pending. An ordinary board tick likewise skips a board it cannot refresh
+rather than running against a stale view.
 
 =item * B<push the claim before the work starts.> The window that matters is
 the length of the step, not the length of the write: a claim published after a
@@ -76,7 +77,8 @@ that failed without an answer from the hub is sent once more: the hub may hold
 the claim and have lost the reply. Only then does a step the hub reports as
 already up to date count as this run's claim; one another run has claimed
 comes back stale. Without an answer the second time either, the step does not
-run, and the line says that the hub may or may not hold the claim. A stale
+run, and the line says C<the claim push failed (CLASS) -- not executing; the
+hub may or may not hold the step as running under this run>. A stale
 push is reconciled, not treated as a win; if that refresh fails and stops the
 tick, the executor first rolls back its own still-unpublished claim, provided
 the step was not updated. Without a remote the local claim is used. A
@@ -91,10 +93,10 @@ publishes it. Refusing to record a run that is over would be the worse answer.
 =head2 Who measures the facts
 
 C<ChainStore> reads the precheck grammar and evaluates it, and deliberately
-measures nothing: measuring a fact means reading a board, and reading a board is
-execution. This class is where execution lives, so this is where the facts come
-from (L</facts_for>). The vocabulary is small, and everything about a board
-comes off B<one> board read:
+measures nothing: measuring a fact means reading a board, and reading a board
+is execution. This class is where execution lives, so this is where the facts
+come from (L</facts_for>). The vocabulary is small, and everything about a
+board comes off B<one> board read:
 
     board_actionable    yes | no     any card not in a terminal status, not in backlog, not blocked
     ticket_status       the status of the step's own ticket
@@ -106,25 +108,26 @@ comes off B<one> board read:
 C<question_state> is the one that is not measured off a board at all: it comes
 from the question mailbox in the hub, and only for a C<kind: question> step,
 because that is the only kind that has a question. Measuring it for every step
-would buy a fact no other kind's precheck could be about and pay a mailbox read
-per step for it.
+would buy a fact no other kind's precheck could be about and pay a mailbox
+read per step for it.
 
 C<ticket_links> is measured off B<another> board -- the one the card's
 cross-board links name (L</A cross-board link is a fact about another board>).
-It comes off the same card as the other three C<ticket_*> facts and on the same
-condition, which is that the step B<names a card that is on the board>, not
-that its kind is C<ticket>: a C<kind: shell> step naming the card its build
-belongs to gets the same four facts, and gating one of them on the kind would
-mean two rules for one card read. What it costs is bounded by the card and not
-by the kind -- a card with no C<< needs: >> tag reaches no other repository at
-all, which is why the argument that keeps C<question_state> behind its kind
-does not apply to it.
+It comes off the same card as the other three C<ticket_*> facts and on the
+same condition, which is that the step B<names a card that is on the board>,
+not that its kind is C<ticket>: a C<kind: shell> step naming the card its
+build belongs to gets the same four facts, and gating one of them on the kind
+would mean two rules for one card read. What it costs is bounded by the card
+and not by the kind -- a card with no C<< needs: >> tag reaches no other
+repository at all, which is why the argument that keeps C<question_state>
+behind its kind does not apply to it.
 
 A fact that cannot be measured -- a repository that is not a board, a ticket
-that is not on it, a question step nothing in the mailbox names -- is B<absent>,
-and an absent fact makes a precheck not hold whichever operator it uses
-(L<App::karr::Foundation::ChainStore/precheck_holds>). That is the direction
-that costs a planning round rather than whatever the step would have done.
+that is not on it, a question step nothing in the mailbox names -- is
+B<absent>, and an absent fact makes a precheck not hold whichever operator it
+uses (L<App::karr::Foundation::ChainStore/precheck_holds>). That is the
+direction that costs a planning round rather than whatever the step would have
+done.
 
 =head2 A cross-board link is a fact about another board
 
@@ -135,12 +138,13 @@ the chain can ask about that, in one word for the whole card:
 =over 4
 
 =item * C<settled> -- every link the card carries is in one of the B<far>
-board's own terminal statuses, never a hardcoded C<done> (#67). A card carrying
-B<no> link is settled too: nothing elsewhere is holding it, exactly as
-C<ticket_blocked> says C<no> for a card nobody blocked. That is also what keeps
-a precheck working after C<< karr needs --resolve >> has done its job and
-dropped the tag -- the reading where an empty card had no answer would make the
-successful resolution of the link the thing that stops the step for ever.
+board's own terminal statuses, never a hardcoded C<done> (#67). A card
+carrying B<no> link is settled too: nothing elsewhere is holding it, exactly
+as C<ticket_blocked> says C<no> for a card nobody blocked. That is also what
+keeps a precheck working after C<< karr needs --resolve >> has done its job
+and dropped the tag -- the reading where an empty card had no answer would
+make the successful resolution of the link the thing that stops the step for
+ever.
 
 =item * C<open> -- a far card exists and is not finished.
 
@@ -155,19 +159,20 @@ rule C<question_state> follows.
 =back
 
 The fact is B<absent> as soon as one link names a board this machine cannot
-place: an unknown name, or a directory holding no board. #192 treats that as an
-answer rather than an error and so does this -- but the answer is "not
+place: an unknown name, or a directory holding no board. #192 treats that as
+an answer rather than an error and so does this -- but the answer is "not
 measurable here", so the precheck does not hold, the step goes stale and the
-planner hears about it. A machine holding four repositories of a six-repository
-fleet must not run a step on the strength of a board it never read, and the
-other machine, the one that does have it, measures the fact and runs the step.
+planner hears about it. A machine holding four repositories of a
+six-repository fleet must not run a step on the strength of a board it never
+read, and the other machine, the one that does have it, measures the fact and
+runs the step.
 
 Where the directories come from is B<not> a decision this class takes twice:
 the fleet config this run already read (C<dirs:> outright, C<scan:> as
 children, matched on the directory basename) is handed to
 L<App::karr::CrossBoard/config_data> as it stands, so C<--config> relocates it
-here as well and a second local file describing the same fleet never appears --
-the argument #189 used for resolving the hub exactly once.
+here as well and a second local file describing the same fleet never appears
+-- the argument #189 used for resolving the hub exactly once.
 
 What this does B<not> do is resolve anything. The far board is read exactly as
 it stands in that working copy -- nothing is fetched, because pulling somebody
@@ -185,36 +190,36 @@ forgot the C<< escalated-from: >> tag could never settle anything.
 =head2 What a failure does to the DAG
 
 Nothing, and that is the design rather than an omission.
-L<App::karr::Foundation::ChainStore/ready_steps> releases a step only when every
-step it C<needs> is C<done>, so a step that ends C<failed> or C<stale> stops its
-own branch B<by construction>:
-its dependents never become ready, no cascade has to be computed, and every
-branch that does not run through it carries on. The chain then cannot finish,
-and that unreachability is exactly the signal C<on_stall: plan> names.
+L<App::karr::Foundation::ChainStore/ready_steps> releases a step only when
+every step it C<needs> is C<done>, so a step that ends C<failed> or C<stale>
+stops its own branch B<by construction>: its dependents never become ready, no
+cascade has to be computed, and every branch that does not run through it
+carries on. The chain then cannot finish, and that unreachability is exactly
+the signal C<on_stall: plan> names.
 
-The planner itself does not run in here. Where the spec says "call the planner"
-this executor B<records that the planner is wanted> -- a C<planner> entry in the
-run log naming the step and why, and a line of output at the end of the tick --
-and writes nothing about the plan that a planner would have to undo. What has
-changed with #210 is only who hears it: the recorded entries are handed to
-L<App::karr::Foundation::Coordinator> when the tick is over, and where the fleet
-marks an agent C<< role: coordinator >> F<karr-foundation> calls it B<once> for
-all of them. Where it marks none, this is exactly what it was -- a line of
-output for the operator, who is then the planner.
+The planner itself does not run in here. Where the spec says "call the
+planner" this executor B<records that the planner is wanted> -- a C<planner>
+entry in the run log naming the step and why, and a line of output at the end
+of the tick -- and writes nothing about the plan that a planner would have to
+undo. What has changed with #210 is only who hears it: the recorded entries
+are handed to L<App::karr::Foundation::Coordinator> when the tick is over, and
+where the fleet marks an agent C<< role: coordinator >> F<karr-foundation>
+calls it B<once> for all of them. Where it marks none, this is exactly what it
+was -- a line of output for the operator, who is then the planner.
 
 Three outcomes are deliberately B<not> failures, because none of them is a
 statement about the plan:
 
 =over 4
 
-=item * A B<common error> (a rate-limited or broken agent command) requeues the
-step to C<pending>. The board's own cooldown and the agent's availability record
-have already been written by the drain; the step is simply not this machine's
-to run right now.
+=item * A B<common error> (a rate-limited or broken agent command) requeues
+the step to C<pending>. The board's own cooldown and the agent's availability
+record have already been written by the drain; the step is simply not this
+machine's to run right now.
 
-=item * A B<skipped board> -- disabled, locked by another tick, in cooldown, or
-on an agent that is currently failing -- requeues the step the same way and says
-which of those it was.
+=item * A B<skipped board> -- disabled, locked by another tick, in cooldown,
+or on an agent that is currently failing -- requeues the step the same way and
+says which of those it was.
 
 =item * A step naming a B<repository this machine does not have> is left
 untouched and unclaimed. The chain is shared and the machines are not, so this
@@ -229,6 +234,15 @@ that becomes read-only during the step's own run hands back a skipped board,
 and the step is requeued.
 
 =back
+
+=head2 What is stored about a failure
+
+A step's C<detail> and the run log are pushed, so what they hold about a step
+that could not run is a fixed wording. The text of an error, with its names,
+values and paths, is printed on STDERR of the machine that ran the tick, as
+C<< karr-foundation: error in <repo>: ... >>. The repository itself is the
+exception: a step's C<repo> field and the run log's C<repo> entry hold its
+absolute path.
 
 =head2 A hub this clone cannot write
 
@@ -247,17 +261,17 @@ that could not be published for any other reason.
 =head2 A question step resolves a question, it does not ask one
 
 A C<kind: question> step waits on the mailbox
-(L<App::karr::Foundation::Questions>): the planner asks the question first, with
-C<karr-foundation ask --step ID>, and the step does nothing but resolve it. A
-step does B<not> ask its own question, and that is a decision about schemas
-rather than about convenience -- a self-asking step would have to carry the
-question text, its C<options>, its C<policy>, its C<default> and its C<deadline>
-in the step itself, which is the mailbox's schema written out a second time and
-kept in step with the first one by hand.
+(L<App::karr::Foundation::Questions>): the planner asks the question first,
+with C<karr-foundation ask --step ID>, and the step does nothing but resolve
+it. A step does B<not> ask its own question, and that is a decision about
+schemas rather than about convenience -- a self-asking step would have to
+carry the question text, its C<options>, its C<policy>, its C<default> and its
+C<deadline> in the step itself, which is the mailbox's schema written out a
+second time and kept in step with the first one by hand.
 
-The consequence is that a B<ready question step nothing in the mailbox names is
-a planning error>, and it is reported as one: C<stale>, with the reason in the
-run log and on the tick's output, rather than left waiting quietly for a
+The consequence is that a B<ready question step nothing in the mailbox names
+is a planning error>, and it is reported as one: C<stale>, with the reason in
+the run log and on the tick's output, rather than left waiting quietly for a
 question that is never going to arrive. Same answer, same cost and same reason
 as a C<kind: ticket> step whose card is not on the board.
 
@@ -271,25 +285,27 @@ down for the case where nobody answers:
     overdue + use_default     done, with the default as the answer
     overdue + escalate_to_ai  pending, and the planner recorded as wanted
 
-Waiting never holds the tick up: a step that waits is considered once, said out
-loud and left, every other branch of the chain runs, and the dependents of the
-question wait by construction because C<ready_steps> releases a step only when
-everything it C<needs> is C<done>.
+Waiting never holds the tick up: a step that waits is considered once, said
+out loud and left, every other branch of the chain runs, and the dependents of
+the question wait by construction because C<ready_steps> releases a step only
+when everything it C<needs> is C<done>.
 
 C<escalate_to_ai> is B<recorded> here and answered outside, which is the same
-shape a C<kind: plan> step has: the step is left alone, a line says so, and the
-recorded want reaches the coordination agent at the end of the tick (#210). The
-step is not resolved on the agent's behalf -- whatever it decides arrives as an
-answer in the mailbox or as a new chain, through the same doors a person uses,
-and until then the question is still open and the step still waits.
+shape a C<kind: plan> step has: the step is left alone, a line says so, and
+the recorded want reaches the coordination agent at the end of the tick
+(#210). The step is not resolved on the agent's behalf -- whatever it decides
+arrives as an answer in the mailbox or as a new chain, through the same doors
+a person uses, and until then the question is still open and the step still
+waits.
 
 A step waits until B<every> question naming it is settled. More than one
 question on one step is not what a planner normally writes; what decides it is
 that the alternative -- the first answer releasing a step somebody has asked a
 second question about -- would drop an unanswered question on the floor, which
-is the one thing this mailbox refuses to do anywhere else. A question whose step
-is not ready yet is simply not looked at, and that is the good case: it can be
-answered long before the step arrives, and then the step never waits at all.
+is the one thing this mailbox refuses to do anywhere else. A question whose
+step is not ready yet is simply not looked at, and that is the good case: it
+can be answered long before the step arrives, and then the step never waits at
+all.
 
 What a question names is a B<step id and nothing else>, so a planner that
 re-uses an id in a later chain inherits whatever the earlier chain left
@@ -297,28 +313,29 @@ unanswered under it. It is not fixed by scoping the question to a chain,
 because a question asked B<before> the chain that waits on it is the good case
 above and no timestamp can tell the two apart; it is fixed by answering or
 deleting a question the fleet has stopped caring about, which is what
-C<karr-foundation answer> and L<App::karr::Foundation::Questions/delete_question>
-are for.
+C<karr-foundation answer> and
+L<App::karr::Foundation::Questions/delete_question> are for.
 
 =head2 What this executor does not do yet
 
 C<kind: plan> steps are recognised and B<left pending>, with the planner
 recorded as wanted and a line saying so. That is not a hole: a plan step is a
 request for a new plan, and this class executes plans rather than making them.
-The request reaches the coordination agent at the end of the tick (#210), which
-writes the next chain -- and the next tick executes it. It hangs off the
-dispatch on C<kind> at the top of one step, which is why it is one place rather
-than a thread through this class.
+The request reaches the coordination agent at the end of the tick (#210),
+which writes the next chain -- and the next tick executes it. It hangs off the
+dispatch on C<kind> at the top of one step, which is why it is one place
+rather than a thread through this class.
 
 Cross-board links are B<measured and not resolved>, and that is a decision
 rather than the seam it used to be: C<ticket_links> tells a precheck what the
-far cards are doing, and lifting the block stays with the person or the command
-that took it on (L</A cross-board link is a fact about another board>).
+far cards are doing, and lifting the block stays with the person or the
+command that took it on (L</A cross-board link is a fact about another
+board>).
 
 Steps are executed one at a time within a tick. Concurrency in the chain is
-across machines -- which is what the pull/claim/push ordering above buys -- and
-the machine-local concurrency of several boards at once stays where it already
-is (L<App::karr::Foundation::Limits> and the concurrent runner).
+across machines -- which is what the pull/claim/push ordering above buys --
+and the machine-local concurrency of several boards at once stays where it
+already is (L<App::karr::Foundation::Limits> and the concurrent runner).
 
 =head1 SEE ALSO
 
@@ -342,9 +359,9 @@ has foundation => (
 =attr store
 
 The hub's L<App::karr::Foundation::ChainStore>. Built from the foundation's
-C<hub:> setting, and a user error when there is none: the chain is fleet state,
-and executing a plan nobody else can see is not a smaller version of executing
-the fleet's plan -- the same argument the question mailbox makes.
+C<hub:> setting, and a user error when there is none: the chain is fleet
+state, and executing a plan nobody else can see is not a smaller version of
+executing the fleet's plan -- the same argument the question mailbox makes.
 
 =cut
 
@@ -373,9 +390,9 @@ sub _say { my ( $self, $msg ) = @_; print "$msg\n"; return }
 
     my $exit = $executor->run;
 
-One tick of the VM: pull the fleet namespace, take every step the chain says is
-ready, and work through them. Returns a process exit code -- C<1> only when the
-tick refused to start (the fleet namespace could not be pulled, or the hub
+One tick of the VM: pull the fleet namespace, take every step the chain says
+is ready, and work through them. Returns a process exit code -- C<1> only when
+the tick refused to start (the fleet namespace could not be pulled, or the hub
 clone is read-only for its board) or was ended by a push the hub denied write
 access (L</A hub this clone cannot write>), C<0> otherwise, including when
 steps failed. A failed step is a statement about the plan, not about
@@ -1189,8 +1206,8 @@ sub _stale_reason {
     #   ticket_links => 'settled' }
     # { question_state => 'open' }                     # a kind: question step
 
-Measures the facts a step's precheck may ask about, off the board the step names
--- which is why it lives here and not in the store: reading a board is
+Measures the facts a step's precheck may ask about, off the board the step
+names -- which is why it lives here and not in the store: reading a board is
 execution. See L</Who measures the facts> for the vocabulary and for why an
 unmeasurable fact is left out rather than defaulted.
 
@@ -1202,20 +1219,20 @@ second opinion about the same card.
 C<question_state> is measured only for a C<kind: question> step, off the
 mailbox rather than off a board, and it is the state
 L<App::karr::Foundation::Questions/resolve> gives -- C<answered>, C<open> or
-C<overdue> -- not this class's conclusion about it: an C<overdue> question with
-a C<use_default> policy settles the step and still reports C<overdue>, because
-the fact is about the question and the policy is a separate thing the plan can
-read. Where a step has more than one question the fact reports the lowest-id one
-nobody has answered, and C<answered> only when every one of them has been, which
-is the same order in which they release the step.
+C<overdue> -- not this class's conclusion about it: an C<overdue> question
+with a C<use_default> policy settles the step and still reports C<overdue>,
+because the fact is about the question and the policy is a separate thing the
+plan can read. Where a step has more than one question the fact reports the
+lowest-id one nobody has answered, and C<answered> only when every one of them
+has been, which is the same order in which they release the step.
 
-C<ticket_links> is the state of the card's cross-board links, and the only fact
-here measured off a repository the step does not name. It is a report and never
-a repair: nothing is fetched, nothing on either board is written, and a settled
-link does not lift the C<blocked> flag on the near card. See
-L</A cross-board link is a fact about another board> for what each value means,
-for why a card with no links is C<settled>, and for why a link this machine
-cannot place takes the fact away rather than defaulting it.
+C<ticket_links> is the state of the card's cross-board links, and the only
+fact here measured off a repository the step does not name. It is a report and
+never a repair: nothing is fetched, nothing on either board is written, and a
+settled link does not lift the C<blocked> flag on the near card. See L</A
+cross-board link is a fact about another board> for what each value means, for
+why a card with no links is C<settled>, and for why a link this machine cannot
+place takes the fact away rather than defaulting it.
 
 =cut
 

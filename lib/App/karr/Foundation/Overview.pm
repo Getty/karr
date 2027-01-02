@@ -12,12 +12,14 @@ L<App::karr::Foundation::Overview> renders the read-only cross-board dashboard
 shown by C<karr-foundation --status> and whenever no board has an agent
 configured: per repo it prints the task-status counts, the in-progress and
 blocked task ids, and disabled / lock / cooldown / agent flags. A board that
-opted out of automated agent runs (C<karr disable>) is shown with a C<disabled>
-flag and a C<disabled:> line carrying its reason; its C<agent> flag is
-suppressed, because no agent runs there. A board in cooldown carries the
-remaining wait and the error that caused it (C<cooldown 240s (rate limit)>),
-since a parked board is a board doing nothing. A weak back-reference to the
-owning foundation supplies the board data and state helpers.
+opted out of automated agent runs (C<karr disable>) is shown with a
+C<disabled> flag and a C<disabled:> line carrying its reason; its C<agent>
+flag is suppressed, because no agent runs there. A board in cooldown carries
+the remaining wait and the error that caused it (C<cooldown 240s (rate
+limit)>), since a parked board is a board doing nothing. A board whose
+F<.karr> or F<.karr.state> cannot be used is flagged C<karr-error>, with a
+C<karr-error:> line naming the file, and no agent flag. A weak back-reference
+to the owning foundation supplies the board data and state helpers.
 
 A board whose clone here is read-only for it (L<App::karr::CloneState>) is
 marked C<read-only: denied> -- a push was denied write access -- or
@@ -32,8 +34,8 @@ the boards are followed by one C<Agents> block: per agent C<ok>, or C<failing
 since X, next attempt at Y> with the error that caused it. That block is the
 whole visible half of availability probing -- an outage nobody can see is an
 outage nobody fixes. With C<--verbose> each agent also prints its kind and its
-prose description, which is otherwise carried purely for the coordination agent
-that routes work.
+prose description, which is otherwise carried purely for the coordination
+agent that routes work.
 
 =cut
 

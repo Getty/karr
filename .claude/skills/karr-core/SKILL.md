@@ -43,6 +43,16 @@ Frontmatter (YAML::XS) plus Markdown-Body, 100 % kompatibel zu kanban-md. Modell
 einen Schreibvorgang unverändert — kanban-md verwirft unbekannte Felder, karr nicht, weil das
 verworfene Feld genauso gut eine handgeschriebene Notiz sein kann.
 
+**Die Ref ist die Identität:** die ID einer Karte auf dem Board ist die ihrer Ref
+(`refs/karr/tasks/N/data`); ein Frontmatter, das eine andere oder gar keine ID nennt,
+verschiebt die Karte nicht.
+
+CRLF-Zeilenenden, ein einzelnes BOM vor dem öffnenden `---` und Leerzeichen/Tabs hinter
+einem `---` werden gelesen wie die LF-Karte. Lesen schreibt nichts, die nächste Änderung
+schreibt LF. Reine CR-Zeilenenden und alles vor dem öffnenden `---` sind keine Karte
+(`Invalid task format`). kanban-md verlangt `---\n` und liest eine solche Karte erst, wenn
+karr sie einmal geschrieben hat.
+
 Zwei Fallen im Frontmatter:
 
 - **`needs:` ist kein Feld, sondern ein Tag.** Der Quer-Board-Verweis auf eine Karte eines
@@ -152,9 +162,12 @@ abgeschnitten, und karrs Hauptleser sind Agenten.
 - **ID-Vergabe und Import unterscheiden.** Früher konnte ein veralteter `next-id` bei `create`
   eine Karte überschreiben. Heute hebt die Vergabe den Zähler über die höchste vorhandene ID und
   aktualisiert ihn per CAS; `create_task` verlangt zusätzlich eine noch nicht vorhandene Karten-Ref.
-  `import` ist ein eigener, schreibender Vorgang: Er ersetzt vorhandene Karten-Refs und entfernt
-  Karten, die in der Sicht fehlen. Er lehnt ungültige oder doppelte Karten-IDs vor dem ersten
-  Ref-Write ab; IDs müssen kanonische positive Dezimalzahlen sein.
+  `import` ist ein eigener, schreibender Vorgang: Er ersetzt Karten, die sich von der Sicht
+  unterscheiden, und entfernt Karten, die in ihr fehlen; was das Board schon so hält, bleibt
+  unberührt. Gelöschte und mit anderem Inhalt ersetzte Karten nennt er und schreibt sie ins Log,
+  auch bei einem Abbruch auf halbem Weg (dann das Teilergebnis). Er lehnt ungültige oder
+  doppelte Karten-IDs vor dem ersten Ref-Write ab; IDs müssen kanonische positive Dezimalzahlen
+  sein.
   Reproduktionen und Experimente laufen nur in einem eigenen Scratch-Repository mit
   `TestSandbox` und `--dir`, nie gegen dieses Board oder einen Worktree davon.
 - **`sync --push` braucht Zugangsdaten.** libgit2 zieht den SSH-Key aus dem Agenten oder

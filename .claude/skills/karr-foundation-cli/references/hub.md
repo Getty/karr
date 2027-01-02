@@ -64,6 +64,16 @@ branch by construction (a step is released only when everything it `needs` is
 a failing agent) requeue it as `pending` instead, and a step naming a
 repository this machine does not have is left untouched and unclaimed. With a hub but no chain written, this says so and returns 0.
 
+A claim push the hub did not answer is sent once more, and the step runs when
+the hub holds the claim as sent. Without an answer again: `the claim push
+failed (<class>) -- not executing; the hub may or may not hold the step as
+running under this run`.
+
+A step and its run log store a fixed reason for a failure. The text of an
+error, with paths and values, stays on STDERR as `karr-foundation: error in
+<repo>: ...`, so read it on the machine that ran the tick. A step's `repo`
+field and the run log's `repo` entry do hold the absolute path.
+
 **The question mailbox.** A question is a file with an answer field, not a
 dialogue — which is what removes the special case for "a human happens to be
 present". The chain writes one and carries on with everything that does not
