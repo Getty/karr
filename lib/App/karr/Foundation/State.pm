@@ -6,6 +6,7 @@ use Moo;
 use Path::Tiny;
 use Fcntl qw( LOCK_EX LOCK_NB LOCK_UN );
 use App::karr::Encoding qw( json_encode json_decode );
+use App::karr::Error qw( clean_error );
 use Try::Tiny;
 
 =head1 DESCRIPTION
@@ -256,22 +257,40 @@ sub _force_release_lock {
 
 sub _state_file { path( $_[1]->child('.karr.state') ) }
 
+# The state files already reported as unreadable, by path.
+has _unreadable_named => (
+  is      => 'ro',
+  default => sub { {} },
+);
+
+# What an existing state file holds, always a hash. One that cannot be read,
+# does not decode or decodes to something else counts as empty -- the next
+# write puts a fresh object in its place -- and is named once per process: a
+# tick reads the file many times over (k446).
+sub _read_state {
+  my ( $self, $state_file ) = @_;
+  my $why;
+  my $data = try { json_decode( $state_file->slurp_utf8 ) }
+             catch { $why = clean_error($_); undef };
+  return $data if ref $data eq 'HASH';
+  warn "karr-foundation: cannot read $state_file: "
+     . ( $why // 'not a JSON object' ) . " -- treated as empty\n"
+    unless $self->_unreadable_named->{"$state_file"}++;
+  return {};
+}
+
 sub _state_get {
   my ( $self, $repo, $key ) = @_;
   my $state_file = $self->_state_file( $repo );
   return undef unless $state_file->exists;
-  my $data = try { json_decode( $state_file->slurp_utf8 ) } catch { {} };
-  return $data->{$key};
+  return $self->_read_state( $state_file )->{$key};
 }
 
 sub _state_set {
   my ( $self, $repo, %kv ) = @_;
   return if $self->foundation->dry_run;
   my $state_file = $self->_state_file( $repo );
-  my $data = {};
-  if ( $state_file->exists ) {
-    $data = try { json_decode( $state_file->slurp_utf8 ) } catch { {} };
-  }
+  my $data = $state_file->exists ? $self->_read_state( $state_file ) : {};
   $data->{$_} = $kv{$_} for keys %kv;
   $state_file->spew_utf8( json_encode( $data ) );
 }
@@ -285,7 +304,7 @@ sub _state_del {
   return if $self->foundation->dry_run;
   my $state_file = $self->_state_file( $repo );
   return unless $state_file->exists;
-  my $data = try { json_decode( $state_file->slurp_utf8 ) } catch { {} };
+  my $data = $self->_read_state( $state_file );
   my $gone = 0;
   for my $key ( @keys ) {
     next unless exists $data->{$key};
