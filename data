@@ -1,0 +1,27 @@
+---
+claimed_at: 2027-01-02T11:05:40Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T11:05:48Z
+created: 2027-01-02T07:32:24Z
+id: 443
+priority: medium
+started: 2027-01-02T11:05:48Z
+status: done
+tags:
+- foundation
+- chain
+- stability
+title: 'karr-foundation: a shell step that cannot start loses its error text'
+updated: 2027-01-02T11:05:48Z
+---
+
+Found in the stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+The executor runs a shell step inside "catch { ( -1 ) }" (lib/App/karr/Foundation/Executor.pm:798-800): the message of a start failure is discarded and the step fails with exit -1 and no detail. A ticket step with a local problem goes back to pending (757-761), while a drain error fails it (765).
+
+Done when: the step detail and the terminal carry the reason a shell step could not start; a test pins it. Whether a local start failure should requeue the step instead of failing it is left as it is unless the test shows an inconsistency with the ticket path worth its own card.
+
+2027-01-02 11:03 Red test first; both routes reproduced, then fixed. A shell step ends without its command having started in two ways. (1) The runner throws before the fork (board log cannot be opened, no pipe, no process): the executor's catch kept nothing -- step failed, exit -1, detail 'exit=-1', the message on no terminal and in no ref. (2) Since k439 the child reports a command it cannot start (repository gone, no /bin/sh): exit 127/126, reason on STDERR and in .karr.log, but the step detail was 'exit=127', the same a command that ran and exited 127 leaves. Fix: Foundation/Runner.pm _run_command hands back the start reason as a third value (undef for a command that started); Foundation/Executor.pm _run_shell_step keeps what the catch caught (clean_error) or that reason and appends it to the existing detail: 'exit=-1: REASON' / 'exit=127: cannot start the command: REASON'. No new key, exit and state unchanged, 'exit=N' alone for a command that ran. The tick line, the run-log step entry and the planner reason all print that detail. Test: t/443-foundation-shell-step-start-reason.t, 3 subtests; before the fix 4 assertions in 2 subtests failed (detail and tick line, both routes), control green. After: t/443 plus t/122 124 202 440 442 484 189 334 390 31 33 188 186 = 14 files, 279 tests, PASS, no skips. Left as it is, for a decision: a command that cannot start requeues a ticket step (common-error -> pending) and fails a shell step, although it is a local problem that says nothing about the plan. Also seen, not changed: a ticket step whose drain threw fails with 'the ticket did not move (error)' -- the reason is on STDERR only, not in the step detail. Not committed; no Changes edit.
+
+2027-01-02 11:05 Committed as 3b535e4 on branch worktree-stabilitaet-2027-01-02 (not yet on main). Left as it was: a shell step whose command cannot start fails and calls for the planner, while a ticket step is requeued.
