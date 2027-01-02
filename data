@@ -1,0 +1,27 @@
+---
+block_reason: 'Decision for the maintainer. Should the agent inherit the board lock
+  so the board stays locked while any agent process lives? Recommended: yes. Answer:
+  yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:35:04Z
+id: 454
+priority: medium
+status: backlog
+tags:
+- foundation
+- concurrency
+- decision
+title: 'Decide: should the agent hold the board lock, so a board stays locked while
+  any agent process lives?'
+updated: 2027-01-02T07:35:12Z
+---
+
+Stability round 2027-01-02, reproduced (lines at 8c17d39). Companion of the card about the missing stop handlers.
+
+The board lock is a flock on the foundation's descriptor; .karr.lock records the foundation's pid only (lib/App/karr/Foundation/State.pm:125-153), never the agent. When the foundation is killed outright (SIGKILL, OOM killer), the flock is gone while the agent -- in its own process group -- keeps working.
+
+Repro: kill -KILL the foundation during a run. The lock file reads {"agent_pid":null,"pgid":null,"pid":N}; the next tick starts a second agent on the same board while the first is still alive. Its --verbose output gives no hint.
+
+Option A (recommended): the agent inherits the lock descriptor (no close-on-exec), so the flock lives as long as any process of the run; the lock file also records the agent's pid and group for --status.
+Option B: keep the lock with the foundation; the next tick checks the recorded agent pid/group and refuses (or kills) when it is still alive.
