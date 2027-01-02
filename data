@@ -1,0 +1,38 @@
+---
+claimed_at: 2027-01-02T08:29:21Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T08:29:34Z
+created: 2027-01-02T07:31:51Z
+id: 440
+priority: high
+started: 2027-01-02T08:29:34Z
+status: done
+tags:
+- foundation
+- signals
+- stability
+title: 'karr-foundation: no stop handlers on the chain and coordinator paths, and
+  none for SIGPIPE'
+updated: 2027-01-02T08:29:34Z
+---
+
+Found in the stability round 2027-01-02, SIGPIPE and SIGKILL cases reproduced, chain/coordinator derived from code (lines at 8c17d39).
+
+The TERM/INT/HUP handlers are installed only at lib/App/karr/Foundation.pm:1194 -- after the hub commands have returned (1121-1124: chain, plan, ask, answer) and after the coordinator dispatch (1175). The agent runs in its own process group (lib/App/karr/Foundation/Runner.pm:247) and the board lock is a flock on the foundation's descriptor, so a foundation that dies without its handler leaves the agent running and the board free.
+
+Repro, SIGPIPE: "karr-foundation ... --verbose | ( sleep 2; head -1 )" -> foundation ends with status 141, the agent is alive and reparented to pid 1.
+Repro, SIGKILL (for the record, not catchable): the lock file read {"agent_pid":null,"pgid":null,"pid":N}; the next tick started a second agent on the same board while the first was still alive.
+Derived: any TERM/INT during karr-foundation chain or during the coordinator call behaves like the SIGPIPE case.
+
+Scenario: a closed pipe on a cron wrapper, Ctrl-C on chain. Two agents then work one tree, and nothing records the first.
+
+Done when: SIGTERM during "karr-foundation chain" with a running step, SIGTERM during a coordinator call, and a closed stdout during a drain each leave no agent process behind; tests pin the three. What should hold the board when the foundation is killed outright (SIGKILL, OOM) is a separate card.
+
+2027-01-02 08:13 Scope cut by the main session: the closed-stdout (SIGPIPE) case is k485, a decision between two defensible behaviours and blocked for the maintainer. k440 covers SIGTERM/SIGINT/SIGHUP on the chain and coordinator paths only: done when a stop signal during 'karr-foundation chain' with a running step and during a coordinator call leaves no agent process behind, and tests pin both.
+
+2027-01-02 08:26 Done in the tree (uncommitted): lib/App/karr/Foundation.pm installs the drain's TERM/INT/HUP handlers in _run_chain (around the executor run and its coordinator call) and around the coordinator call of the overview-fallback branch in run(); restored to default afterwards as the drain does. Nothing else changed: ask/answer/plan/--status start no command and keep the default disposition. New t/440-foundation-stop-signals.t, real karr-foundation processes, command backgrounds a child: chain shell step x TERM/INT/HUP, coordinator call of a tick with no agent board, coordinator call at the end of chain. Against HEAD 5/5 subtests red (died of the signal, command and child alive after 30 s, lock file left); with the fix 5/5 green (exit 128+signal, group gone, lock file removed). Related files green: t/202 t/188 t/186 t/33 t/122 t/352 t/189 t/334 t/390 t/30 t/31. Not decided here: a chain step stopped by a signal stays 'running' in the hub with a run log that has no end entry, exactly as before the fix when the foundation died of the signal -- that is k451. Not verified: the handler assignment on MSWin32 for 'chain' (question steps work there). Finding, not fixed: between fork and the _live_agent record in Runner::_run_command a stop signal finds no live agent and orphans it -- a few statements wide, same on the drain path, belongs with k462/k484.
+
+Ready for review: stop handlers on the chain and coordinator paths (lib/App/karr/Foundation.pm) plus new t/440-foundation-stop-signals.t. Run: prove -l t/440-foundation-stop-signals.t (5 subtests, red on HEAD, green with the fix). Tree is uncommitted; t/440 is a new file and must be staged by name. Step state after a stop is left as before (running) -- k451.
+
+2027-01-02 08:29 Committed as aeb57d7 on branch worktree-stabilitaet-2027-01-02 (not yet on main). A chain step stopped by a signal stays 'running' in the hub, as before: that is k451's question. Closed stdout is k485.
