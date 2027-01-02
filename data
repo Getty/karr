@@ -1,0 +1,24 @@
+---
+block_reason: 'Decision for the maintainer. May a push with an unknown outcome cost
+  one extra remote listing to find out what landed? Recommended: yes. Answer: yes
+  / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:37:05Z
+id: 460
+priority: medium
+status: backlog
+tags:
+- structure
+- push
+- decision
+title: 'Decide (structure): after a push with an unknown outcome, read the sent refs
+  back from the remote'
+updated: 2027-01-02T07:37:13Z
+---
+
+Stability round 2027-01-02 (lines at 8c17d39).
+
+Four findings of this round are the same question asked too late or not at all -- "what does the remote hold now?": a native push that landed but lost its reply, a deletion that landed before the timeout, a push refused as collateral only, and a timeout described as unreachable. Each is being fixed on its own path; the common root is that after a timeout, a signal, a native exception or a collateral-only refusal karr guesses from text or from a retry instead of looking.
+
+Cut: after such an outcome, one listing of exactly the refs that were sent, compared against the values sent and the values expected; each ref is then landed, untouched or changed by someone else -- by object id, not by message. About 100 lines in Git.pm and 30 in Role/SyncLifecycle.pm; one extra round trip, on failure paths only. Seam tests today: t/322, t/408, t/411, t/367, t/390.
