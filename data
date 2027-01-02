@@ -1,0 +1,21 @@
+---
+class: standard
+created: 2027-01-02T07:41:19Z
+id: 469
+priority: low
+status: todo
+tags:
+- config
+- messages
+- stability
+title: A config ref karr cannot use gives raw errors that name no ref
+updated: 2027-01-02T07:41:19Z
+---
+
+Found in the stability round 2027-01-02, reproduced; reachable through another client, restore or plumbing (lines at 8c17d39).
+
+- statuses: foo -> board and move 1 todo die with "Can't use string ("foo") as an ARRAY ref ... at lib/App/karr/BoardStore.pm line 152."; config show prints an empty statuses; pick hands out a backlog card, which is normally held back.
+- broken YAML in refs/karr/config -> list, config show and "config set claim_timeout 2h" die with the raw YAML error (lib/App/karr/Git.pm:5458-5463), so karr cannot repair its own config.
+- claim_timeout: soon -> config show prints "soon"; derived from code: the value is then used as 1h without a word (lib/App/karr/Role/ClaimTimeout.pm:101-108), and lock_timeout is not validated on the write path (lib/App/karr/Config.pm:514-517).
+
+Done when: each of the three cases ends in one line that names refs/karr/config and the offending key (no module path), no command acts on a config it could not validate, and tests pin them.
