@@ -625,15 +625,21 @@ subtest 'Task: the claim fields of a document that is no task' => sub {
 # ---- a frontmatter with CRLF line endings ------------------------------------
 #
 # A card edited by hand under Windows, or written by another tool, ends its lines
-# in CRLF. The card parser does not take that for a frontmatter block (whether it
-# should is k502, not decided here), so the card cannot be read -- and was
-# "nothing readable" to the claim check too: any agent could delete it past a
-# fresh claim. The claim check reads the lines whatever they end in.
+# in CRLF. Until k502 the card parser did not take that for a frontmatter block,
+# so every such card was one that cannot be read -- and was "nothing readable" to
+# the claim check too: any agent could delete it past a fresh claim. Since k502
+# the parser reads CRLF, and the claim check reads a frontmatter through the
+# parser (t/502-card-crlf-bom.t pins the set for both). What stays this file's
+# business is the card that cannot be read for another reason and is written in
+# CRLF: the claim check reads its lines whatever they end in.
 
-my $NOT_FORMAT = "Task 6 cannot be read (refs/karr/tasks/6/data): Invalid task format\n";
+my $NOT_A_LIST = "Task 6 cannot be read (refs/karr/tasks/6/data): "
+    . "Frontmatter field 'tags' must be a list, not a single value\n";
 
-# An otherwise valid card. %opt: head and body are the line ending of the
-# frontmatter and of the body, no_body leaves the card ending at its delimiter.
+# A card that is no task for the single value in its tags, as invalid_card's
+# are. %opt: head and body are the line ending of the frontmatter and of the
+# body, no_body leaves the card ending at its delimiter, valid leaves the tags
+# out -- the card then reads.
 sub crlf_card {
     my (%opt) = @_;
     my $head = $opt{head} // "\r\n";
@@ -643,12 +649,13 @@ sub crlf_card {
         'status: ' . ( $opt{status} // 'todo' ), 'priority: medium',
         ( $opt{unclaimed} ? () : (
             'claimed_by: someone', 'claimed_at: ' . ( $opt{claimed_at} // stamp() ) ) ),
+        ( $opt{valid} ? () : 'tags: urgent' ),
     );
     return join '', map( {"$_$head"} '---', @fm, '---' ),
         ( $opt{no_body} ? () : map { "$_$body" } '', 'A card.', 'Second line.' );
 }
 
-subtest 'a card with CRLF frontmatter is one no command can read' => sub {
+subtest 'a CRLF card with a single value in its tags is one no command can read' => sub {
     my $payload = crlf_card();
     my ( $repo, $git ) = scene( 6 => $payload );
     ( my $chomped = $payload ) =~ s/\n\z//;
@@ -657,11 +664,13 @@ subtest 'a card with CRLF frontmatter is one no command can read' => sub {
     for my $argv ( [qw( show 6 )], [qw( list --compact )] ) {
         my $r = run_karr( $repo, @$argv );
         is $r->{exit}, 1, "@$argv exits 1" or diag $r->{stderr};
-        is $r->{stderr}, $NOT_FORMAT, '... saying the format is invalid';
+        is $r->{stderr}, $NOT_A_LIST, '... for its tags: the CRLF is read (k502)';
         is $r->{stdout}, '', '... and nothing on STDOUT';
     }
     ok !eval { App::karr::Task->from_string( $payload, ref_id => 6 ); 1 },
-        'the card parser itself refuses it (k502)';
+        'the card parser itself refuses it';
+    ok eval { App::karr::Task->from_string( crlf_card( valid => 1 ), ref_id => 6 ); 1 },
+        '... and reads the same card without those tags (k502)';
 };
 
 for my $case (
@@ -698,10 +707,11 @@ for my $case (
     };
 }
 
-# The other mix is a card the parser reads: it gets the claim rule as every
-# readable card does, release offered and all.
+# A card that is a task reads in every mix of the two line endings (all of them
+# in t/502-card-crlf-bom.t); this one read before k502 too. It gets the claim
+# rule as every readable card does, release offered and all.
 subtest 'LF frontmatter and a CRLF body: the card reads, and its claim holds' => sub {
-    my ( $repo, $git ) = scene( 6 => crlf_card( head => "\n" ) );
+    my ( $repo, $git ) = scene( 6 => crlf_card( head => "\n", valid => 1 ) );
 
     my $show = run_karr( $repo, qw( show 6 ) );
     is $show->{exit}, 0, 'show 6 exits 0' or diag $show->{stderr};
@@ -746,9 +756,10 @@ for my $case (
 
 # ---- a UTF-8 byte order mark in front of the frontmatter ---------------------
 #
-# Some editors put one in front of everything they save. The parser looks for
-# `---` at the very start, so the card cannot be read, and the claim check saw
-# no frontmatter either.
+# Some editors put one in front of everything they save. Until k502 the parser
+# looked for `---` at the very start, so the card could not be read, and the
+# claim check saw no frontmatter either. Both read past one mark now; the cards
+# here cannot be read for the single value in their tags.
 
 my $BOM = "\xEF\xBB\xBF";
 
@@ -787,13 +798,13 @@ sub bom_scene {
 
 sub lf_card { return crlf_card( head => "\n", body => "\n", @_ ) }
 
-subtest 'a card with a BOM is one no command can read' => sub {
+subtest 'a card with a BOM and a single value in its tags is one no command can read' => sub {
     my ( $repo, $git ) = bom_scene( $BOM . lf_card() );
     like stored( $git, 6 ), qr/\A\x{FEFF}---\n/, 'a UTF-8 card reads as U+FEFF in front';
 
     my $r = run_karr( $repo, qw( show 6 ) );
     is $r->{exit}, 1, 'show 6 exits 1' or diag $r->{stderr};
-    is $r->{stderr}, $NOT_FORMAT, '... saying the format is invalid (k502)';
+    is $r->{stderr}, $NOT_A_LIST, '... for its tags: the mark is read past (k502)';
 };
 
 # The last shape: a blob that is no valid UTF-8 is handed through as its bytes,

@@ -54,6 +54,9 @@
     - A card that cannot be read is named in one line with its id and ref, and
       `karr delete` removes it; a claim in its frontmatter still guards it.
 
+    - A card with CRLF line endings, a byte order mark or spaces after a `---`
+      reads as its LF twin, on the board and in `karr import`.
+
     - karr-foundation reports a command it cannot start and counts it as a
       failed run.
 

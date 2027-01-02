@@ -776,19 +776,24 @@ subtest 'every unparseable card is named, not just the first' => sub {
   like( $rv->{stderr}, qr/2 of 3 task file\(s\)/,  'and the count is reported' );
 };
 
-subtest 'a CRLF card is rejected by name, not as a bare parse error' => sub {
-  # Task->_parse_content requires a literal "\A---\n" for kanban-md parity, so
-  # a CRLF card is invalid on purpose. What was missing was which file it was.
-  my $repo = _init_board( 'CRLF Board', 'Fine' );
+subtest 'a CR-only card is rejected by name, not as a bare parse error' => sub {
+  # This was a CRLF card until k502, which reads CRLF: t/502-card-crlf-bom.t
+  # has what import does with one. A file whose lines end in a bare CR is
+  # still no card to Task->_parse_content, and what this block is about --
+  # which file it was -- is said of it as it was of the CRLF file.
+  my $repo = _init_board( 'CR Board', 'Fine' );
   is( _run_karr( $repo, 'materialize', '.' )->{exit}, 0, 'view materialized' );
 
   my $tasks = path($repo)->child('tasks');
-  ( my $crlf = $tasks->child('001-fine.md')->slurp_utf8 ) =~ s/\n/\r\n/g;
-  $tasks->child('002-crlf.md')->spew_utf8($crlf);
+  ( my $cr = $tasks->child('001-fine.md')->slurp_utf8 ) =~ s/\n/\r/g;
+  $tasks->child('002-cr.md')->spew_utf8($cr);
 
   my $rv = _run_karr( $repo, 'import', '.', '--yes' );
   isnt( $rv->{exit}, 0, 'import fails' );
-  like( $rv->{stderr}, qr/002-crlf\.md/, 'the CRLF file is named' );
+  # The reason with it: the file carries the id of 001-fine.md, and a refusal
+  # for the duplicate would name it too.
+  like( $rv->{stderr}, qr/Invalid task format \([^\n]*002-cr\.md\)/,
+    'the CR-only file is named, with the reason' );
 };
 
 subtest 'Task->from_file names the file it could not parse' => sub {

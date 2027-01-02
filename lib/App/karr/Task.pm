@@ -173,7 +173,8 @@ board's terminal statuses (L<App::karr::Role::DependencyCheck>, ticket #123).
 The Markdown body below the frontmatter delimiters, defaulting to C<''>.
 Included in L</to_markdown> and L</to_json_hash> only when it has non-zero
 length -- tested by length, not truth, so a body of literal C<"0"> is still
-a body (ticket #78).
+a body (ticket #78). Its lines end in LF: a CRLF in the document it was read
+from is read as LF (L</from_string>), and LF is what L</to_markdown> writes.
 
 =attr created
 
@@ -781,8 +782,44 @@ newline.
 
 =cut
 
+# The one place that decides whether a text is a card: from_string, from_file,
+# stamped_by_load and for_claim_check all come through here, so the reader and
+# the claim check cannot disagree about what a frontmatter block is (k502).
+#
+# Read through are the three things an editor or a checkout under Windows does
+# to a file without anyone meaning to change it, none of which can be taken
+# for anything else:
+#
+#   * one byte order mark in front of the opening `---`;
+#   * CRLF line ends, in the frontmatter and in the body;
+#   * spaces and tabs after the opening or the closing `---`.
+#
+# Not read through, and "Invalid task format" as before:
+#
+#   * CR-only line ends. No tool in use writes them, and YAML reads a bare CR
+#     inside a value as a line break ("agent<CR>a" is "agent a"), so taking
+#     them for line ends would change values;
+#   * a blank line or any other text in front of the opening `---`. A file
+#     that does not start with the frontmatter marker is no card by the
+#     kanban-md format, and guessing there turns any Markdown file into one.
+#
+# kanban-md's splitFrontmatter (internal/task/file.go) takes none of the three:
+# it wants "---\n" as the first four bytes and "\n---\n" to close. It is the
+# stricter reader of the same format: a card it does not read for its line
+# ends is one karr reads, and writes back in the form both read.
 sub _parse_content {
   my ($class, $content) = @_;
+  # The mark is U+FEFF -- the octets were decoded at the edge, by
+  # App::karr::Encoding or by Path::Tiny -- or its three bytes where a ref blob
+  # was no valid UTF-8 and App::karr::Encoding/from_octets handed it through
+  # as it was. One of them: a second one is text in front of the delimiter.
+  $content =~ s/\A(?:\x{FEFF}|\xEF\xBB\xBF)//;
+  # A CR belongs to the line end where it stands directly in front of the LF,
+  # or at the very end, where App::karr::Git's ref reader has chomped the LF
+  # off a CRLF. Any number of them: CR CR LF is what a second text-mode write
+  # under Windows makes of a CRLF, and the claim check has read it as a line
+  # end since k465. A CR anywhere else ends no line and stays a character.
+  $content =~ s/\r+$//mg if index( $content, "\r" ) >= 0;
   # The closing delimiter is anchored to the start of a line (/m), the way
   # kanban-md's splitFrontmatter scans for a literal "\n---\n". Without the
   # anchor a frontmatter value that merely *ends* in "---" -- `blocked:
@@ -791,7 +828,7 @@ sub _parse_content {
   # required arguments: id, title". Every command that loads the board hit it,
   # `delete` included, so the board could not be repaired with karr at all
   # (ticket #52).
-  my ($yaml, $body) = $content =~ m{\A---\n(.+?)^---[ \t]*(?:\n(.*))?\z}ms
+  my ($yaml, $body) = $content =~ m{\A---[ \t]*\n(.+?)^---[ \t]*(?:\n(.*))?\z}ms
     or die "Invalid task format\n";
   $body //= '';
   $body =~ s/^\n//;
@@ -858,6 +895,51 @@ Parses a Markdown-plus-YAML-frontmatter document (the same shape
 L</to_markdown> writes) into a new task object. Dies with C<Invalid task
 format> when the document has no frontmatter block. Frontmatter keys the
 class does not model are kept on L</extra> rather than dropped (ticket #69).
+
+The frontmatter block opens with C<---> on the first line of the document and
+closes with the next line that starts with C<--->. Three things an editor or a
+checkout under Windows does to a file, without anyone meaning to change it, are
+read through, because none of them can be taken for anything else (k502):
+
+=over 4
+
+=item *
+
+lines that end in CRLF, in the frontmatter and in the body. Any CRs directly in
+front of an LF belong to the line end, and so do CRs at the very end of the
+document;
+
+=item *
+
+one byte order mark in front of the opening C<--->;
+
+=item *
+
+spaces and tabs after the opening or the closing C<--->.
+
+=back
+
+Such a document is the same task as its LF twin: every frontmatter value and
+the body come out with LF line ends and without the mark. Reading writes
+nothing. What karr writes when the task is changed is what L</to_markdown>
+writes for every task -- LF, no mark, nothing after a C<---> -- so a CRLF card
+is an LF card after its first edit.
+
+Two things are not read through, and die with C<Invalid task format> as any
+text without a frontmatter block does. CR-only line ends: no tool in use writes
+them, and YAML reads a bare CR inside a value as a line break, so taking them
+for line ends would change values. A blank line or any other text in front of
+the opening C<--->: a document that does not start with the frontmatter marker
+is no card in the kanban-md format, and guessing there would make a card of any
+Markdown file. A CR that ends no line stays in the body as a character.
+
+kanban-md itself takes none of the three: it reads C<---> directly followed by
+LF and nothing else. It is the stricter reader of the same format: a card it
+does not read for its line ends is read here, and is written back in the form
+both read.
+
+L</from_file>, L</stamped_by_load> and L</for_claim_check> read a document
+through the same code, so all four agree on what a frontmatter block is.
 
 C<repair_frontmatter> is for a board written before C<refs/karr/meta/encoding>
 existed: only the frontmatter -- not the body -- went through L<YAML::XS>
@@ -937,26 +1019,22 @@ reading; L<App::karr::BoardStore/serialize_from> compares with one.
 # and a claimed_at that is none is no stamp -- a holder that can be read keeps
 # the card in both cases.
 #
-# Same split and same repair as from_string, on a copy without what an editor
-# adds around the text: a byte order mark in front of it and a CR at every line
-# end. With either the card is none to the parser (k502 decides that), and read
-# as it stands it named no holder either, so any agent could delete it. Done
-# here and not in _parse_content, which is what every read and write goes
-# through. A document with no frontmatter block, YAML that does not parse or a frontmatter that is no mapping gives
-# nothing: the raw text is not searched for a claim. Nothing is thrown either,
-# whatever the frontmatter holds: this runs on the way to deleting a card
-# precisely because it is broken.
+# Same split and same repair as from_string, and the same frontmatter block:
+# what _parse_content takes for one is what this reads, and a text it refuses
+# -- CR-only line ends, anything in front of the opening `---` -- holds no
+# claim here either. The two had a set each for as long as this one read CRLF
+# and a byte order mark and the parser did not (k465 to k502), and a card with
+# a space after its opening `---` was then read by neither, so any agent could
+# delete it past a fresh claim. A document with no frontmatter block, YAML that
+# does not parse or a frontmatter that is no mapping gives nothing: the raw
+# text is not searched for a claim. Nothing is thrown either, whatever the
+# frontmatter holds: this runs on the way to deleting a card precisely because
+# it is broken.
 sub for_claim_check {
   my ($class, $content, %opt) = @_;
   local $@;
   return eval {
-    # The mark is U+FEFF, or its three bytes where the blob was no valid UTF-8
-    # and came through undecoded.
-    ( my $lines = $content ) =~ s/\A(?:\x{FEFF}|\xEF\xBB\xBF)//;
-    # $ is before a newline or at the end, where the ref reader's chomp can
-    # leave a CR with no newline after it.
-    $lines =~ s/\r+$//mg;
-    my ($fm) = $class->_parse_content($lines);
+    my ($fm) = $class->_parse_content($content);
     return unless ref $fm eq 'HASH';
     $fm = repair_mojibake($fm) if $opt{repair_frontmatter};
     $class->new(
@@ -978,11 +1056,14 @@ so that L<App::karr::Role::ClaimTimeout/check_claim> applies to a card that
 cannot be read what it applies to every other (k465). Each of the three is
 taken only where it is a plain value: a C<claimed_by> that is a list or a
 mapping is no claim, a C<status> that is one is the class default, a
-C<claimed_at> that is one is no stamp. Lines may end in CRLF here and a byte
-order mark may stand in front, although L</from_string> refuses both. Returns
-nothing where there is no frontmatter mapping to read -- no frontmatter block, YAML that does not parse,
-a frontmatter that is a list or a single value -- and never dies.
-C<repair_frontmatter> is L</from_string>'s.
+C<claimed_at> that is one is no stamp. What counts as a frontmatter block is
+what counts as one for L</from_string>, decided in the same place: CRLF line
+ends, a byte order mark and spaces after a C<---> are read through by both,
+and a text L</from_string> refuses as C<Invalid task format> holds no claim
+here (k502). Returns nothing where there is no frontmatter mapping to read --
+no frontmatter block, YAML that does not parse, a frontmatter that is a list
+or a single value -- and never dies. C<repair_frontmatter> is
+L</from_string>'s.
 
 The object is for that check and nothing else: its title is empty, every other
 field is the class default, and it must not be written or shown.
@@ -994,9 +1075,10 @@ sub from_file {
   my ($class, $file) = @_;
   $file = path($file);
   # Every failure names the file. `karr import` parses a whole directory in one
-  # go, and a bare "Invalid task format" -- which is also what a CRLF card gets,
-  # since _parse_content requires a literal "\A---\n" for kanban-md parity --
-  # left the user to guess which card it came from (ticket #70).
+  # go, and a bare "Invalid task format" -- which is also what a card with
+  # CR-only line ends or with text in front of its opening `---` gets, see
+  # _parse_content -- left the user to guess which card it came from (ticket
+  # #70).
   my $task = eval {
     my ($fm, $body) = $class->_parse_content($file->slurp_utf8);
     my ( $args, $extra ) = $class->_split_frontmatter($fm);
@@ -1016,7 +1098,8 @@ sub from_file {
 
   my $task = App::karr::Task->from_file('/path/to/007-fix-login-bug.md');
 
-Reads C<$file>, parses it the same way L</from_string> does, and sets
+Reads C<$file>, parses it the same way L</from_string> does -- CRLF line ends
+and a byte order mark included -- and sets
 L</file_path> to it so a later L</save> with no directory argument rewrites
 the same file. Every failure -- an unparseable document, a missing required
 field -- dies with the file path appended, stripping Moo's own "at ... line
