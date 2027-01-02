@@ -1,0 +1,29 @@
+---
+block_reason: 'Decision for the maintainer. Should every push to a local-path remote
+  use the git CLI when available, so the remote''s hooks run? Recommended: yes. Answer:
+  yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:29:41Z
+id: 438
+priority: medium
+status: backlog
+tags:
+- push
+- native
+- decision
+title: 'Decide: should every push to a local-path remote go through the git CLI so
+  that the remote''s hooks run?'
+updated: 2027-01-02T07:29:49Z
+---
+
+Stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+_push_refspecs (lib/App/karr/Git.pm:3143-3179) tries the native route first, and libgit2's local transport writes the remote repository directly: no pre-receive, update or post-receive hook runs. The guarded board push takes the CLI and does run them.
+
+Repro (bare remote on a path, pre-receive hook "exit 1"): create is refused with "pre-receive hook declined"; sync --push --force then exits 0 and the card is on the remote; set-refs refs/notes/probe hello prints "Stored" and the ref is on the remote.
+
+Not a privilege issue (whoever can push this way can write the remote's files anyway), but a shared bare repository with policy or notification hooks sees them skipped by two of three push kinds.
+
+Option A (recommended): for a local-path remote every push takes the git CLI when git is available; native stays the route when it is not.
+Option B: keep it, and document that hooks of a local-path remote only run for ordinary board writes.
