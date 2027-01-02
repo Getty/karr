@@ -1,0 +1,38 @@
+---
+class: standard
+completed: 2027-01-02T11:54:41Z
+created: 2027-01-02T11:25:59Z
+id: 509
+priority: high
+started: 2027-01-02T11:54:41Z
+status: done
+tags:
+- import
+- log
+- stability
+title: import reports cards without created or updated as replaced although nothing
+  changed
+updated: 2027-01-02T11:54:41Z
+---
+
+Measured by the hub reviewer on 9487db6 (stability round 2027-01-02): cards without created or updated in their frontmatter (written by git plumbing or another tool), karr materialize, then karr import at once: "Replaced with different content: task 1, task 2, task 3, task 4" plus an edit entry per card in the activity log, although nothing was changed.
+
+Cause: Task gives created and updated the default "now" when a card is loaded (lib/App/karr/Task.pm, the two attribute defaults); on import the ref is loaded again and differs from the view in exactly those defaults. The comparison is _card_differs in lib/App/karr/BoardStore.pm. The POD of serialize_from says the opposite for cards of other tools.
+
+No data is lost, but the board gets false log entries and the user a false statement.
+
+Done when: the comparison does not count a value that only loading sets as a difference; materialize followed at once by import names nothing and logs nothing for cards without created/updated (and for any other field a default fills in -- check them all); a card that really differs is still named; the POD matches; a regression test pins the three.
+
+Done: import no longer names or logs a card for a value that only loading sets.
+
+Cause, two of them. (1) created/updated absent in the stored frontmatter: each load stamps its own time, materialize wrote that into the view, the import loaded the ref a moment later and compared. (2) Found while checking the other load-time values: an id read as text (id: "3") is written in quotes until something uses it as a number, which naming the view file does, so such a card was named with both stamps present.
+
+Fix, lib/App/karr/BoardStore.pm _card_differs: it gets the card of the view, and before the stored card is rendered as karr writes it, the value of the view stands in for (a) created/updated where the stored frontmatter has no such key, (b) the id where the stored frontmatter names the id of its ref. One-sided on purpose: a view without a stamp the stored card carries still counts (the import puts its own time there), and a frontmatter naming another id or none (k464/k465) still differs. Everything else is compared as before. lib/App/karr/Task.pm: two read-only helpers, stamped_by_load (class method) and copy_with; no default, no writer changed. POD of serialize_from and of Cmd::Import follows.
+
+Test: new t/509-import-load-stamps.t. Clock: replaces the gmtime Task imported by one that ticks a second per call (the suite has no time seam; no sleep). Red before on 8 assertions in 3 subtests, green after. Verified with one prove -l call over t/509, t/419 and 31 neighbours: 33 files, 851 tests, PASS, no skips.
+
+Not changed (k499): every card of the view is still written as a new commit, and the blob of a card another tool wrote is rewritten into the form karr writes, with the stamps of the view, i.e. the time of the materialize.
+
+Also found, not fixed: a card whose frontmatter names another id than its ref (k464) is materialized with the frontmatter id, so importing that view moves it to the ref of that id and deletes its own ("Deleted: task 7"), or the import is refused as a duplicate where that id exists; with no id key (k465) the view says "id: ~" and the import refuses the whole view. A BOM/CRLF card makes materialize fail (known, k502).
+
+2027-01-02 11:54 Committed as 6e30d31 on worktree-stabilitaet-2027-01-02.
