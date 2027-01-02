@@ -2247,7 +2247,25 @@ sub _process_repo {
   } catch {
     warn "karr-foundation: on_drained error in $repo: $_\n";
   };
+  # What the run leaves behind is written while the lock is still held
+  # (k447): the cooldown, the agent's failure and the board's fingerprint
+  # decide whether the next tick runs, and a tick that took the lock before
+  # they were on disk started an agent on a board whose run had just failed.
+  # An error in there must not keep the lock either, as for the hook above.
+  my $unrecorded;
+  try { $self->_record_run( $repo, $karr, $agent, $result ) }
+  catch { $unrecorded = $_ };
   $self->_release_lock( $repo );
+  die $unrecorded if defined $unrecorded;
+
+  return $result;
+}
+
+# What a pass over a board writes down about its run, for the next tick and
+# for whoever reads .karr.state. Called with the board lock held
+# (_process_repo): the tick that takes the lock next finds all of it on disk.
+sub _record_run {
+  my ( $self, $repo, $karr, $agent, $result ) = @_;
 
   # Exponential cooldown bookkeeping: grow on common-error, reset by a run
   # that was not one. A pass that was not a common error also drops last_error
@@ -2303,8 +2321,7 @@ sub _process_repo {
   }
 
   $self->_state_set( $repo, %state );
-
-  return $result;
+  return;
 }
 
 # ---------------------------------------------------------------------------

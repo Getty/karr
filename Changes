@@ -66,6 +66,9 @@
     - karr-foundation treats a `.karr.state` that does not decode as empty and
       says so once; one it cannot read is left alone and the board skipped.
 
+    - karr-foundation writes the cooldown and state of a run before it
+      releases the board lock: the next tick sees a run that just failed.
+
     - karr-foundation skips a board whose `.karr` does not parse or has a
       non-number in a numeric key (`max_runtime: 30m`, `none`), and says why.
 
