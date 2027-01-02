@@ -122,15 +122,33 @@ sub _lock_held {
 # in $self->foundation->{_lock_fhs}{$repo}; the fd holds the flock until
 # _release_lock closes it. Without that open fd the flock would evaporate on
 # close — flock is per-process-per-fd, not per-path.
+#
+# A flock is on the file, not on its name, and a release takes the name away
+# (_remove_held_lock). A tick that opened the file before a release and got
+# the flock after it holds a file no later tick can find: the next one creates
+# a fresh .karr.lock and locks that, two agents on one board (k441). So the
+# flock only counts when the path still names the file it is on; otherwise let
+# go and try again on the file that is there now. A handful of rounds -- each
+# one lost means another tick took and released the board in the meantime --
+# then the answer is the one for a board that is locked.
 sub _acquire_lock {
   my ( $self, $repo, %meta ) = @_;
   return 1 if $self->foundation->dry_run;
   my $lock = $self->_lock_file( $repo );
-  open( my $fh, '>>', "$lock" ) or return 0;
-  unless ( flock( $fh, LOCK_EX | LOCK_NB ) ) {
-    close $fh;
-    return 0;
+  my $fh;
+  for ( 1 .. 5 ) {
+    open( my $try, '>>', "$lock" ) or return 0;
+    unless ( flock( $try, LOCK_EX | LOCK_NB ) ) {
+      close $try;
+      return 0;
+    }
+    if ( $self->_lock_fh_at_path( $try, $lock ) ) {
+      $fh = $try;
+      last;
+    }
+    close $try;
   }
+  return 0 unless $fh;
   # We hold the exclusive lock. Truncate so a stale write from a previous
   # holder doesn't survive the upgrade — flock is process-scoped to us now,
   # but truncate ensures our write below is the only content.
@@ -152,59 +170,83 @@ sub _acquire_lock {
   return 1;
 }
 
-# Release iff we still own it. The Foundation holds the lock fd in its
-# instance state; we recover it, close it (drops the flock — flock is per
-# open file description), then read the recorded pid and unlink. We do NOT
-# re-flock the same file from a second fd: on Linux flock locks are per open
-# file description, not per process, so a second fd from the same process
-# attempting LOCK_EX|LOCK_NB against the first fd's LOCK_EX fails with
-# EWOULDBLOCK and we would skip the unlink — locking ourselves out forever.
-# The fd is the proof we held the lock; trust it, and trust the recorded pid
-# in the file to catch the only case it could be wrong (a recycled pid
-# matching $$ by accident).
+# Does the path still name the file this handle is on? Device and inode of
+# both. A path that names nothing, or another file, is a no.
 #
-# Order matters: close the fd BEFORE reading the file. With the lock fd
-# still open and flock'd, Path::Tiny's slurp_utf8 opens its own fd and then
-# blocks indefinitely on read (a documented quirk of certain filesystems when
-# a single process holds the only flock). Releasing the flock first makes
-# the read return immediately.
+# MSWin32 always answers yes: fstat on a handle and stat on a path do not
+# report comparable device and inode numbers on every perl there (inode 0 on
+# an old one, k386), and a no would refuse every acquire. Its release keeps
+# the order it always had (_remove_held_lock), and it runs no drain (k328).
+sub _lock_fh_at_path {
+  my ( $self, $fh, $lock ) = @_;
+  return 1 if $^O eq 'MSWin32';
+  my @held = stat $fh     or return 0;
+  my @path = stat "$lock" or return 0;
+  return $held[0] == $path[0] && $held[1] == $path[1] ? 1 : 0;
+}
+
+# The end of a release, ordinary or forced: remove the file, then drop the
+# flock by closing the handle -- in that order. Closed first, the file would
+# be anybody's to flock while it still has its name, and the tick that took it
+# then would hold a file this release is about to remove (k441). Removed under
+# the flock, a tick either is refused (it asked before the close) or finds out
+# in _acquire_lock that its file has no name any more (it asked after).
+#
+# What is removed is the file this handle is on, and only while the path still
+# names it: a name taken from under us (an rm by hand) and given to a file
+# another tick locked is that tick's. The recorded pid is the second check it
+# always was -- a file that names another process is left alone.
+#
+# The pid is read through _read_lock_metadata, a plain sysread on a handle of
+# its own that takes no flock. Path::Tiny's slurp would take one, and wait for
+# ever on the flock this process still holds.
+#
+# MSWin32 cannot remove a file that is open, nor read one another handle has
+# locked: there the handle is closed first and the file removed after, as it
+# always was.
+sub _remove_held_lock {
+  my ( $self, $repo, $fh ) = @_;
+  my $lock = $self->_lock_file( $repo );
+  close $fh if $^O eq 'MSWin32';
+  my $meta = $self->_read_lock_metadata( $repo );
+  if ( ( !$meta || !defined $meta->{pid} || $meta->{pid} == $$ )
+    && $self->_lock_fh_at_path( $fh, $lock ) ) {
+    $lock->remove if $lock->exists;
+  }
+  # else: the file at the path is not ours to remove -- it names another
+  # process, or it is not the file we locked. Leave it; whoever holds it
+  # releases it, and a file nobody flocks is nobody's lock.
+  close $fh unless $^O eq 'MSWin32';
+  return;
+}
+
+# Release iff we still own it. The Foundation holds the lock fd in its
+# instance state; we recover it and hand it to _remove_held_lock, which
+# removes the file and then closes the fd (closing drops the flock — flock is
+# per open file description). We do NOT re-flock the same file from a second
+# fd: on Linux flock locks are per open file description, not per process, so
+# a second fd from the same process attempting LOCK_EX|LOCK_NB against the
+# first fd's LOCK_EX fails with EWOULDBLOCK and we would skip the unlink —
+# locking ourselves out forever. The fd is the proof we held the lock.
 sub _release_lock {
   my ( $self, $repo ) = @_;
   return if $self->foundation->dry_run;
-  my $lock = $self->_lock_file( $repo );
   my $fh = $self->foundation->_take_lock_fh( $repo );
   return unless $fh;
-  close $fh;
-  my $meta = $self->_read_lock_metadata( $repo );
-  if ( !$meta || !defined $meta->{pid} || $meta->{pid} == $$ ) {
-    $lock->remove if $lock->exists;
-  }
-  # else: the file's recorded pid is not ours — somebody else's foundation
-  # took the file out from under us (would only happen if _lock_held passed
-  # spuriously, which flock LOCK_EX|LOCK_NB at acquire guarantees cannot).
-  # Leave the file alone; the next tick that successfully acquires will see
-  # its own pid and release its own lock.
+  $self->_remove_held_lock( $repo, $fh );
   return;
 }
 
 # Force-release for the SIGTERM handler: we are on the way out and cannot
 # trust the normal release path to run. Same rule — the open fd is proof,
-# the recorded pid is the second check — but without writing to .karr.log
-# or opening anything else. The handler is a process about to die, so
-# leaving a stale fd behind doesn't matter.
+# the recorded pid is the second check — and like the normal release it
+# writes nothing to .karr.log.
 sub _force_release_lock {
   my ( $self, $repo ) = @_;
   return if $self->foundation->dry_run;
-  my $lock = $self->_lock_file( $repo );
   my $fh = $self->foundation->_take_lock_fh( $repo );
   return unless $fh;
-  close $fh;
-  my $meta = $self->_read_lock_metadata( $repo );
-  if ( $meta && defined $meta->{pid} && $meta->{pid} != $$ ) {
-    # Same protection as _release_lock: a recycled pid is not us.
-    return;
-  }
-  $lock->remove if $lock->exists;
+  $self->_remove_held_lock( $repo, $fh );
   return;
 }
 

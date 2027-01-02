@@ -42,6 +42,9 @@
     - karr-foundation stops its command on SIGTERM, SIGINT and SIGHUP also in
       chain, in the coordination agent's run and while a command is starting.
 
+    - karr-foundation removes a board's lock file while it still holds the
+      lock, so two ticks never hold one board.
+
     - Fixed tests that failed on Windows, macOS, BSD, Solaris, slow hosts and
       git 2.51 or newer, or read the caller's environment and git config.
 

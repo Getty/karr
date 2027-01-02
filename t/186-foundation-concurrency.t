@@ -563,9 +563,9 @@ subtest 'the fleet namespace is pulled before the chain header is read' => sub {
 # pgid are evidence (for --status and the SIGTERM handler) rather than
 # authority. _acquire_lock opens a fd, attempts LOCK_EX|LOCK_NB; on
 # EWOULDBLOCK it returns 0 immediately, without overwriting the existing
-# file. _release_lock closes the open fd -- closing drops the flock --
-# and only then reads the recorded pid and unlinks the file if it still
-# matches $$.
+# file. _release_lock reads the recorded pid, unlinks the file if it still
+# matches $$, and only then closes the open fd -- closing drops the flock
+# (in that order since k441, t/441).
 #
 # These tests pin that contract:
 #   1. two ticks that race on the same lock: only one acquires.
