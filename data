@@ -1,0 +1,26 @@
+---
+class: standard
+created: 2027-01-02T10:56:07Z
+id: 500
+priority: low
+status: todo
+tags:
+- materialize
+- import
+- stability
+title: materialize writes a card whose frontmatter id differs from its ref under the
+  frontmatter id
+updated: 2027-01-02T11:53:37Z
+---
+
+Seen while building k419 (stability round 2027-01-02); the first half reproduced by the ref worker, the second read from the code.
+
+Since k464 a card is the card of the ref it was read from, and its payload keeps the id the frontmatter carried. karr materialize writes that payload: the file for the card at ref 7 says id: 2. karr import reads the id from the file:
+- when card 2 exists, the import refuses the view as holding a duplicate id (reproduced);
+- when it does not, the import would write ref 2 and delete ref 7 -- the card moves to another id.
+
+What the view should carry follows the answer to k490 (does the first write heal the frontmatter id, or does the payload stay as it is). With "heal" the file carries the ref id and the round trip is stable.
+
+Done when: materialize followed by import of an id-mismatch card leaves the card at its ref (test), in the shape k490 decides.
+
+2027-01-02 11:53 Measured while building k509: the id mismatch does not survive the round trip. A card at ref 7 whose frontmatter says id: 12 is materialized as 007-....md with id: 12. Importing that view creates ref 12 and removes ref 7 ("Deleted: task 7", logged). Where the named id exists already, the import is refused with "Duplicate task id 2". With no id key the view says id: ~ and the import refuses the whole view ("Task id must be a canonical positive decimal integer").
