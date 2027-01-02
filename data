@@ -1,0 +1,24 @@
+---
+block_reason: 'Decision for the maintainer. Should set-refs refuse to overwrite a
+  helper ref that changed on the remote? Recommended: no, document last-writer-wins.
+  Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:28:21Z
+id: 433
+priority: low
+status: backlog
+tags:
+- helper-refs
+- decision
+title: 'Decide: should set-refs refuse when the remote helper ref changed since this
+  clone last saw it?'
+updated: 2027-01-02T07:28:29Z
+---
+
+Stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+set-refs force-pushes with no pull and no lease (lib/App/karr/Git.pm:4605-4619); lib/App/karr/Cmd/SetRefs.pm:99 calls it last-writer-wins, in a comment only. Two agents writing the same helper ref overwrite each other without either being told.
+
+Option A: push with a lease on the value this clone last fetched or pushed; on a mismatch refuse and say so (--force overrides).
+Option B (recommended): keep last-writer-wins -- helper refs are scratch payloads -- and state it in the set-refs POD and the storage reference of the shipped skill.
