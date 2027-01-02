@@ -877,6 +877,47 @@ id, which is what a caller with a bare document and no ref wants.
 
 =cut
 
+# The fields a load stamps with its own time where the document carries none:
+# the attribute defaults of created and updated. Every other default is the
+# same value at every load.
+my @STAMPED_BY_LOAD = qw( created updated );
+
+sub stamped_by_load {
+  my ( $class, $content ) = @_;
+  my ($fm) = $class->_parse_content($content);
+  return grep { !exists $fm->{$_} } @STAMPED_BY_LOAD;
+}
+
+=method stamped_by_load
+
+  my @fields = App::karr::Task->stamped_by_load($markdown_content);
+
+The fields of a document L</from_string> reads that it would stamp with the
+time of the load, because the frontmatter carries no such key: C<created>,
+C<updated>, both or neither. On a task loaded from that document those values
+say when it was loaded and nothing about the card, and differ from one load to
+the next. Every other field a load fills in is the same at every load. A key
+that is there with no value is not in the list: it is loaded as it stands.
+Dies where L</from_string> dies on the frontmatter block. Reads only.
+
+=cut
+
+sub copy_with {
+  my ( $self, %values ) = @_;
+  return ref($self)->new( %$self, %values );
+}
+
+=method copy_with
+
+  my $copy = $task->copy_with( created => $stamp, updated => $stamp );
+
+A new task holding what this one holds, except the fields given -- the way to a
+task with another C<created>, which has no writer. The task itself is not
+changed. The copy shares its list values and L</extra> with it and is meant for
+reading; L<App::karr::BoardStore/serialize_from> compares with one.
+
+=cut
+
 # What the claim rule can be asked about when the document is no task. "Does
 # not construct" is wider than "says nothing": a frontmatter that parses and
 # carries `tags: urgent` is no card, and names who holds it all the same, so

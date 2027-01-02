@@ -72,8 +72,11 @@ card that read differently. Both are the answer of the write itself
 (L<App::karr::BoardStore/serialize_from>). A card that is the same on the
 board and in the view is not listed, whatever bytes its ref held before -- a
 view written by C<karr materialize> and imported unchanged names no card --
-and neither is a card the view adds. A ref that held no readable card counts
-as replaced.
+and neither is a card the view adds. A card on the board that carries no
+C<created> or no C<updated> is read with the current time for it, and
+C<karr materialize> writes that time into the view: the import stores it with
+the card and does not name the card for it. A ref that held no readable card
+counts as replaced.
 
 Under C<--json> the payload on STDOUT stays the array of imported cards, and
 the two lines go to STDERR as they are: an array has no key for them.

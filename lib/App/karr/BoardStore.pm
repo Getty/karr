@@ -893,30 +893,48 @@ sub _write_view_card {
     my $git = $self->git;
     my $id  = $task->id;
     my $ref = 'refs/karr/tasks/' . $id . '/data';
-    my $new = $task->to_markdown;
     return $git->retry_contended( 'ref ' . $ref, sub {
         my ( $oid, $was ) = $git->read_ref_with_oid($ref);
         # A ref with nothing in it is no card to any reader (find_task).
         my $replaced = defined $oid && length $was
-            && $self->_card_differs( $id, $was, $new ) ? 1 : 0;
+            && $self->_card_differs( $id, $was, $task ) ? 1 : 0;
         return () unless $git->save_task_ref_cas( $task, $oid );
         return $replaced;
     } );
 }
 
 # Whether the document a task ref held ($was, as read_ref hands it out) is
-# another card than the document written over it. The same bytes are the same
-# card. Otherwise both are compared the way karr writes a card: a ref written
-# by another tool, by hand or double-encoded by karr 0.402 or earlier holds
-# other bytes than its own round trip through materialize and import, and is
-# the same card. A ref that is no card at all has been replaced by one.
+# another card than the card of the view ($task) written over it. The same
+# bytes are the same card. Otherwise both are compared the way karr writes a
+# card: a ref written by another tool, by hand or double-encoded by karr 0.402
+# or earlier holds other bytes than its own round trip through materialize and
+# import, and is the same card. A ref that is no card at all has been replaced
+# by one.
+#
+# A `created` or `updated` the stored document does not carry is left out of
+# that (k509). The card gets the time of the load for it -- here, and a moment
+# earlier in the materialize that wrote the view -- so every card of another
+# tool was named as replaced by its own round trip. It says nothing about the
+# card, and the view's value stands in for it. Only on this side: a view
+# without a stamp the stored card carries puts the time of the import where
+# that stamp stood, and that is another card.
+#
+# The id is the ref's on both sides wherever the stored frontmatter names the
+# id of its ref, and is written in quotes or without depending on whether it
+# was read as text and on whether anything has used it as a number since:
+# `id: "3"` came out of materialize as `id: 3` and was named as replaced by
+# that. The view's id stands in for it too. A frontmatter that names another id
+# or none (k464, k465) keeps what it says, and differs from the view's.
 sub _card_differs {
-    my ( $self, $id, $was, $new ) = @_;
+    my ( $self, $id, $was, $task ) = @_;
+    my $new = $task->to_markdown;
     chomp( my $written = $new );
     return 0 if $was eq $written;
     my ($card) = $self->git->task_or_unreadable( $id, $was );
     return 1 unless $card;
-    return $card->to_markdown eq $new ? 0 : 1;
+    my %of_the_view = map { $_ => $task->$_ } ref($card)->stamped_by_load($was);
+    $of_the_view{id} = $task->id unless $card->has_frontmatter_id;
+    return $card->copy_with(%of_the_view)->to_markdown eq $new ? 0 : 1;
 }
 
 =method serialize_from
@@ -954,7 +972,17 @@ them. C<replaced> are the cards it wrote over a card that read differently:
 the document the ref held and the document written are compared as bytes and,
 where those differ, as karr writes each of them, so a ref that another tool
 wrote, or that holds the double-encoded frontmatter of karr 0.402 or earlier,
-is not replaced by its own round trip through the view. A ref that held no
+is not replaced by its own round trip through the view. A C<created> or
+C<updated> the stored document does not carry is left out of the comparison:
+such a card gets the time of each load for it
+(L<App::karr::Task/stamped_by_load>), L</materialize_to> writes that time into
+the view, and whatever the view says there is no difference. The other way
+round it is one: a view without a stamp the stored card carries puts the time
+of the import in its place. An C<id> is the same id with quotes around it and
+without, as long as the stored frontmatter names the id of its ref; one that
+names another id or none (L<App::karr::Task/frontmatter_id>) differs from the
+view's. Every card of the view is written to its ref, named or not, so the ref
+holds the view's document afterwards, its stamps included. A ref that held no
 readable card counts as replaced. A card the board did not hold, and one
 written over with the same content, is in neither list. Each card is read and
 written under one compare-and-swap, so the answer is about the card that write
