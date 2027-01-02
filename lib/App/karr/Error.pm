@@ -10,7 +10,7 @@ use Exporter qw( import );
 our @EXPORT_OK = qw( user_error clean_error is_usage_error command_hint
   original_argv set_original_argv require_claim_message
   expired_require_claim_message mandatory_claim_message
-  held_back_claim_message strip_userinfo );
+  held_back_claim_message strip_userinfo yaml_position );
 
 =head1 SYNOPSIS
 
@@ -224,6 +224,23 @@ karr records and every pull, fetch or push error it prints passes through
 here (L<App::karr::Git/push_failure>, L<App::karr::Git/last_error>,
 L<App::karr::CloneState>), and so does L<App::karr::Git/without_userinfo>.
 C<undef> stays C<undef>.
+
+=cut
+
+sub yaml_position {
+  my ($err) = @_;
+  my @at = "$err" =~ /was found at document: \d+, line: (\d+), column: (\d+)/;
+  return @at ? " (line $at[0], column $at[1])" : '';
+}
+
+=method yaml_position
+
+    warn "$file does not parse" . yaml_position($@) . "\n";
+
+C<" (line 3, column 7)"> out of a YAML parser's error, or the empty string where
+it names no position. For a message about a file that may hold commands or
+tokens: the parser's own text repeats parts of the file (an alias name, a tag),
+the position does not.
 
 =cut
 

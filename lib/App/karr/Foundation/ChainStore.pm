@@ -6,7 +6,7 @@ use Moo;
 use POSIX qw( strftime );
 use Digest::MD5 qw( md5_hex );
 use Try::Tiny;
-use App::karr::Error qw( user_error clean_error );
+use App::karr::Error qw( user_error clean_error yaml_position );
 use App::karr::Encoding qw( yaml_dump yaml_load json_encode json_decode );
 
 =head1 SYNOPSIS
@@ -961,7 +961,8 @@ sub _read_yaml {
 sub _decode_yaml {
   my ( $self, $content, $what ) = @_;
   my $data = try { yaml_load($content) } catch {
-    warn "karr-foundation: cannot read $what: " . clean_error($_) . "\n";
+    warn "karr-foundation: cannot read $what: does not parse"
+      . yaml_position($_) . "\n";
     undef;
   };
   return ref $data eq 'HASH' ? $data : undef;

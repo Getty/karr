@@ -629,7 +629,7 @@ sub _do_step {
   # cleverer than the plan it was given.
   if ( $kind eq 'ticket' && !exists $facts->{ticket_status} ) {
     return $self->_stale( $run, $step,
-      "ticket $step->{ticket} is not on the board in $repo" );
+      "ticket $step->{ticket} is not on the board" );
   }
 
   # ----- claim, and publish the claim before any work starts -----
@@ -642,7 +642,7 @@ sub _do_step {
     ? $self->_run_ticket_step( $step, $repo )
     : $self->_run_shell_step( $step, $repo );
 
-  return $self->_requeue( $run, $step, $verdict->{detail} )
+  return $self->_requeue( $run, $step, $verdict->{detail}, $verdict->{local} )
     if $verdict->{state} eq 'pending';
   return $self->_finish( $run, $step, $verdict );
 }
@@ -733,6 +733,10 @@ sub _owns_claim {
 # The two kinds that run something
 # ---------------------------------------------------------------------------
 
+# What is stored of an error whose kind is not known without reading its text.
+my $UNSAID_ERROR
+  = 'an error on the machine that ran the tick; its output has the text';
+
 # Into the existing ticket-mode path (#185), which is what makes this a layer
 # above the repo modes rather than a fourth one: the lock, the cooldown, the
 # agent availability, the claim discipline, the ownership guard on the
@@ -750,15 +754,29 @@ sub _run_ticket_step {
     # A local problem -- a mode this machine cannot read, an agent definition
     # it does not have -- says nothing about the plan, so the step goes back
     # rather than down.
-    { outcome => 'skipped', reason => clean_error($_) };
+    { outcome => 'skipped', reason => $UNSAID_ERROR, error => $_ };
   };
 
+  # The detail is pushed and so is a fixed wording; the text of an error is
+  # said on STDERR here, and `local` is what this machine's step line shows
+  # (k516).
   my $outcome = $result->{outcome} // 'error';
-  return { state => 'pending', detail => 'board skipped: ' . ( $result->{reason} // '?' ) }
-    if $outcome eq 'skipped';
-  return { state => 'pending', detail => 'the agent command failed: '
-    . ( $result->{error} // 'common error' ) }
-    if $outcome eq 'common-error';
+  if ( $outcome eq 'skipped' ) {
+    my $local = defined $result->{error}
+      ? $self->_say_error( $repo, $result->{error} ) : undef;
+    return { state => 'pending',
+      detail => 'board skipped: ' . ( $result->{reason} // '?' ),
+      ( defined $local ? ( local => "board skipped: $local" ) : () ) };
+  }
+  if ( $outcome eq 'common-error' ) {
+    my $error = $result->{error} // 'common error';
+    return { state => 'pending', detail => "the agent command failed: $error" }
+      unless defined $result->{published_error};
+    $self->_say_error( $repo, "the agent command failed: $error" );
+    return { state => 'pending',
+      detail => "the agent command failed: $result->{published_error}",
+      local  => "the agent command failed: $error" };
+  }
   return { state => 'done', outcome => $outcome, exit => $result->{exit},
     detail => 'the ticket moved' }
     if $outcome eq 'progress';
@@ -791,9 +809,11 @@ sub _run_shell_step {
   # timeout would be the default, not the board's. Pending until it is fixed.
   my $problem;
   my $karr = $f->_load_karr( $repo, \$problem );
-  return { state => 'pending',
-    detail => $f->_karr_problem_to_publish( $repo, $problem ) }
-    if defined $problem;
+  if ( defined $problem ) {
+    $f->_warn_broken_karr($problem);
+    return { state => 'pending',
+      detail => $f->_karr_problem_to_publish( $repo, $problem ) };
+  }
 
   return { state => 'pending', detail => 'the board lock is held' }
     unless $f->_acquire_lock( $repo );
@@ -804,22 +824,40 @@ sub _run_shell_step {
   # has said the second on STDERR and the first nowhere; both go into the
   # detail, which is what the tick prints and what the planner reads, on
   # whatever machine it runs.
-  my $why;
+  my ( $why, $local );
   my ( $exit, undef, $unstarted ) = try {
     $f->_run_command( $repo, $karr, $cmd, undef, undef,
       role => 'chain',
       ( defined $step->{timeout} ? ( max_runtime => $step->{timeout} ) : () ),
     );
   } catch {
-    $why = clean_error($_);
+    $why   = $UNSAID_ERROR;
+    $local = $self->_say_error( $repo, $_ );
     ( -1 );
   };
   $f->_release_lock( $repo );
-  $why //= "cannot start the command: $unstarted" if defined $unstarted;
+  # The runner's own sentence about a start that failed, a system call and its
+  # $!, said on STDERR there; the one path in it is the repository's.
+  if ( defined $unstarted ) {
+    $local = "cannot start the command: $unstarted";
+    $why   = $local =~ s/\Qchdir $repo: \E/chdir the repository: /r;
+  }
 
   return { state => 'done', exit => $exit, detail => 'exit=0' } if $exit == 0;
+  return { state => 'failed', exit => $exit, detail => "exit=$exit" }
+    unless defined $why;
   return { state => 'failed', exit => $exit,
-    detail => "exit=$exit" . ( defined $why ? ": $why" : '' ) };
+    detail => "exit=$exit: $why", local => "exit=$exit: $local" };
+}
+
+# The text of an error, on STDERR of the machine it happened on: it may quote
+# a file or name a path, so it goes nowhere that is pushed (k516). Returns the
+# one line of it the step line shows.
+sub _say_error {
+  my ( $self, $repo, $error ) = @_;
+  ( my $text = "$error" ) =~ s/\s+\z//;
+  warn "karr-foundation: error in $repo: $text\n";
+  return clean_error($error);
 }
 
 # ---------------------------------------------------------------------------
@@ -1016,10 +1054,11 @@ sub _finish {
   # A declined update (the step is no longer this run's: requeued, claimed
   # again, or part of another chain) leaves the step as somebody else wrote it,
   # so the line must not say it ended this way (k449).
+  my $shown = $verdict->{local} // $verdict->{detail} // '';
   $self->_say( $self->_describe($step) . ': ' . ( $recorded
-    ? "$state -- " . ( $verdict->{detail} // '' )
+    ? "$state -- $shown"
     : 'result not recorded, the step changed under this run ('
-      . "$state -- " . ( $verdict->{detail} // '' ) . '); the next tick goes '
+      . "$state -- $shown" . '); the next tick goes '
       . 'by the step as it now stands' ) );
 
   return { state => $state } unless $state eq 'failed';
@@ -1040,7 +1079,7 @@ sub _finish {
 # it is the record of how often this step has been tried, which is what makes
 # a step that can never run visible to whoever reads the chain.
 sub _requeue {
-  my ( $self, $run, $step, $detail ) = @_;
+  my ( $self, $run, $step, $detail, $local ) = @_;
   my $store = $self->store;
   my $id    = $step->{id};
 
@@ -1055,7 +1094,7 @@ sub _requeue {
   $store->log_run( $run, event => 'step', step => "$id", state => 'pending',
     detail => $detail );
   $self->_push;
-  $self->_say( $self->_describe($step) . ": requeued -- $detail" );
+  $self->_say( $self->_describe($step) . ': requeued -- ' . ( $local // $detail ) );
   return { state => 'pending' };
 }
 

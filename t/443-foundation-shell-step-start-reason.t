@@ -50,9 +50,11 @@ use App::karr::Git;
 #      command that ran and exited 127 leaves.
 #
 # The step's result.detail is what the planner reads, on whatever machine it
-# runs, so the reason belongs there; the tick's own line prints the same
-# detail. The shape stays: exit is the number it was, and detail starts with
-# "exit=N" as it does for every shell step.
+# runs, so the reason belongs there. The detail is pushed (k516): it says that
+# the run could not be set up, or which system call failed to start the
+# command, and the terminal of the machine that ran the tick has the text and
+# the paths. The shape stays: exit is the number it was, and detail starts
+# with "exit=N" as it does for every shell step.
 #
 # Throwaway repositories, commands that are `echo` and `exit`.
 
@@ -147,10 +149,12 @@ subtest 'a run the runner could not set up leaves its reason in the step and on 
   note "detail: $step->{result}{detail}";
   is $step->{state}, 'failed', 'the step failed, as it did';
   is $step->{result}{exit}, -1, 'with the exit code it had';
-  like $step->{result}{detail}, qr/\Aexit=-1: .*\.karr\.log/,
+  like $step->{result}{detail}, qr/\Aexit=-1: an error on the machine that ran the tick; its output has the text\z/,
     'and the detail says what stood in the way'
     or diag 'detail was: ' . ( $step->{result}{detail} // 'undef' );
   unlike $step->{result}{detail}, qr/ at \S+ line \d+/, 'without a place in karr';
+  like $warned, qr/^karr-foundation: error in \Q$repo\E: .*\.karr\.log/m,
+    'STDERR has the text';
 
   my ( $entry ) = grep {
     $_->{event} eq 'step' && ( $_->{state} // '' ) eq 'failed' } log_of($hub);
@@ -183,7 +187,7 @@ subtest 'a command that could not be started leaves its reason in the step' => s
   is $step->{state}, 'failed', 'the step failed, as it did';
   is $step->{result}{exit}, 127, 'with the exit code of a command that could not be started';
   like $step->{result}{detail},
-    qr/\Aexit=127: cannot start the command: chdir \Q$repo\E: \S/,
+    qr/\Aexit=127: cannot start the command: chdir the repository: \S/,
     'and the detail says why, which "exit=127" from a command that ran does not'
     or diag 'detail was: ' . ( $step->{result}{detail} // 'undef' );
 

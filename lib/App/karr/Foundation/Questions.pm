@@ -5,7 +5,7 @@ our $VERSION = '0.701';
 use Moo;
 use POSIX qw( strftime );
 use Try::Tiny;
-use App::karr::Error qw( user_error clean_error );
+use App::karr::Error qw( user_error clean_error yaml_position );
 use App::karr::Encoding qw( yaml_dump yaml_load );
 
 =head1 SYNOPSIS
@@ -618,7 +618,8 @@ sub _read_yaml {
   my $content = $self->git->read_ref($ref);
   return undef unless defined $content && length $content;
   my $data = try { yaml_load($content) } catch {
-    warn "karr-foundation: cannot read $what: " . clean_error($_) . "\n";
+    warn "karr-foundation: cannot read $what: does not parse"
+      . yaml_position($_) . "\n";
     undef;
   };
   return ref $data eq 'HASH' ? $data : undef;

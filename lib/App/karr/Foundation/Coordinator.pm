@@ -6,7 +6,8 @@ use Moo;
 use POSIX qw( strftime );
 use Path::Tiny;
 use Try::Tiny;
-use App::karr::Error qw( user_error clean_error );
+use App::karr::Error qw( user_error clean_error yaml_position );
+use Scalar::Util qw( blessed );
 use App::karr::Encoding qw( yaml_load );
 
 =head1 DESCRIPTION
@@ -235,7 +236,9 @@ sub _build_assignment {
     # the one crossing App::karr::Encoding owns.
     yaml_load( $file->slurp_utf8 );
   } catch {
-    warn "karr-foundation: cannot read $file: " . clean_error($_) . "\n";
+    warn "karr-foundation: cannot read $file: "
+      . ( blessed($_) && $_->isa('Path::Tiny::Error')
+          ? $_->{err} : 'does not parse' . yaml_position($_) ) . "\n";
     undef;
   };
   return { repos => {}, broken => "the assignment in $file could not be read" }

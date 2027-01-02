@@ -54,6 +54,9 @@
     - karr-foundation: a chain shell step whose command could not be started
       says why in its step detail and on the tick's line.
 
+    - karr-foundation stores a fixed reason in a chain step and its run log;
+      the text of an error, with its paths and values, stays on STDERR.
+
     - karr-foundation stops its command on SIGTERM, SIGINT and SIGHUP also in
       chain, in the coordination agent's run and while a command is starting.
 

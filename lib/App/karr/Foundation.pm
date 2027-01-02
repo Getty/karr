@@ -11,7 +11,7 @@ use MooX::Options (
   # passes what is left to run().
   protect_argv => 0,
 );
-use App::karr::Error qw( user_error clean_error );
+use App::karr::Error qw( user_error clean_error yaml_position );
 use App::karr::Home qw( require_home_dir );
 use App::karr::Encoding qw( from_octets yaml_load );
 use App::karr::Role::ExitCodes;
@@ -209,14 +209,15 @@ sub _build_config_data {
   }
 
   # Both of these are "your config is wrong", not "karr is wrong", so neither
-  # gets a Carp call site pointing into this file (#77). YAML::XS's own error
-  # names the document, line and column and carries no call site of its own, so
-  # it goes through whole rather than through clean_error, which would keep
-  # only its "YAML::XS::Load Error: The problem:" header.
+  # gets a Carp call site pointing into this file (#77). The parser's own text
+  # repeats parts of the file, which holds commands, so only the position it
+  # names is passed on (k516).
   my $data = try {
     YAML::XS::LoadFile("$cfg_path");
   } catch {
-    user_error("Cannot parse config $cfg_path: $_");
+    user_error( /Can't open/
+      ? "Cannot read config $cfg_path"
+      : "Cannot parse config $cfg_path" . yaml_position($_) );
   };
   user_error("Config must be a YAML mapping") unless ref $data eq 'HASH';
   return $data;
@@ -513,8 +514,10 @@ the defaults. C<true> and C<false> are not numbers either.
 
 The reason names the file and the key, or the line and column where the parser
 gives one, and never quotes anything out of the file, which may hold tokens.
-In a chain step, which is pushed, the file is named without the path of the
-repository.
+What a chain run writes into a step and its run log is pushed, so a reason
+there is a fixed wording: it says that the step could not run and, where that
+is known, what kind of failure it was. The text of an error, with its names,
+values and paths, is printed on STDERR of the machine that ran the tick.
 
 B<Named agents.> A board has one C<command>. A fleet has several agent commands
 with different strengths and different failure modes, so the config can name
@@ -2121,7 +2124,17 @@ sub _process_repo {
   # agent definition > the assignment > claude: true synthesis). Agent
   # execution is opt-in: a board with no agent is shown in the overview, not
   # run.
-  my ( $cmd, $agent, $wait ) = $self->_resolve_agent( $repo, $karr );
+  my ( $cmd, $agent, $wait, $unresolved );
+  try { ( $cmd, $agent, $wait ) = $self->_resolve_agent( $repo, $karr ) }
+  catch { $unresolved = $_ };
+  if ( defined $unresolved ) {
+    # A tick warns and skips the board; a chain step (the caller that names a
+    # ticket) stores the reason, which must not quote the name (k516).
+    die $unresolved unless defined $opt{ticket};
+    return { outcome => 'skipped',
+      reason => $self->_unresolved_agent_reason($karr),
+      error  => $unresolved };
+  }
 
   # The assignment routes this board and says nothing may run on it right now
   # (#210): every agent in its fallback chain is failing, or the chain says
@@ -2966,6 +2979,13 @@ sub _drain_repo {
     last unless $drain;   # single / ticket mode → one run and return
   }
 
+  # A board's own error_patterns entry is a string out of its .karr: a chain
+  # step, which is pushed, says where it is set instead (k516).
+  my $published_error =
+    defined $error && ( grep { $_ eq $error } @{ $karr->{error_patterns} // [] } )
+    ? 'the output matched an error_patterns entry of .karr'
+    : undef;
+
   return {
     outcome => $outcome,
     exit    => $last_exit,
@@ -2973,6 +2993,7 @@ sub _drain_repo {
     report  => $last_report,
     error   => $error,
     ran     => $ran,
+    ( defined $published_error ? ( published_error => $published_error ) : () ),
   };
 }
 
@@ -3173,9 +3194,7 @@ sub _load_karr {
       $why = "$karr_file cannot be read: $_->{err}";
     }
     else {
-      my @at = "$_" =~ /was found at document: \d+, line: (\d+), column: (\d+)/;
-      $why = "$karr_file does not parse"
-        . ( @at ? " (line $at[0], column $at[1])" : '' );
+      $why = "$karr_file does not parse" . yaml_position($_);
     }
   };
   $why //= "$karr_file is not a mapping"
@@ -3200,6 +3219,19 @@ sub _karr_problem_to_publish {
   my ( $self, $repo, $problem ) = @_;
   my $karr_file = $repo->child('.karr');
   return $problem =~ s/\A\Q$karr_file\E/.karr/r;
+}
+
+# What a pushed reason says when no agent command could be resolved: where to
+# look, without the name or value the error itself quotes (k516).
+sub _unresolved_agent_reason {
+  my ( $self, $karr ) = @_;
+  my $defs = try { $self->_agents->definitions };
+  return 'the config: an agent definition is not valid' unless $defs;
+  my $own   = defined $karr->{agent} && length $karr->{agent};
+  my $named = $own ? $karr->{agent} : $self->_config_data->{default_agent};
+  return ( $own ? '.karr' : 'the config' ) . ': agent is not defined'
+    if defined $named && length $named && !$defs->{$named};
+  return 'no agent command could be resolved';
 }
 
 sub _warn_broken_karr {

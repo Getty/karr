@@ -191,7 +191,7 @@ subtest 'karr-foundation reports a broken config without leaking its own source'
     like $r->{stderr}, qr/Cannot parse config \Q$broken\E/, 'the config is named';
     # clean_error would keep only "YAML::XS::Load Error: The problem:" and throw
     # the diagnostic away, so this one passes the parser's own message through.
-    like $r->{stderr}, qr/line: 2, column: 1/,
+    like $r->{stderr}, qr/\(line 2, column 1\)/,
         "YAML::XS's line and column survive -- they are the whole point";
     unlike $r->{stderr}, qr/Foundation\.pm/, 'no karr module path'
         or diag "stderr was:\n$r->{stderr}";
