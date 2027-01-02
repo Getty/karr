@@ -1,0 +1,24 @@
+---
+block_reason: 'Decision for the maintainer. Should cards under a live foreign claim
+  count as not actionable for karr-foundation? Recommended: yes. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:35:49Z
+id: 457
+priority: medium
+status: backlog
+tags:
+- foundation
+- decision
+title: 'Decide: an agent is started on every tick for cards another claim holds'
+updated: 2027-01-02T07:35:56Z
+---
+
+Stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+_is_actionable ignores claims (lib/App/karr/Foundation.pm:2504-2511, used at 2129), and an idle outcome has no backoff.
+
+Scenario: the only open cards are claimed by someone else (a human, another machine). An agent is started on every tick, finds nothing it may take and exits 0 -- an agent start per tick per board for nothing.
+
+Option A (recommended): a card under a live claim of another name does not make a board actionable.
+Option B: keep it (the agent may still have something to say about the board), and add a backoff after an idle run.
