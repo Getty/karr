@@ -1,0 +1,24 @@
+---
+block_reason: 'Decision for the maintainer. Should attempts on a card persist across
+  ticks so that mode single can auto-block? Recommended: yes. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:35:34Z
+id: 456
+priority: medium
+status: backlog
+tags:
+- foundation
+- decision
+title: 'Decide: stall detection cannot fire in mode single'
+updated: 2027-01-02T07:35:41Z
+---
+
+Stability round 2027-01-02, derived from code, not run (lines at 8c17d39).
+
+Engagement evidence lives per drain, and the attempts of ids that are not stuck are reset on each iteration (lib/App/karr/Foundation.pm:2564-2568, 2612-2629, 2867). With one iteration per tick nothing ever sees "engaged earlier, unchanged now".
+
+Scenario: a card the agent cannot solve is retried on every tick and never auto-blocked.
+
+Option A (recommended): attempts per card persist in .karr.state across ticks, so mode single auto-blocks after the same number of fruitless runs as a drain.
+Option B: mode single has no stall detection, and the docs say so.
