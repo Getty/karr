@@ -1,0 +1,19 @@
+---
+class: standard
+created: 2027-01-02T07:33:05Z
+id: 448
+priority: low
+status: todo
+tags:
+- foundation
+- overview
+- stability
+title: 'karr-foundation --status: one unreadable board aborts the whole overview'
+updated: 2027-01-02T07:33:05Z
+---
+
+Found in the stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+The overview loop has no per-board guard (lib/App/karr/Foundation/Overview.pm:58-62): a board that throws while being read ends the whole --status run, so the one command meant to show what is wrong shows nothing.
+
+Done when: --status prints the other boards and one line naming the board that could not be read and why; a test pins it.
