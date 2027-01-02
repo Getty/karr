@@ -1,0 +1,30 @@
+---
+block_reason: 'Waits on k530 (question 45: several push URLs SUPPORT / WARN / DOC).
+  DOC: the documentation names the duplicates and this card closes with it; SUPPORT
+  or WARN: build it after k532.'
+blocked: true
+class: standard
+created: 2027-01-02T15:26:50Z
+id: 533
+priority: medium
+status: todo
+tags:
+- sync
+- push
+title: 'Two push URLs, atomic push: the fetch URL takes the push, the second refuses
+  it, and create leaves duplicates while saying nothing was published'
+updated: 2027-01-02T16:25:24Z
+---
+
+Older than k526 (same at a24ac72), measured by the hub reviewer: a remote with two push URLs whose second URL went its own way, on a server with the normal atomic push. git pushes URL by URL; the atomic push lands whole on the first (fetch) URL and is refused whole by the second.
+
+- karr create: the retry loop runs again on top of what the fetch URL already has; three duplicates of the card end on the fetch URL and the command says it published nothing.
+- karr edit: "Nothing this command wrote was published ... Run the command again" although the note is on the fetch URL.
+
+Recipe (steps, no tool): two bare repositories, a clone of the first with two remote.origin.pushurl values (first, second); init, create, sync; a second clone of the second repository creates a card there only; then create / edit in the first clone.
+
+Same root as k532 (the non-atomic twin, which k526 made worse and which is fixed first): one fact "landed" serves both "may go into the mirror" and "is published somewhere". Whether karr carries this case at all hangs on k530 (question 45: several push URLs SUPPORT / WARN / DOC). With DOC the documentation has to name the duplicates; with SUPPORT or WARN this is the bug to close.
+
+If the fix of k532 closes this case on the way, that is measured there and noted here.
+
+2027-01-02 16:25 Measured with the fix of k532 in the tree (ref worker): k532 does not close this. create: exit 1, "The board kept changing underneath this command; it ran 3 times and published nothing", cards 2, 3 and 4 with the same title on the fetch URL. edit: exit 1, "Nothing this command wrote was published", the note stands once on the fetch URL. The fix leaves the atomic branch alone on purpose: there only a "=" line counts as evidence of a write since k515.
