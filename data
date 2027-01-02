@@ -1,0 +1,25 @@
+---
+class: standard
+created: 2027-01-02T10:15:32Z
+id: 495
+priority: medium
+status: todo
+tags:
+- refs
+- error-message
+- stability
+title: 'A damaged packed-refs file: sync reports ''Pull succeeded'' having done nothing,
+  list prints a stack trace'
+updated: 2027-01-02T10:15:32Z
+---
+
+Found while building k420 (stability round 2027-01-02), measured by the ref worker in a scratch clone, libgit2 1.9.8, git 2.47.3.
+
+A packed-refs file with a damaged line (cut short, garbage) is not covered by k420, which handles loose ref files. After a failed parse libgit2 keeps the file stamp, so the same handle then lists no refs at all (packed_reload in libgit2; not karr code). What karr shows:
+
+- karr sync: the first attempt fails, the retry on the same handle prints "Pull succeeded.", exit 0 with nothing done.
+- karr list: prints a raw stack trace.
+- a writing command: gives up after 5 s with a message about another karr process holding a lock.
+- nothing is deleted and nothing is pushed.
+
+Done when: each of the three says in one line that packed-refs of this clone cannot be read (file named), exits non-zero, and no retry on the same handle turns the failure into a success; a test pins the three. The libgit2 side is reported to the coordinator, not fixed here.
