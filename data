@@ -1,0 +1,27 @@
+---
+block_reason: 'Decision for the maintainer. Should ''concurrent'' be enforced machine-wide
+  across overlapping ticks? Recommended: yes. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:34:00Z
+id: 450
+priority: high
+status: backlog
+tags:
+- foundation
+- concurrency
+- decision
+title: 'Decide: karr-foundation''s concurrent limit holds per process, not per machine'
+updated: 2027-01-02T07:34:08Z
+---
+
+Stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+Limits reads only the config value and the chain header (lib/App/karr/Foundation/Limits.pm:121-128); the run loop counts only its own children (lib/App/karr/Foundation.pm:1702-1761).
+
+Repro: concurrent: 1, two boards with a 6 s stub agent, two ticks started one after the other. Marker: "a start", "b start", "a end", "b end" -- two agents at once.
+
+Scenario: a cron tick every minute, N boards, runs longer than the interval. Each tick skips the locked boards and takes the next one, so up to N agents run under concurrent: 1. This is how a host gets overrun (see k186).
+
+Option A (recommended): the ceiling is machine-wide -- slot files with flock beside the config; a tick that finds no free slot starts nothing and says so.
+Option B: keep it per process and say so in the docs; the operator guards the cron job with flock.
