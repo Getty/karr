@@ -1,0 +1,20 @@
+---
+class: standard
+created: 2027-01-02T11:24:04Z
+id: 507
+priority: low
+status: todo
+tags:
+- sync
+- messages
+- stability
+title: A deletion blocked by packed-refs.lock is told to look for a lock file under
+  refs/
+updated: 2027-01-02T11:24:04Z
+---
+
+Seen while building k506 (stability round 2027-01-02): read from the code by the ref worker, not reproduced.
+
+The refusals of a stopped pull say "a .lock file under <refs directory> was left behind". A ref deletion (and any write to a packed ref) takes packed-refs.lock, which lies beside the refs directory in the common git directory, not under it. A user who follows the message finds no lock file.
+
+Done when: a reproduction shows which of the three refusals can be caused by a leftover packed-refs.lock; where it can, the message names that file (same path logic as _common_git_path), and a test pins it. If none can, close the card with the measurement.
