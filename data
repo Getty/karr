@@ -1,0 +1,27 @@
+---
+class: standard
+completed: 2027-01-02T13:51:21Z
+created: 2027-01-02T07:40:55Z
+id: 466
+priority: medium
+started: 2027-01-02T13:51:21Z
+status: done
+tags:
+- pick
+- claims
+- stability
+title: pick takes over an expired claim without any trace of the previous holder
+updated: 2027-01-02T13:51:21Z
+---
+
+Found in the stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+pick decides through pickable and never calls expired_claim_report (lib/App/karr/Cmd/Pick.pm:408-459); move, edit, handoff, archive and delete do (e.g. lib/App/karr/Cmd/Move.pm:327, lib/App/karr/Cmd/Handoff.pm:207). k177 fixed those; pick, the command that takes over most often, was left out.
+
+Repro: card 6 claimed by "ghost" since 2020. "pick --claim me --json" prints the card with claimed_by: me, no expired_claim key, nothing on STDERR; the log entry is "pick me 6 todo".
+
+Done when: a pick that takes over an expired claim reports the previous holder the way move does (STDERR line, the expired_claim key in --json, the log entry); a test pins it.
+
+Built, uncommitted, for review. pick calls check_claim before it overwrites the claim and reports through expired_claim_report, so it prints the same STDERR line ("Warning: task N: overriding the expired claim held by NAME (claimed TIME)") and the same expired_claim object under --json as move, also with --move and --compact; --quiet silences the line. A free card and an expired claim of the own name give neither. The activity-log entry is unchanged: the entry of move does not name the previous holder either (filed separately as a question). Test: t/466-pick-expired-claim.t compares line and JSON object with what move gives; 4 of 5 subtests red before the fix. Targeted run: 29 files, 880 tests, PASS. Not tested: the report when the push fails, a rerun after a stale push, --status done on a card with an expired claim. Full suite not run.
+
+2027-01-02 13:51 Committed as ab21730 on worktree-stabilitaet-2027-01-02 (index of the commit: 5 files, 109 tests, PASS). The question whether the log should name the previous holder is k525. Full suite pending at the hub reviewer on the candidate.
