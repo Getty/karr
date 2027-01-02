@@ -7,6 +7,11 @@ BEGIN { plan skip_all => 'the ex/ sandbox needs bash and a karr-foundation drain
 use lib 't/lib';
 use TestGit qw( require_git_c );
 use TestShell ();
+# k474: setup.sh, the demo agents and the syntax check below are all bash.
+BEGIN {
+  plan skip_all => 'bash is not on PATH; the ex/ sandbox is made of bash scripts'
+    unless TestShell::find_exe('bash');
+}
 require_git_c();
 use TestKarr qw( run_karr run_foundation );
 use File::Temp qw( tempdir );
@@ -197,8 +202,9 @@ sub _build_sandbox {
   symlink( "$ROOT/bin", "$tmp/bin" ) or die "symlink bin: $!";
   mkdir "$tmp/ex" or die "mkdir $tmp/ex: $!";
   for my $item (qw( setup.sh bin scripts README.md .gitignore )) {
-    my $rc = system( 'cp', '-a', "$ROOT/ex/$item", "$tmp/ex/$item" );
-    die "cp -a ex/$item into sandbox failed" if $rc;
+    # Not -a: POSIX and Solaris cp do not have it.
+    my $rc = system( 'cp', '-R', '-p', "$ROOT/ex/$item", "$tmp/ex/$item" );
+    die "cp -R -p ex/$item into sandbox failed" if $rc;
   }
   # Stale state a run without the wipe would keep (k402: one --reset run stands
   # for both the build and the rebuild).
