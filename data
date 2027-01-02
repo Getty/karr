@@ -1,0 +1,30 @@
+---
+block_reason: 'Question for the maintainer, one word: PUSH (as built in k529: only
+  a push that lands lifts the record of an unanswered push) or PULL (a successful
+  pull from the same URL lifts it too)? Recommendation: PUSH for the stability release.'
+blocked: true
+class: standard
+created: 2027-01-02T15:52:29Z
+id: 538
+priority: low
+status: todo
+tags:
+- sync
+- push
+- decide
+title: 'What lifts the record of an unanswered push: only a push that lands, or a
+  successful pull too'
+updated: 2027-01-02T15:52:43Z
+---
+
+Follow-up to k529: the life of the record "a push of this clone ended without an answer" (karr.lastPushAnswered = no).
+
+Built in k529 (the worker's choice, the cautious one): only a push that lands lifts the record. So after one unanswered push every later failure that was answered -- rejected, stale, ref lock, hook -- still says "may or may not be on the remote" in the saved-here line and in the lasting warning, until a push lands. It never says anything false, and it needs no second marker.
+
+The other defensible way: a successful pull lifts it as well, because after it the clone has seen what the remote holds. That needs a hook in the pull path (sync_pull / Git::pull) and a check that push URL and fetch URL are the same remote (with a separate push URL a pull says nothing about where the push went).
+
+Related, from the same report: a karr that is killed hard during a push leaves no record at all; a record written before the push ("a push is in flight") would cover that, and is the same kind of choice.
+
+Question (one word): what lifts the record of an unanswered push -- PUSH (as built: only a push that lands) or PULL (a successful pull from the same URL too)?
+
+Recommendation: PUSH for the stability release; PULL is a refinement that can follow once several push URLs (k530) are decided.
