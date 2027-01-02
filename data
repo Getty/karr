@@ -1,0 +1,31 @@
+---
+claimed_at: 2027-01-02T08:41:27Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T08:41:48Z
+created: 2027-01-02T07:41:34Z
+id: 471
+priority: high
+started: 2027-01-02T08:41:48Z
+status: done
+tags:
+- tests
+- data-loss
+- stability
+title: An inherited GIT_DIR makes the test suite write into that repository
+updated: 2027-01-02T08:41:48Z
+---
+
+Found in the stability round 2027-01-02, run against a decoy repository (lines at 8c17d39).
+
+Nothing in t/lib unsets GIT_DIR, and "git -C DIR" does not override it. After t/322 with GIT_DIR pointing at a decoy repository, the decoy's config held user.email=b@karr.test and user.name=agent-b, and the test failed. TestSandbox guards only the libgit2 open (t/lib/TestSandbox.pm:131-143), not the git CLI.
+
+Happens when the suite runs from a git hook, rebase --exec and the like: there it rewrites the developer's identity in the real repository and could touch real refs.
+
+Done when: the test helpers clear GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_COMMON_DIR and GIT_OBJECT_DIRECTORY before any git or karr call, and the same run passes with the decoy unchanged. What karr itself does under an inherited GIT_DIR is a separate card.
+
+2027-01-02 08:40 Fix in t/lib/TestEnv.pm: a BEGIN block deletes GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_COMMON_DIR and GIT_OBJECT_DIRECTORY at load time. New t/471-inherited-git-dir.t (7 scenes, decoy compared byte for byte): 7/7 fail against an export of HEAD, 7/7 pass with the fix. t/360 ran git init without any helper and now loads TestEnv. TestSandbox unchanged: children inherit the cleaned environment. With GIT_DIR on a decoy: t/322 and the other targeted files pass, decoy unchanged. Only GIT_DIR was set in those runs; the other four are covered by t/471. Seen, not changed: GIT_CONFIG and GIT_NAMESPACE are still inherited by tests (candidates for k470).
+
+Commit-ready: t/lib/TestEnv.pm, t/360-git-version-floor.t, new t/471-inherited-git-dir.t. Targeted tests only, full suite not run.
+
+2027-01-02 08:41 Committed as 89a034a on branch worktree-stabilitaet-2027-01-02 (not yet on main). Seen, not changed: tests still inherit GIT_CONFIG and GIT_NAMESPACE -- noted on k470.
