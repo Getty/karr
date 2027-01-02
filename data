@@ -1,0 +1,24 @@
+---
+class: standard
+created: 2027-01-02T11:41:20Z
+id: 511
+priority: low
+status: todo
+tags:
+- foundation
+- chain
+- stability
+title: 'karr-foundation: a requeue whose update was declined still prints requeued,
+  and the tick summary counts an unrecorded step'
+updated: 2027-01-02T11:41:20Z
+---
+
+Seen while building k449 (stability round 2027-01-02): read from the code by the foundation worker; the tally was seen in the k449 test.
+
+k449 made _finish say "result not recorded" when its compare-and-swap update of the step was declined. Two statements of the same kind are left in lib/App/karr/Foundation/Executor.pm:
+- _requeue prints "requeued" when its update was declined.
+- The closing summary of the tick counts a step whose result was not recorded as done or failed.
+
+Not part of this card (a behaviour question, noted in the status file): a step another writer set back to pending is run again although its command already ran.
+
+Done when: _requeue says what happened as _finish does, the closing summary does not count an unrecorded step as done or failed (it names it as not recorded), and tests with an injected writer pin both.
