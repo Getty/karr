@@ -1,0 +1,26 @@
+---
+block_reason: 'Decision for the maintainer. Should the coordinator be called only
+  once per unchanged deviation? Recommended: yes. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:36:04Z
+id: 458
+priority: medium
+status: backlog
+tags:
+- foundation
+- coordinator
+- decision
+title: 'Decide: the coordination agent is called again on every tick for a deviation
+  it did not resolve'
+updated: 2027-01-02T07:36:11Z
+---
+
+Stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+The coordinator is called once per tick for a deviation (lib/App/karr/Foundation/Coordinator.pm:434-506, lib/App/karr/Foundation/Executor.pm:574-588); nothing caps the calls across ticks.
+
+Scenario: a deviation the coordinator cannot resolve costs one model call per tick until a human steps in.
+
+Option A (recommended): remember a fingerprint of the deviation (as on_drained does with its hash) and do not call again while it is unchanged; name it in --status.
+Option B: keep calling every tick.
