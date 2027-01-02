@@ -1,0 +1,41 @@
+---
+class: standard
+completed: 2027-01-02T14:08:48Z
+created: 2027-01-02T13:22:35Z
+id: 519
+priority: medium
+started: 2027-01-02T14:08:48Z
+status: done
+tags:
+- foundation
+- chain
+- lock
+- stability
+title: 'karr-foundation: a board directory the process cannot write ends the whole
+  chain tick'
+updated: 2027-01-02T14:08:48Z
+---
+
+Measured by the hub reviewer on d2074de (stability round 2027-01-02); it was like this before.
+
+With a board directory that is read-only for the process, _release_lock in the shell step (lib/App/karr/Foundation/Executor.pm:838) throws outside every catch and ends the whole chain tick with exit 1. One board takes the steps of the other boards down with it. By the yardstick of k444 -- one broken place does not disturb the other boards -- the step on that board has to end on its own.
+
+Done when: a lock file that cannot be written or removed (read-only board directory) ends only the step on that board: the step is left pending or failed with a fixed reason (no path in the stored detail, the text on STDERR, as since k516), the tick goes on to the next step and ends with the exit code it would have had; the same holds where the lock cannot be taken in the first place; the ticket step and the drain are checked for the same hole (_acquire_lock, _release_lock in Foundation.pm); a test pins it with a directory made read-only (skipped as root, with a reason).
+
+Measured on ab21730 with a read-only board directory (chmod a-w), a sound board beside it.
+
+Before: only the shell step ended the tick -- with a leftover .karr.lock the release threw (Path::Tiny unlink), exit 1, step left `running`, the other boards' steps not looked at. The ticket step and the drain already caught the throw (exit 0, other boards ran), but the unlink error hid the run's own error. A lock file that could not be written at all was reported as "the board lock is held" / "contended" -- in the drain only under --verbose. The coordination agent called such a hub "busy" and died on a hub log it could not write.
+
+Now: _acquire_lock( $repo, problem => \$line ) tells "cannot be written" from "held". The board is skipped for the tick through the k513 path (_warn_broken_karr / _karr_problem_to_publish): STDERR has the path and the errno, a chain step stays pending with ".karr.lock cannot be written: <errno>" (ticket step: "board skipped: ..."). _remove_held_lock does not throw: it drops the flock and says "cannot remove <file>: <errno> -- the lock is released, the file stays" on STDERR. A shell step keeps the verdict of its run (done/exit=0, or failed/exit=-1 with the fixed k516 reason). Exit codes, --status and options unchanged; nothing stored carries a path.
+
+Also in Coordinator.pm (same lock pair, not named on the card): the true reason instead of "busy", and the hub log line moved inside the existing try.
+
+Test: t/519-foundation-readonly-board-dir.t (new), 11 subtests; against ab21730 11/11 red (37 of 88 assertions). Skipped as root, on MSWin32, and where a 0555 directory can still be written. Targeted run: t/519 202 443 444 446 447 449 487 513 516 122 186 188 30 33 440 441 484 31-foundation-drain -- Files=19, Tests=361, PASS, no skips. Full suite not run (reviewer).
+
+Not tested: the concurrent tick in the test file (measured by hand, same result), _force_release_lock in the signal handler, EROFS/ENOSPC.
+
+Worker's choices: a shell step whose command ran keeps the command's verdict when the lock file cannot be removed; "cannot be written" is pending, not failed; the published reason carries the errno text as k513 does; no writability probe before taking the lock.
+
+Drift, not fixed: (1) a read-only directory with a leftover writable .karr.lock and .karr.log -- the agent starts although .karr.state cannot be written: no cooldown, no attempt count, the agent runs again every tick; own card follows. (2) karr-foundation-cli references/operations.md and the POD do not name the new skip reason (doc lane).
+
+2027-01-02 14:08 Committed as bc1b755 on worktree-stabilitaet-2027-01-02 (index check: 6 files, 86 tests, PASS). Follow-up for the unwritable .karr.state: k527.
