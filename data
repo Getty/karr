@@ -1,0 +1,63 @@
+---
+class: standard
+completed: 2027-01-02T15:58:43Z
+created: 2027-01-02T14:40:24Z
+id: 529
+priority: medium
+started: 2027-01-02T15:58:43Z
+status: done
+tags:
+- push
+- error-message
+- stability
+title: After an unanswered push, a later denial still says 'not on the remote' for
+  what the first push may have landed
+updated: 2027-01-02T15:58:43Z
+---
+
+Follow-up of k422, which corrected the wording by the class of the recorded push failure. Two cases need a recorded fact instead of a class, and were left:
+
+1. After an unanswered push (timeout, connection gone) a later push is denied. learn_denied clears the recorded last failure, and denial_message and the lasting warning of the denied state then say "Still only in this clone, not on the remote: ..." also for refs that went out with the earlier unanswered push and may be there. The same when no failure was recorded at all (git config not writable, process killed in the middle of the push).
+
+2. Class "other" counts as unanswered since k422, so a failure in which the remote demonstrably answered (a leftover ref lock, HTTP 429, a native 403, an error in the clone's own files) gets the weaker "may or may not be on the remote". True, but less sharp than what is known.
+
+Wanted: whether the remote answered at the last push is kept with the failure (push_failure and the karr.lastPushFailure* keys in git config) and survives a later denial for the refs it concerned; the messages follow that fact instead of the class alone.
+
+To settle first: the smallest record that makes case 1 true (a new git config key is clone-local state, not board layout; say so if anything a user sees besides the wording changes). Case 2 only where the answer is certain from the per-ref outcome, never from error text.
+
+Done when: a red test for case 1 (unanswered push, then a denied one: the message does not claim "not on the remote" for the refs of the first), and for one certain "other with an answer".
+
+A false statement about the state in a narrow case (two failures of different kinds in a row); whether it goes on the 0.701 list is the coordinator's call.
+
+2027-01-02 14:44 Coordinator: not on the 0.701 list (narrow case, nothing is lost; the line is weaker than what is known, not damaging). Buildable after the list.
+
+2027-01-02 14:57 From the hub review of a24ac72 (k422), measured there -- this card is on the 0.701 list after all, and is widened by it (against ab21730 the wording got worse in these cases):
+
+"may or may not be on the remote" is now also said where it is certain that nothing landed, because the whole class "other" counts as unanswered (CloneState %PUSH_ANSWERED / push_unanswered; the class comes from Git.pm _classify_push_error):
+(a) a leftover ref lock on the remote ("cannot lock ref"; the user has to remove the lock file) -> "may or may not", lasting warning "may not be"; before k422 correctly "not on the remote";
+(b) a local pre-push hook refuses, nothing was sent -> "may or may not be on the remote".
+Read, not measured: a per-ref refusal, a rate limit, a native 403 are "other" as well; t/367 and t/417 pin the soft wording with the comment "although this remote did answer". Changes and the POD speak only of pushes without an answer.
+
+Rule to build (the coordinator's proposal; how it is cut is the builder's): not the class decides the wording but the fact -- "the remote answered for this ref" (a '!' line with a reason from the remote) or "nothing was sent" (refused locally) is answered, and the line is "not on the remote"; only a push that really ended without an answer is "may or may not". The same fact is what case 1 of this card needs (a later denial after an unanswered push; denied_push / denial_message around the "Still only in this clone, not on the remote" lines).
+
+Done when, in addition to the above: red tests for (a) and (b) -- each says "not on the remote" again, lasting warning "still not on the remote"; t/367 and t/417 get their sharp wording back where the remote answered; a true timeout and a lost reply keep the k422 wording (t/422 stays green); the Changes entry and the POD say what decides.
+
+With it, same commit or the next: Foundation.pm _push_hub closing line after a timeout (left open under k422).
+
+Built (ref worker), in review. The wording now follows a fact kept with the failure, not its class: push_failure->{answered} is true when the remote refused every ref the push did not land (leftover ref lock, per-ref porcelain from each push URL) or nothing was sent (local pre-push hook over git's own transports: path, file://, git://, SSH; native failure in class other before libgit2 asked what to send). Recorded as karr.lastPushAnswered (yes|no) in git config beside the other lastPush* keys; a note without it (older karr) is read by class as before. An unanswered push stays on record through later failures and a denial until a push lands; the denial then says "Still in this clone, may or may not be on the remote: ...".
+
+Measured (git 2.47.3, libgit2 via Git::Native, throwaway repositories): ref lock over the CLI = class other, every ref "! [remote rejected] (atomic transaction failed)" -> answered; native = class rejected (was sharp already). pre-push exit 1 over the CLI = exit 1, stdout empty -> nothing sent; native runs no hooks. HTTP 403 native (stub) = class other, the negotiation callback never ran -> nothing sent.
+
+Red before (against a52380b): t/529 11 of 11 subtests (51 assertions), t/367 subtest 3, t/417 subtests 1 and 2. Targeted: 24 files / 422 tests in three runs, all pass, no skips; t/529 once more after four unit assertions were added (11 subtests pass).
+
+Replaced claims: t/417 (two lines) and t/367 (two lines) said "may or may not be on the remote" where the remote had refused each ref by name; they say "not on the remote" again, t/417 also pins karr.lastpushanswered = yes. t/73, t/333, t/334, t/499 stay cautious.
+
+Left cautious on purpose (nothing structural to go by): CLI exit 128 (rate limit, push URL without a repository, "remote end hung up"), pre-push refusal over http(s) or another remote helper, remote.<name>.vcs, unreachable on both routes, a native failure after libgit2 asked, a ref with "[remote failure]", several push URLs unless every URL refused the ref.
+
+The worker's choices: only a push that lands lifts the record (not a successful pull: that would need a hook in the pull path and a check that push and fetch URL are the same -- asked as a question on its own card); names karr.lastPushAnswered, unanswered_recorded, push_in_doubt; the record is per remote.
+
+Not tested: "[remote failure]" as a real scene (unit only), http(s) + pre-push, native 429, _pull_after_stale_push with a recorded doubt, the SyncGuard path on its own.
+
+Follow-ups: foundation's own class tables (_autoblock_task, _claim_push_unanswered) and the closing line of _push_hub still decide by class -- foundation lane, under k422. Drift filed as cards of their own.
+
+2027-01-02 15:58 Committed as 8b1c658 (index run 8 files / 88 tests PASS, no skips; podcheck OK). Follow-ups: k535, k536, k537, k538 (question); foundation class tables and the _push_hub line go with k422.
