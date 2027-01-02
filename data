@@ -1,0 +1,39 @@
+---
+block_reason: 'Question for Getty (one word: A, B or C): should the repo field of
+  a chain step and of the run log stay the absolute path of the planning machine (A),
+  become a path relative to the fleet root or the name from the fleet config (B),
+  or be written relative while an absolute one is still read (C)? Recommendation:
+  C, after the stability release -- it changes the stored format, and an older karr-foundation
+  skips a relative step silently.'
+blocked: true
+class: standard
+created: 2027-01-02T13:12:05Z
+id: 518
+priority: medium
+status: todo
+tags:
+- foundation
+- chain
+- decide
+- stability
+title: 'Decide: the repo field of a chain step and of the run log is an absolute path
+  of the planner''s machine'
+updated: 2027-01-02T13:12:23Z
+---
+
+Found while building k516 (stability round 2027-01-02), read from the code at d2074de.
+
+Since k516 a chain step detail and the run log carry fixed reasons, no error text and no path. Two fields are left out of that on purpose: the repo field of a step and the repo entry of a run log line still hold the absolute path the planner wrote (for example /srv/karr, or a path below a home directory). Both live under refs/karr-foundation/* and are pushed, so every reader of the hub sees how the planning machine lays out its directories. t/516 exempts exactly these two fields.
+
+What another machine reads from it today: Foundation/Executor.pm turns step.repo into a path and runs the step only where that directory exists (path(repo)->is_dir); otherwise the step is "not on this machine -- left for one that has it", without a claim or a log line. The facts for a precheck read the same field the same way. So the absolute path is the routing key: a step runs only on a machine that has the repository at the very same path.
+
+Ways:
+A -- stays absolute, as today. Nothing changes; the path stays visible, and machines need the same layout.
+B -- the planner writes a path relative to the fleet root, or the name the fleet config gives the repository; readers resolve it against their own root. No machine path in the ref; machines may lay out their directories differently. A karr-foundation from before the change reads such a step as "not on this machine" and leaves it, silently.
+C -- read both, write relative: as B for what is written, and a step that still carries an absolute path is read as today. Chains planned before the change keep running; the silent skip on an older karr-foundation is the same as in B.
+
+Recommendation: C, and not in the release that carries the stability round, because it changes what is stored in the ref (format) and a fleet with mixed versions skips relative steps without saying so.
+
+Not built without a word: this changes the ref content other machines read.
+
+Done when: decided; if B or C, a follow-up card carries the build (planner, executor, run log, overview, docs/foundation.md, skill karr-foundation-cli, a test with two machines whose roots differ).
