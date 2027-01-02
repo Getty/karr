@@ -1,0 +1,23 @@
+---
+class: standard
+created: 2027-01-02T15:21:12Z
+id: 531
+priority: low
+status: todo
+tags:
+- git-env
+- discovery
+- stability
+title: karr's repository discovery walks past GIT_CEILING_DIRECTORIES
+updated: 2027-01-02T15:21:12Z
+---
+
+Found while building k475 (measured by the test-writer): with GIT_CEILING_DIRECTORIES set to a directory between the start directory and an outer repository, `git rev-parse` says there is no repository, and karr's discovery (libgit2 open_ext through Git::Native) finds the outer one. libgit2 reads that variable only when asked to open from the environment; karr does not pass a ceiling.
+
+Effect: a tool that fences a directory off with the ceiling (test harnesses, build systems, a TMPDIR inside a checkout) gets karr working on the outer repository's board where git itself would say "not a git repository". The test suite now skips its no-repository scenes under such a TMPDIR for that reason (k475).
+
+To settle first: where the ceiling has to be passed -- in karr's discovery (App::karr::Role::BoardDiscovery / App::karr::Git) or in Git::Native's open/discover call. If Git::Native has no way to pass ceiling directories, that part is reported to the coordinator, not built here and not filed there.
+
+Done when: karr started below a ceiling that hides the outer repository says what it says outside any repository (test), --dir pointing into the outer repository itself still works, and the skips k475 added can set a ceiling instead where that is enough.
+
+Not on the 0.701 list.
