@@ -1,0 +1,20 @@
+---
+class: standard
+created: 2027-01-02T11:03:13Z
+id: 501
+priority: low
+status: todo
+tags:
+- foundation
+- lock
+- stability
+title: 'karr-foundation: a filesystem that reports different inodes for handle and
+  path never gets the board lock'
+updated: 2027-01-02T11:03:13Z
+---
+
+From the hub review of fa653ba (stability round 2027-01-02), derived, not measured.
+
+Since k441 a tick that took the flock on .karr.lock compares device and inode of its handle with those of the path and tries again on a mismatch, five rounds, then answers "locked". On a filesystem that reports different inodes for an open handle and its path (some FUSE and CIFS mounts) the comparison never matches: the foundation never gets that board and says only that it is locked -- which reads as "somebody holds the lock".
+
+Done when: after the five rounds the message tells "the lock file keeps changing under this tick / this filesystem does not report stable inodes" apart from "another tick holds the lock" (test with a stubbed stat); whether such a filesystem should fall back to the flock alone is a separate question and not decided here.
