@@ -75,6 +75,12 @@ not be on the remote> where the push ended without an answer -- the remote
 not reached, the connection gone, the transport timeout: such a push can have
 landed (L<App::karr::CloneState/push_unanswered>).
 
+Either way this push is outside what the clone remembers about the board's
+last failed push (L<App::karr::CloneState/note_push_landed>): a failure here
+is reported here and not recorded, and a helper ref that lands does not take
+the lasting warning about unpublished board changes away, nor its C<may not
+be on the remote>.
+
 =head1 SEE ALSO
 
 L<karr>, L<App::karr>, L<App::karr::Cmd::GetRefs>,
@@ -143,7 +149,9 @@ sub execute {
         : "It is saved in this clone, not on the remote: run the command again "
           . "once the remote takes it.\n" );
   }
-  $state->note_push_landed( sent => $git->push_sent ) if $state;
+  # Write access is proven; what the clone remembers about a failed push of
+  # the board is not this push's to lift (k537).
+  $state->note_push_landed( sent => $git->push_sent, part => 1 ) if $state;
 
   print STDERR "Stored $ref\n";
 }

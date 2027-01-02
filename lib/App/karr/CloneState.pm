@@ -89,8 +89,12 @@ All in the C<karr> section of the repository's git config:
     karr.lastPushAnswered  yes | no: whether every failed push since the last
                            one that landed was answered
 
-The C<lastPush*> keys are cleared by the next push that succeeds; a denial
-clears the first three and keeps a C<karr.lastPushAnswered> of C<no>. A clone
+The C<lastPush*> keys are cleared by the next push that succeeds
+(L</note_push_landed>); a denial clears the first three and keeps a
+C<karr.lastPushAnswered> of C<no>. They are about the changes
+L</unpublished> names: a push of a helper ref (C<karr set-refs>) that fails
+is reported by that command and not recorded here, and one that lands leaves
+the keys while such a change is open. A clone
 whose note an older karr wrote has the class without
 C<karr.lastPushAnswered>, and is read by the class (L</push_unanswered>).
 The keys are this clone's own state, not part of the board. Every value
@@ -342,7 +346,14 @@ and leaves L</unanswered_recorded> true.
 
 sub note_push_landed {
     my ( $self, %opt ) = @_;
-    $self->_unset( grep { defined $self->_get($_) } @LAST_PUSH_KEYS, KEY_LAST_FACT );
+    # The record is about what the lasting warning names (unpublished). A
+    # push that carried none or only some of that -- a helper ref of `karr
+    # set-refs` -- says nothing about the rest: lifted on its word, a deletion
+    # that had landed without an answer went from "may not be on the remote"
+    # to "still not on the remote", which it was not (k537).
+    my @open = $opt{part} ? $self->unpublished : ();
+    $self->_unset( grep { defined $self->_get($_) } @LAST_PUSH_KEYS, KEY_LAST_FACT )
+        unless @open;
     return 0 unless $opt{sent};
 
     my $ro = $self->read_only;
@@ -360,6 +371,7 @@ sub note_push_landed {
 =method note_push_landed
 
     my $lifted = $state->note_push_landed( sent => $git->push_sent );
+    my $lifted = $state->note_push_landed( sent => 1, part => 1 );  # set-refs
 
 After a push that succeeded: forgets the last failure and that a push ended
 without an answer (L</unanswered_recorded>), and -- when the push
@@ -368,6 +380,13 @@ clone can write -- drops a C<denied> state, and any state recorded for a push
 URL that is no longer the remote's. Returns true when a C<denied> state that
 applied was lifted, so the caller can say so. An empty push proves nothing and
 lifts nothing.
+
+C<part> is for a push that did not carry everything this clone publishes: the
+helper ref of C<karr set-refs>, which is none of what the record is about.
+The failure and the unanswered push stay on record then for as long as
+L</unpublished> names anything: that push says nothing about those changes.
+With nothing unpublished the record is lifted as after any push. What C<sent>
+proves is the same either way.
 
 =cut
 
@@ -454,9 +473,11 @@ of a later failure or denial say C<may or may not be on the remote>. A note
 without that key is read by the class of the last failure
 (L</push_unanswered>).
 
-Only a push that lands lifts it (L</note_push_landed>). A later push the
-remote refused does not: the remote may still be working on the first one,
-whose client is gone, and a leftover lock is what that looks like from here.
+Only a push that lands lifts it (L</note_push_landed>), and not one that
+carried something else while these changes are open (C<karr set-refs>). A
+later push the remote refused does not: the remote may still be working on
+the first one, whose client is gone, and a leftover lock is what that looks
+like from here.
 
 =cut
 
