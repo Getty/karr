@@ -73,6 +73,14 @@ sub named_once {
     return;
 }
 
+# On the raw text: a decoded "7" and 7 compare equal in Perl.
+sub id_is_a_number {
+    my ( $r, $what ) = @_;
+    like $r->{stdout}, qr/"id"\s*:\s*7(?![0-9"])/, "$what: id 7 is a JSON number"
+        or diag $r->{stdout};
+    return;
+}
+
 sub card_two_untouched {
     my ( $git, $before ) = @_;
     is stored( $git, 2 ), $before, 'card 2 is exactly as it was';
@@ -98,7 +106,24 @@ subtest 'delete 7 --yes --json reports id 7' => sub {
     my $out = json_decode( $r->{stdout} );
     $out = $out->[0] if ref $out eq 'ARRAY';
     is $out->{id}, 7, 'the payload says 7';
+    id_is_a_number( $r, 'delete 7 --json' );
     is_deeply task_ids($git), [ 1 .. 5 ], 'and ref 7 is the one that went';
+};
+
+subtest 'a card with no id key: --json ids are numbers' => sub {
+    my ( $repo, $git ) = scene();
+    $git->write_ref( data_ref(7), "---\ntitle: No id here\nstatus: backlog\n---\n" );
+
+    for my $argv (
+        [qw( show 7 --json )],      [qw( list --json )],
+        [qw( move 7 todo --json )], [qw( edit 7 -a note --json )],
+        [qw( archive 7 --json )],   [qw( delete 7 --yes --json )],
+        )
+    {
+        my $r = run_karr( $repo, @$argv );
+        is $r->{exit}, 0, "@$argv exits 0" or diag $r->{stderr};
+        id_is_a_number( $r, "@$argv" );
+    }
 };
 
 subtest 'list shows one row 2 and one row 7' => sub {
@@ -120,6 +145,7 @@ subtest 'list shows one row 2 and one row 7' => sub {
     is $by_title{Two}{id},       2, '... and card 2 its own';
     is_deeply [ sort keys %{ $by_title{$IMPOSTOR} } ], [ sort keys %{ $by_title{Two} } ],
         'with the keys every other card has';
+    id_is_a_number( $j, 'list --json' );
     named_once( $j, 'list --json' );
 };
 
@@ -130,6 +156,10 @@ subtest 'show 7 and show 2 each show their own card' => sub {
     is $seven->{exit}, 0, 'show 7 exits 0' or diag $seven->{stderr};
     like $seven->{stdout}, qr/^Task #7: \Q$IMPOSTOR\E$/m, 'show 7 is the card at ref 7';
     named_once( $seven, 'show 7' );
+
+    my $json = run_karr( $repo, qw( show 7 --json ) );
+    is $json->{exit}, 0, 'show 7 --json exits 0' or diag $json->{stderr};
+    id_is_a_number( $json, 'show 7 --json' );
 
     my $two = run_karr( $repo, qw( show 2 ) );
     is $two->{exit}, 0, 'show 2 exits 0' or diag $two->{stderr};
@@ -172,6 +202,20 @@ for my $case (
         like stored( $git, 7 ), $expect, 'ref 7 carries the change';
         card_two_untouched( $git, $two );
         named_once( $r, $name );
+    };
+}
+
+# The write commands build their own --json payload around the task's id.
+for my $argv (
+    [qw( move 7 todo --json )], [qw( edit 7 -a note --json )],
+    [qw( archive 7 --json )],
+    )
+{
+    subtest "@$argv reports id 7 as a number" => sub {
+        my ( $repo, $git ) = scene();
+        my $r = run_karr( $repo, @$argv );
+        is $r->{exit}, 0, 'exit 0' or diag $r->{stderr};
+        id_is_a_number( $r, "@$argv" );
     };
 }
 

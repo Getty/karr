@@ -841,7 +841,9 @@ sub from_string {
   if ( defined $opt{ref_id}
     && !( defined $args->{id} && $args->{id} eq $opt{ref_id} ) ) {
     $args->{frontmatter_id} = $args->{id};
-    $args->{id}             = $opt{ref_id};
+    # Cut out of the ref name it is a string, and the payloads that hand out
+    # ->id as it is (delete, move, ...) would print "7" under --json.
+    $args->{id}             = $class->_json_integer( $opt{ref_id} );
   }
   return $class->new(%$args, extra => $extra, body => $body);
 }
@@ -867,7 +869,8 @@ encoding-version check; nothing else should need to pass it (ticket #53).
 C<ref_id> is the id of the ref the document was read from
 (C<refs/karr/tasks/ID/data>), and it is the task's L</id> whatever the
 frontmatter says: when the frontmatter names another one, that value goes to
-L</frontmatter_id> instead (k464). A frontmatter with no C<id> key at all is
+L</frontmatter_id> instead (k464). An id taken from the ref is held as a number,
+so that C<--json> prints it as one. A frontmatter with no C<id> key at all is
 treated like one saying C<id: ~> (k465). L<App::karr::Git/task_from_ref> passes it
 for every card read from the board; without it the frontmatter's C<id> is the
 id, which is what a caller with a bare document and no ref wants.
