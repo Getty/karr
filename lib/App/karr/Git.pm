@@ -98,6 +98,14 @@ can fail under the native one. L</remote_has_board> narrows both: it runs
 unasked in front of a read command (#173), so its budget is capped at 10
 seconds and split between its two attempts.
 
+Both routes report in English whatever the caller's locale, because
+L</push_failure> reads the class of a failure from that text. Every C<git>
+child runs with C<LC_ALL=C> and without C<LANGUAGE>; and opening a
+repository (L</is_repo>) sets the C<LC_MESSAGES> locale of the calling process
+to C<C>, where the platform has that category, so that the C<strerror> text
+libgit2 appends to an OS error is not translated. The process environment
+and its other locale categories are left alone.
+
 C<push> sends the board refs this clone changed since it last saw the remote,
 plus one delete for every board ref it deleted and has not published yet --
 each one guarded by what the remote held when this clone last synced, so a
@@ -514,9 +522,33 @@ decide whether a lock is stale.
 
 # ----- Repo discovery -----
 
+# libgit2 ends an OS error with strerror(errno) -- "failed to create locked
+# file '...': Permission denied" -- and strerror answers in the process's
+# message locale, which perl takes from the environment at startup. The rules
+# that class a failed push read that text, so under de_DE.UTF-8 a remote this
+# user cannot write was "rejected" instead of "denied" (k418). LC_MESSAGES and
+# nothing else: LC_CTYPE and the rest stay the caller's. The environment is
+# not touched either -- a child started later (an agent of karr-foundation)
+# keeps the caller's language; git children are pinned in _run_git.
+#
+# Called from is_repo, the first thing every native operation goes through
+# (_repo opens nothing without it), rather than from an entry point: bin/karr,
+# bin/karr-foundation and a program that uses this class directly all arrive
+# here. Not latched: a setlocale costs under a microsecond next to the open
+# that follows it, and a host that put the locale back is pinned again.
+#
+# MSWin32 has no LC_MESSAGES (the POSIX constant croaks), and libgit2 words
+# its OS errors through FormatMessage there, which no locale call reaches.
+sub _pin_message_locale {
+    my $category = try { POSIX::LC_MESSAGES() };
+    POSIX::setlocale( $category, 'C' ) if defined $category;
+    return;
+}
+
 sub is_repo {
     my ($self) = @_;
     return 0 if _in_global_destruction();
+    _pin_message_locale();
     my $ok = try {
         # open_ext walks up to find a .git; throws on miss.
         Git::Native->open_ext( $self->dir->stringify );
@@ -5025,6 +5057,21 @@ sub _run_git {
     my ( $pid, $timed_out, $status, %capture );
     my $started = try {
         local $ENV{GIT_TERMINAL_PROMPT} = 0;   # never hang on an interactive prompt
+        # git answers in English, whatever the caller's locale: the class of
+        # a failed push is read from its text, and a translated "the receiving
+        # end does not support --atomic push" or "Permission denied" is none
+        # of the texts asked for (k418). LC_ALL rather than LC_MESSAGES: it is
+        # the one variable nothing overrides -- a caller's own LC_ALL would
+        # beat an LC_MESSAGES set here -- and an ssh that forwards LC_* hands
+        # it to the remote, whose "remote:" lines are classified too. LANGUAGE
+        # goes as well: gettext puts it above the locale for every locale but
+        # the one named exactly "C", and nothing here should rest on that
+        # exception. The price is LC_CTYPE=C for the child, which costs karr
+        # nothing: git moves ref names, paths (`ls-files -z`) and payloads as
+        # bytes, and from_octets below decodes them whatever the child's
+        # locale was.
+        local $ENV{LC_ALL} = 'C';
+        delete local $ENV{LANGUAGE};
         for my $stream (qw( out err )) {
             my $file = Path::Tiny->tempfile('karr-git-XXXXXXXX');
             $capture{$stream} = { file => $file, fh => $file->openw_raw };

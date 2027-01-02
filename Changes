@@ -13,6 +13,9 @@
     - Lost push races and denied pushes are recognized on remotes with git
       2.51 or newer.
 
+    - Push failures are recognized in every locale: git and libgit2 messages
+      stay English.
+
     - A push that lands only in part keeps what landed and names the cards to
       run the command for again.
 
