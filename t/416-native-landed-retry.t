@@ -64,7 +64,7 @@ sub land_unseen {
 sub third_value {
     my ( $s, $ref ) = @_;
     my $was = oid( $s->{origin}, $ref );
-    my $now = `git -C '$s->{origin}' commit-tree -m other '$was^{tree}'`;
+    my $now = `git -C '$s->{origin}' -c user.name=p -c user.email=p\@karr.test commit-tree -m other '$was^{tree}'`;
     chomp $now;
     system( 'git', '-C', $s->{origin}, 'update-ref', $ref, $now ) == 0
         or die 'git update-ref on the origin';

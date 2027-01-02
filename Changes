@@ -48,8 +48,8 @@
     - karr-foundation removes a board's lock file while it still holds the
       lock, so two ticks never hold one board.
 
-    - Fixed tests that failed on Windows, macOS, BSD, Solaris, slow hosts and
-      git 2.51 or newer, or read the caller's environment and git config.
+    - Fixed tests that failed on Windows, macOS, BSD, Solaris, slow hosts, git
+      2.51 or newer or without a git identity, or read the caller's settings.
 
 0.700     2026-12-29 06:04:55Z
 

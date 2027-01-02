@@ -26,7 +26,7 @@ BEGIN {
 # k470: nor the rest of what the developer's shell has set and karr or git
 # reads -- KARR_ROLE (karr-foundation exports it to agents), a proxy that the
 # loopback stand-ins would be reached through, colour and width, the ssh
-# command, injected git config. The suite's own switches, KARR_TEST_*, are how
+# command, injected git config, an identity for git (k416). The suite's own switches, KARR_TEST_*, are how
 # a run is deliberately changed and stay. As above, this happens at load time
 # only: a test sets what it wants after loading the helper.
 BEGIN {
@@ -35,6 +35,8 @@ BEGIN {
         KARR_TRANSPORT_TIMEOUT KARR_NO_AUTO_FETCH
         NO_COLOR ANSI_COLORS_DISABLED COLUMNS
         GIT_SSH GIT_SSH_COMMAND GIT_NAMESPACE XDG_CONFIG_HOME
+        GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME
+        GIT_COMMITTER_EMAIL EMAIL
     )};
     delete @ENV{ grep { /\A(?:https?|all|no)_proxy\z/i || /\AGIT_CONFIG(?:_|\z)/ }
         keys %ENV };
@@ -57,6 +59,17 @@ BEGIN {
         $ENV{HOME}        = $ENV{KARR_TEST_HOME};
         $ENV{USERPROFILE} = $ENV{KARR_TEST_HOME} if $^O eq 'MSWin32';
     }
+}
+
+# k416: and git may not guess an identity from the host name. A setup command
+# that commits without one passes on a developer machine and fails on a smoker
+# or in a container, so it fails everywhere. Injected through the environment
+# and not through the scratch HOME, because scenes move HOME (TestDenied).
+# Git before 2.31 ignores these variables.
+BEGIN {
+    $ENV{GIT_CONFIG_COUNT}   = 1;
+    $ENV{GIT_CONFIG_KEY_0}   = 'user.useConfigOnly';
+    $ENV{GIT_CONFIG_VALUE_0} = 'true';
 }
 
 # k328: on MSWin32 the sh-style setup commands of the test files go to Git's

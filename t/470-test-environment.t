@@ -7,6 +7,8 @@ use Test::More;
 # configuration: KARR_ROLE (exported to agents by karr-foundation), a proxy,
 # NO_COLOR, a ~/.gitconfig with core.hooksPath or commit.gpgsign. The test
 # helpers clear the ambient variables and give git no global or system config.
+# The one value they inject themselves keeps git from guessing an identity
+# (k416).
 #
 # Each scene is a child perl started with a hostile environment, which loads a
 # helper the way a test file does and reports what it then sees. This file
@@ -25,6 +27,10 @@ use Path::Tiny qw( path );
 
 my $ROOT = abs_path('.');
 
+# Git before 2.31 does not read GIT_CONFIG_COUNT.
+my ( $major, $minor ) = ( `git --version` // '' ) =~ /(\d+)\.(\d+)/;
+my $INJECTS = ( $major // 0 ) > 2 || ( ( $major // 0 ) == 2 && $minor >= 31 );
+
 my @AMBIENT = qw(
     KARR_CLAIM KARR_ROLE KARR_REPO KARR_TASK KARR_NO_CLI_FALLBACK
     KARR_TRANSPORT_TIMEOUT KARR_NO_AUTO_FETCH
@@ -34,6 +40,7 @@ my @AMBIENT = qw(
     GIT_SSH GIT_SSH_COMMAND GIT_CONFIG GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM
     GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_PARAMETERS
     GIT_NAMESPACE XDG_CONFIG_HOME
+    GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL EMAIL
 );
 
 # The suite's own switches, which choose how it runs and have to survive.
@@ -140,8 +147,15 @@ for my $helper (qw( TestEnv TestGit TestKarr )) {
         ok( $seen, 'the child ran' ) or return;
 
         my $env = $seen->{env};
+        # Allowed only with the value TestEnv itself sets.
+        my %own = (
+            GIT_CONFIG_NOSYSTEM => 1,
+            GIT_CONFIG_COUNT    => 1,
+            GIT_CONFIG_KEY_0    => 'user.useConfigOnly',
+            GIT_CONFIG_VALUE_0  => 'true',
+        );
         is_deeply(
-            [ grep { exists $env->{$_} && $_ ne 'GIT_CONFIG_NOSYSTEM' } @AMBIENT ],
+            [ grep { exists $env->{$_} && $env->{$_} ne ( $own{$_} // '' ) } @AMBIENT ],
             [], 'no ambient variable is left' );
         is( $env->{GIT_CONFIG_NOSYSTEM}, 1, 'git reads no system config' );
         isnt( $env->{HOME}, $hostile->stringify, 'HOME is not the developer\'s' );
@@ -156,9 +170,16 @@ for my $helper (qw( TestEnv TestGit TestKarr )) {
       SKIP: {
             skip 'git without --show-origin', 1 unless defined $seen->{origins};
             is_deeply(
-                [ grep { !m{\Afile:\.git/config\t} }
+                [ grep { !m{\Afile:\.git/config\t}
+                        && $_ ne "command line:\tuser.useconfigonly=true" }
                         split /\n/, $seen->{origins} ],
                 [], 'every value git sees is the repository\'s own' );
+        }
+      SKIP: {
+            skip 'git before 2.31 takes no config from the environment', 1
+                unless $INJECTS;
+            like( $seen->{list} // '', qr/^user\.useconfigonly=true$/m,
+                'git may not guess an identity' );
         }
         unlike( $seen->{head} // '', qr/trunk/, 'init.defaultBranch is not applied' );
 
