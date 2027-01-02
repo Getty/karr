@@ -896,8 +896,12 @@ id, which is what a caller with a bare document and no ref wants.
 # and a claimed_at that is none is no stamp -- a holder that can be read keeps
 # the card in both cases.
 #
-# Same split and same repair as from_string. A document with no frontmatter
-# block, YAML that does not parse or a frontmatter that is no mapping gives
+# Same split and same repair as from_string, on a copy without what an editor
+# adds around the text: a byte order mark in front of it and a CR at every line
+# end. With either the card is none to the parser (k502 decides that), and read
+# as it stands it named no holder either, so any agent could delete it. Done
+# here and not in _parse_content, which is what every read and write goes
+# through. A document with no frontmatter block, YAML that does not parse or a frontmatter that is no mapping gives
 # nothing: the raw text is not searched for a claim. Nothing is thrown either,
 # whatever the frontmatter holds: this runs on the way to deleting a card
 # precisely because it is broken.
@@ -905,7 +909,13 @@ sub for_claim_check {
   my ($class, $content, %opt) = @_;
   local $@;
   return eval {
-    my ($fm) = $class->_parse_content($content);
+    # The mark is U+FEFF, or its three bytes where the blob was no valid UTF-8
+    # and came through undecoded.
+    ( my $lines = $content ) =~ s/\A(?:\x{FEFF}|\xEF\xBB\xBF)//;
+    # $ is before a newline or at the end, where the ref reader's chomp can
+    # leave a CR with no newline after it.
+    $lines =~ s/\r+$//mg;
+    my ($fm) = $class->_parse_content($lines);
     return unless ref $fm eq 'HASH';
     $fm = repair_mojibake($fm) if $opt{repair_frontmatter};
     $class->new(
@@ -927,8 +937,9 @@ so that L<App::karr::Role::ClaimTimeout/check_claim> applies to a card that
 cannot be read what it applies to every other (k465). Each of the three is
 taken only where it is a plain value: a C<claimed_by> that is a list or a
 mapping is no claim, a C<status> that is one is the class default, a
-C<claimed_at> that is one is no stamp. Returns nothing where there is no
-frontmatter mapping to read -- no frontmatter block, YAML that does not parse,
+C<claimed_at> that is one is no stamp. Lines may end in CRLF here and a byte
+order mark may stand in front, although L</from_string> refuses both. Returns
+nothing where there is no frontmatter mapping to read -- no frontmatter block, YAML that does not parse,
 a frontmatter that is a list or a single value -- and never dies.
 C<repair_frontmatter> is L</from_string>'s.
 

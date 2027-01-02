@@ -622,6 +622,219 @@ subtest 'Task: the claim fields of a document that is no task' => sub {
     }
 };
 
+# ---- a frontmatter with CRLF line endings ------------------------------------
+#
+# A card edited by hand under Windows, or written by another tool, ends its lines
+# in CRLF. The card parser does not take that for a frontmatter block (whether it
+# should is k502, not decided here), so the card cannot be read -- and was
+# "nothing readable" to the claim check too: any agent could delete it past a
+# fresh claim. The claim check reads the lines whatever they end in.
+
+my $NOT_FORMAT = "Task 6 cannot be read (refs/karr/tasks/6/data): Invalid task format\n";
+
+# An otherwise valid card. %opt: head and body are the line ending of the
+# frontmatter and of the body, no_body leaves the card ending at its delimiter.
+sub crlf_card {
+    my (%opt) = @_;
+    my $head = $opt{head} // "\r\n";
+    my $body = $opt{body} // "\r\n";
+    my @fm   = (
+        'id: 6', 'title: Written under Windows',
+        'status: ' . ( $opt{status} // 'todo' ), 'priority: medium',
+        ( $opt{unclaimed} ? () : (
+            'claimed_by: someone', 'claimed_at: ' . ( $opt{claimed_at} // stamp() ) ) ),
+    );
+    return join '', map( {"$_$head"} '---', @fm, '---' ),
+        ( $opt{no_body} ? () : map { "$_$body" } '', 'A card.', 'Second line.' );
+}
+
+subtest 'a card with CRLF frontmatter is one no command can read' => sub {
+    my $payload = crlf_card();
+    my ( $repo, $git ) = scene( 6 => $payload );
+    ( my $chomped = $payload ) =~ s/\n\z//;
+    is stored( $git, 6 ), $chomped, 'the CRs are in the ref';
+
+    for my $argv ( [qw( show 6 )], [qw( list --compact )] ) {
+        my $r = run_karr( $repo, @$argv );
+        is $r->{exit}, 1, "@$argv exits 1" or diag $r->{stderr};
+        is $r->{stderr}, $NOT_FORMAT, '... saying the format is invalid';
+        is $r->{stdout}, '', '... and nothing on STDOUT';
+    }
+    ok !eval { App::karr::Task->from_string( $payload, ref_id => 6 ); 1 },
+        'the card parser itself refuses it (k502)';
+};
+
+for my $case (
+    [ 'CRLF throughout',                       {} ],
+    [ 'CRLF frontmatter and an LF body',       { body    => "\n" } ],
+    [ 'CRLF frontmatter ending the document',  { no_body => 1 } ],
+    )
+{
+    my ( $name, $shape ) = @$case;
+    subtest "$name: the claim holds" => sub {
+        my $at = stamp();
+        my ( $repo, $git ) = scene( 6 => crlf_card( %$shape, claimed_at => $at ) );
+        my ( $before, $oid ) = ( stored( $git, 6 ), oid_of( $git, 6 ) );
+
+        for my $claim ( [], [qw( --claim other-agent )] ) {
+            my $r = run_karr( $repo, qw( delete 6 --yes ), @$claim );
+            is $r->{exit}, 1, "delete 6 --yes @$claim: exit 1" or diag $r->{stderr};
+            is $r->{stderr}, refusal(qw( delete 6 --yes )),
+                '... the refusal for a card that cannot be read, naming someone';
+            is oid_of( $git, 6 ), $oid, '... the ref is where it was';
+        }
+        is stored( $git, 6 ), $before, 'the card is as it was';
+
+        my $claim = App::karr::Task->for_claim_check( $before, ref_id => 6 );
+        ok $claim, 'the frontmatter reads for the claim check' or return;
+        is $claim->claimed_by, 'someone', '... with no CR on the holder';
+        is $claim->claimed_at, $at,       '... nor on the stamp';
+        is $claim->status,     'todo',    '... nor on the status';
+
+        my $own = run_karr( $repo, qw( delete 6 --yes --claim someone ) );
+        is $own->{exit}, 0, 'the holder deletes it' or diag $own->{stderr};
+        is $own->{stderr}, '', '... with nothing on STDERR';
+        is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+    };
+}
+
+# The other mix is a card the parser reads: it gets the claim rule as every
+# readable card does, release offered and all.
+subtest 'LF frontmatter and a CRLF body: the card reads, and its claim holds' => sub {
+    my ( $repo, $git ) = scene( 6 => crlf_card( head => "\n" ) );
+
+    my $show = run_karr( $repo, qw( show 6 ) );
+    is $show->{exit}, 0, 'show 6 exits 0' or diag $show->{stderr};
+    my $r = run_karr( $repo, qw( delete 6 --yes --claim other-agent ) );
+    is $r->{exit}, 1, 'exit 1 under another name' or diag $r->{stderr};
+    like $r->{stderr}, qr/\ATask 6 is claimed by someone:\n/, '... naming someone';
+    is_deeply task_ids($git), [ 1 .. 6 ], 'the ref stands';
+
+    my $own = run_karr( $repo, qw( delete 6 --yes --claim someone ) );
+    is $own->{exit}, 0, 'the holder deletes it' or diag $own->{stderr};
+    is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+};
+
+subtest 'an expired claim on a CRLF card blocks nobody' => sub {
+    my $at = stamp(7200);
+    my ( $repo, $git ) = scene( 6 => crlf_card( claimed_at => $at ) );
+
+    my $r = run_karr( $repo, qw( delete 6 --yes --claim other-agent ) );
+    is $r->{exit}, 0, 'exit 0' or diag $r->{stderr};
+    is $r->{stderr},
+        "Warning: task 6: overriding the expired claim held by someone (claimed $at)\n",
+        'and the override is said, as on any card';
+    is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+};
+
+for my $case (
+    [ 'a CRLF card in status done',      { status    => 'done' } ],
+    [ 'a CRLF card without claimed_by',  { unclaimed => 1 } ],
+    )
+{
+    my ( $name, $shape ) = @$case;
+    subtest "$name: delete removes it" => sub {
+        my ( $repo, $git ) = scene( 6 => crlf_card(%$shape) );
+
+        my $r = run_karr( $repo, qw( delete 6 --yes ) );
+        is $r->{exit}, 0, 'exit 0' or diag $r->{stderr};
+        is $r->{stdout}, "Deleted task 6: (unreadable card)\n", 'the usual outcome line';
+        is $r->{stderr}, '', 'nothing on STDERR';
+        is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+    };
+}
+
+# ---- a UTF-8 byte order mark in front of the frontmatter ---------------------
+#
+# Some editors put one in front of everything they save. The parser looks for
+# `---` at the very start, so the card cannot be read, and the claim check saw
+# no frontmatter either.
+
+my $BOM = "\xEF\xBB\xBF";
+
+sub git_out {
+    my (@args) = @_;
+    open my $fh, '-|', 'git', @args or die "git @args: $!";
+    my $out = do { local $/; <$fh> };
+    close $fh or die "git @args failed";
+    chomp $out;
+    return $out;
+}
+
+# Puts these bytes at ref 6 with git itself, past every layer of karr.
+sub plant_bytes {
+    my ( $repo, $bytes ) = @_;
+    my $dir = tempdir( CLEANUP => 1 );
+    open my $fh, '>:raw', "$dir/data" or die "$dir/data: $!";
+    print {$fh} $bytes;
+    close $fh or die "$dir/data: $!";
+
+    local $ENV{GIT_INDEX_FILE} = "$dir/index";
+    my $blob = git_out( '-C', $repo, 'hash-object', '-w', '--no-filters', "$dir/data" );
+    git_out( '-C', $repo, 'update-index', '--add', '--cacheinfo', "100644,$blob,data" );
+    my $tree   = git_out( '-C', $repo, 'write-tree' );
+    my $commit = git_out( '-C', $repo, 'commit-tree', '-m', 'planted', $tree );
+    git_out( '-C', $repo, 'update-ref', data_ref(6), $commit );
+    return;
+}
+
+sub bom_scene {
+    my ($bytes) = @_;
+    my ( $repo, $git ) = scene();
+    plant_bytes( $repo, $bytes );
+    return ( $repo, $git );
+}
+
+sub lf_card { return crlf_card( head => "\n", body => "\n", @_ ) }
+
+subtest 'a card with a BOM is one no command can read' => sub {
+    my ( $repo, $git ) = bom_scene( $BOM . lf_card() );
+    like stored( $git, 6 ), qr/\A\x{FEFF}---\n/, 'a UTF-8 card reads as U+FEFF in front';
+
+    my $r = run_karr( $repo, qw( show 6 ) );
+    is $r->{exit}, 1, 'show 6 exits 1' or diag $r->{stderr};
+    is $r->{stderr}, $NOT_FORMAT, '... saying the format is invalid (k502)';
+};
+
+# The last shape: a blob that is no valid UTF-8 is handed through as its bytes,
+# so there the mark is three of them and no U+FEFF.
+for my $case (
+    [ 'a BOM',                             sub { lf_card(@_) } ],
+    [ 'a BOM and CRLF',                    sub { crlf_card(@_) } ],
+    [ 'a BOM and a byte that is no UTF-8', sub { lf_card(@_) . "caf\xE9\n" } ],
+    )
+{
+    my ( $name, $card ) = @$case;
+    subtest "$name: the claim holds" => sub {
+        my $at = stamp();
+        my ( $repo, $git ) = bom_scene( $BOM . $card->( claimed_at => $at ) );
+        my $oid = oid_of( $git, 6 );
+
+        for my $claim ( [], [qw( --claim other-agent )] ) {
+            my $r = run_karr( $repo, qw( delete 6 --yes ), @$claim );
+            is $r->{exit}, 1, "delete 6 --yes @$claim: exit 1" or diag $r->{stderr};
+            is $r->{stderr}, refusal(qw( delete 6 --yes )),
+                '... the refusal for a card that cannot be read, naming someone';
+            is oid_of( $git, 6 ), $oid, '... the ref is where it was';
+        }
+
+        my $own = run_karr( $repo, qw( delete 6 --yes --claim someone ) );
+        is $own->{exit}, 0, 'the holder deletes it' or diag $own->{stderr};
+        is $own->{stderr}, '', '... with nothing on STDERR';
+        is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+    };
+}
+
+subtest 'a card with a BOM and no claim: delete removes it' => sub {
+    my ( $repo, $git ) = bom_scene( $BOM . lf_card( unclaimed => 1 ) );
+
+    my $r = run_karr( $repo, qw( delete 6 --yes ) );
+    is $r->{exit}, 0, 'exit 0' or diag $r->{stderr};
+    is $r->{stdout}, "Deleted task 6: (unreadable card)\n", 'the usual outcome line';
+    is $r->{stderr}, '', 'nothing on STDERR';
+    is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+};
+
 # ---- healthy cards beside it ------------------------------------------------
 
 subtest 'show 1 and edit 1 work beside an unparseable card' => sub {
