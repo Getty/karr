@@ -1,0 +1,45 @@
+---
+class: standard
+completed: 2027-01-02T16:00:40Z
+created: 2027-01-02T14:07:27Z
+id: 527
+priority: medium
+started: 2027-01-02T16:00:40Z
+status: done
+tags:
+- foundation
+- stability
+title: karr-foundation starts the agent on a board whose .karr.state it cannot write,
+  every tick, with no cooldown and no auto-block
+updated: 2027-01-02T16:00:40Z
+---
+
+Found while measuring k519, not fixed there.
+
+Situation: a board directory this process may not write, with a leftover .karr.lock and .karr.log that it may write (both existed before the directory lost its write bit). karr-foundation takes the lock, starts the agent, and cannot write .karr.state afterwards (atomic write needs the directory): no cooldown, no attempt count, no stall count. STDERR has "error in <repo>: Error spew on .karr.state ..." since k519; the run itself is not held back. A ticket chain step stays `pending`, so the agent is started again on every tick, and the auto-block that counts attempts never fires.
+
+Wanted: a board whose .karr.state cannot be written is named and skipped before the agent starts, like one whose .karr.state cannot be read (k513) or whose lock file cannot be written (k519): "<repo>/.karr.state cannot be written: <errno> -- board skipped", chain step `pending` with the fixed reason, no path stored.
+
+How to find out is the builder's to settle and to name as theirs: a real write of the state under the lock before the run (writing back what was read) rather than a guess from the directory's mode bits.
+
+Done when: a red test first (skipped as root and on MSWin32, like t/519); the agent command does not run on that board; the sound board beside it runs; exit code 0; the shell chain step and the coordination agent on such a hub are looked at and what they do is said.
+
+Not on the 0.701 list: nothing is lost and nothing false is said, the run is repeated loudly.
+
+Built (foundation worker), in review. After the lock is taken and before an agent starts, .karr.state is written back once; where that fails the board is named ("karr-foundation: <repo>/.karr.state cannot be written: <errno> -- board skipped"), the lock is released and the board is skipped for the tick with the reason ".karr.state cannot be written: <errno>". Only where a run was decided, never under --dry-run.
+
+How it is found out (the worker's choice): a real write, the same atomic replace every later state write uses, under the lock, byte for byte and not through the JSON decoder (a hand-written or undecodable state is the same file afterwards); where there is no state yet an empty one is written and removed again. Side effect on a sound board: one more rewrite of .karr.state per run, before the agent.
+
+Red before: t/527 6 of 8 subtests, 18 of 60 assertions. After: t/527 8 subtests / 93 assertions pass; t/519 11 subtests pass; neighbours 7 files / 130 tests and 13 files / 202 tests pass, no skips. One run of the real bin/karr-foundation against two throwaway repositories: two ticks, exit 0, board a never ran, board b twice.
+
+Replaced claim: t/519 "a lock that cannot be removed does not hide what the run has to say" pinned the agent running and "error in <repo>: ... .karr.state" -- the very finding of this card; it now pins the skip line and that no agent starts.
+
+Looked at: a shell chain step runs, unchanged (it does not use .karr.state); the coordination agent is called, unchanged (hub lock, hub log, agents.state beside the config); a ticket chain step stays pending with "board skipped: .karr.state cannot be written: <errno>", no path and no library text in step or run log.
+
+In the scene of the card two lines per tick: the .karr.state line, then the k519 line about the leftover lock that cannot be removed.
+
+Not built, as the worker's and the main session's reading: --status does not flag such a board (the overview writes nothing; it would have to probe-write under the lock or go by mode bits, which the card rules out). Not tested: full disk, quota, read-only mount; older Path::Tiny message shapes (the errno is cut from Path::Tiny's message); concurrent > 1 with such a board.
+
+For the docs: a row in the table "A board that is skipped" (docs/foundation.md) and the .karr.state item in the skill's operations.md; Overview POD says "cannot be used" a little too widely.
+
+2027-01-02 16:00 Committed as 8062306 (index run 8 files / 154 tests PASS, no skips; podcheck OK). Docs (table "A board that is skipped", skill operations.md, Overview POD) follow in the second documentation round.
