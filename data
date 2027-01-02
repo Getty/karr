@@ -1,0 +1,32 @@
+---
+class: standard
+completed: 2027-01-02T11:31:54Z
+created: 2027-01-02T07:32:31Z
+id: 444
+priority: medium
+started: 2027-01-02T11:31:54Z
+status: done
+tags:
+- foundation
+- config
+- stability
+title: 'karr-foundation: a .karr that does not load runs the board with fleet defaults,
+  and its numbers are not validated'
+updated: 2027-01-02T11:31:54Z
+---
+
+Found in the stability round 2027-01-02, derived from code plus a one-liner (lines at 8c17d39).
+
+_load_karr warns and returns {} on a parse failure and returns {} silently for a non-mapping (lib/App/karr/Foundation.pm:3048-3059). The numeric keys are used raw (Foundation.pm:2649-2651, lib/App/karr/Foundation/Runner.pm:114): in perl "30m" > 0 is true with the value 30, and "none" > 0 is false.
+
+Scenario: a typo in .karr drops a "mode: ticket" board into the default mode and an agent is started with the wrong contract. max_runtime: 30m means 30 seconds; max_runtime: none means no timeout at all.
+
+Done when: a board whose .karr does not parse or is not a mapping is skipped for the tick with a named reason (terminal and --status), and a non-numeric value for a numeric key is refused the same way instead of being coerced; tests pin both. (Skipping rather than running on defaults is this round's reading of "clearly right": an agent must not start under a contract the board did not ask for.)
+
+Fix: _load_karr(repo, \$problem) in Foundation.pm; tick, chain shell step, coordinator hub call and --status act on it. Not committed. STDERR: 'karr-foundation: <repo>/.karr <does not parse: ...|is not a mapping|: key: "30m" is not a number> -- board skipped'; --status: flag [karr-error] plus 'karr-error:' line. Numeric keys: max_runtime max_attempts max_iterations cooldown_base cooldown_max on_drained_max_runtime on_drained_max_rounds claude_max_turns. New test t/444 (43): 35 of 43 red before in the first version; green. 20 foundation files (367 tests) PASS, then a 3-line UTF-8 strictness change, rerun 10 files (271) PASS. No skips.
+Open: negative numbers (keep?), hub (skip?), docs (update?).
+Drift: same numeric keys in config.yml stay unchecked; non-numeric .karr keys (error_patterns as a scalar, on_idle typo) unchecked; docs/foundation.md and the karr-foundation-cli skill do not say this yet.
+Proposed subject: karr-foundation: a board whose .karr does not load or has a non-number is skipped (k444)
+Changes: - karr-foundation skips a board whose .karr does not parse, is not a mapping or gives a numeric key no number, and says why, also in --status.
+
+2027-01-02 11:31 Committed as aba7970 on worktree-stabilitaet-2027-01-02.
