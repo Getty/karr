@@ -1,0 +1,27 @@
+---
+class: standard
+created: 2027-01-02T10:15:48Z
+id: 496
+priority: low
+status: todo
+tags:
+- refs
+- stability
+title: Reading commands and sync --push take a board ref that cannot be read for absent
+updated: 2027-01-02T11:03:06Z
+---
+
+Found while building k420 (stability round 2027-01-02), measured by the ref worker in a scratch clone.
+
+k420 stops a pull at a ref file that exists and cannot be read (empty, cut short). Outside the pull such a ref still reads as absent, because libgit2 lists no ref it cannot read:
+
+- karr list leaves the card out, karr show N says "Task N not found on this board" (neither pulls).
+- karr sync --push alone exits 0; the origin is not touched.
+- unpublished_refs reports a card whose mirror slot is damaged as "changes still not on the remote", and on a die that lasting warning is printed before the error block.
+- a symbolic ref under refs/karr/ is read as absent by ref_oids.
+
+What a reading command does about a card it cannot show is the question k477 asks for unparseable cards; this card follows that answer. Buildable without it: sync --push names the unreadable ref and exits non-zero, as the pull does.
+
+Done when: sync --push refuses like the pull (test), and list/show follow k477 once it is answered.
+
+2027-01-02 11:03 From the hub review of fa653ba: a damaged ref that appears in none of the pull's three lists -- a new card that was never pushed, so no mirror slot and no fetched ref -- stays silently invisible also after k420. Belongs to this card.
