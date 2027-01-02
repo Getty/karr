@@ -1,0 +1,36 @@
+---
+claimed_at: 2027-01-02T15:20:48Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+created: 2027-01-02T07:41:42Z
+id: 472
+priority: medium
+status: in-progress
+tags:
+- git-env
+- stability
+title: 'karr under an inherited GIT_DIR: do the native route and the git CLI address
+  the same repository?'
+updated: 2027-01-02T15:20:48Z
+---
+
+Found in the stability round 2027-01-02, derived from the test-suite finding; not yet run for karr itself (lines at 8c17d39).
+
+karr opens the repository through libgit2 at the directory discovery found (or --dir), but its git CLI children inherit GIT_DIR / GIT_WORK_TREE / GIT_COMMON_DIR from the caller, and "git -C DIR" does not override GIT_DIR. Inside a git hook, rebase --exec or any tool that exports GIT_DIR, the two routes may therefore read and write different repositories: refs written natively into one, pushed by the CLI from another.
+
+Done when: a test runs a writing karr command with --dir A while GIT_DIR points at repository B and shows that both routes work on A and B is untouched (the CLI children get the repository karr opened, not the inherited variables). If the test shows they already agree, the card closes with the test.
+
+2027-01-02 15:20 Measured by the test-writer (scratch repos, --dir A, the variable pointing into repository B; create, move, sync): the routes disagree.
+
+inherited variable | native route | CLI push | CLI fetch and push
+GIT_DIR (with or without GIT_WORK_TREE) | ok | fails | fails, writes FETCH_HEAD into B
+GIT_COMMON_DIR | ok | fails | fails (the fetch reads B's remote, deletes a refs/karr-local/fetched/ ref in A, then "bad object")
+GIT_OBJECT_DIRECTORY | ok | fails (unpacker error) | fails, writes objects into B
+GIT_WORK_TREE alone | ok | ok | ok
+GIT_INDEX_FILE | ok | ok | ok
+
+As the user sees it under GIT_DIR: karr reports the board "kept changing underneath this command", publishes nothing and leaves meta/next-id unpublished in A. B's remote was not changed in any scene.
+
+t/472-inherited-git-dir.t (new, in the tree, not committed) is the red proof: 18 scenes, 8 fail (1, 3, 4, 6, 7, 9, 16, 18); the six native-only scenes pass. Probe, not a reviewed fix: dropping GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_COMMON_DIR and GIT_OBJECT_DIRECTORY from the environment of the git CLI children in _run_git makes it 18/18. Goes to the ref lane after k529 (same file).
+
+Not tested: delete against a B that is a copy of A's board; the paths that use git ls-files; GIT_NAMESPACE, GIT_ALTERNATE_OBJECT_DIRECTORIES; the test under KARR_TEST_SUBPROC=1 (the forced-fetch route skips there by design).
