@@ -3887,10 +3887,19 @@ sub _push_rest_was_refused {
 # push in a process of its own, and one that lost its connection after the
 # pack went out comes back the same way, so a remote with such a push URL is
 # not judged.
+#
+# A line of git's is "To <url>", which opens its lines about one push URL, or
+# a flag and a tab, which is a line about a ref. Nothing else on stdout
+# counts: git hands the stdout of the pre-push hook through, and a hook that
+# printed what it was doing before it refused left "may or may not be on the
+# remote" behind for a push that was never sent (k539). "Done" does not count
+# either: git prints it after the lines about a URL that took the push, never
+# alone. A hook that prints a line of git's shape is read as git, which is
+# the cautious reading.
 sub _push_was_not_sent {
     my ( $self, $remote, $run ) = @_;
     return undef unless ( $run->{status} >> 8 ) == 1 && !( $run->{status} & 127 );
-    return undef if ( $run->{out} // '' ) =~ /\S/;
+    return undef if ( $run->{out} // '' ) =~ /^(?:To |[ +\-*=!]\t)/m;
     return $self->_pushes_over_git_transport($remote) ? 'unsent' : undef;
 }
 
