@@ -71,7 +71,12 @@ the guarded push omitted the step ref, another process in the same clone may
 already have published this run's claim. A fresh pull must confirm the same
 step OID, mirror agreement, chain and run ownership, even if a different ref,
 such as the log, was rejected. A denied push never permits that confirmation.
-A sent ref reported as already up to date is not this omitted-ref case. A stale
+A sent ref reported as already up to date is not this omitted-ref case. A push
+that failed without an answer from the hub is sent once more: the hub may hold
+the claim and have lost the reply. Only then does a step the hub reports as
+already up to date count as this run's claim; one another run has claimed
+comes back stale. Without an answer the second time either, the step does not
+run, and the line says that the hub may or may not hold the claim. A stale
 push is reconciled, not treated as a win; if that refresh fails and stops the
 tick, the executor first rolls back its own still-unpublished claim, provided
 the step was not updated. Without a remote the local claim is used. A
@@ -687,11 +692,30 @@ sub _claim {
   my $error;
   my $ok = try { $self->_push } catch { $error = $_; 0 };
   my $updated = $git->push_updated($ref);
+  # A push that failed without an answer from the hub -- the connection
+  # ended, the hub was not reached -- says nothing about where the claim is:
+  # the hub may have written the step and lost the reply, and then holds it
+  # as running under this run, which would walk away from it. So the claim
+  # is pushed once more, which is the question: a hub that holds the step as
+  # sent calls it up to date, one that never got it takes it now, and one
+  # that holds another run's claim calls this one stale (App::karr::Git/push,
+  # k416). Up to date wins the claim only here, where this run sent the step
+  # into a push nobody answered (k487).
+  my ( $asked, $unknown );
+  if ( !defined $error
+      && $self->_claim_push_unanswered( $git, $ref, $ok, $updated ) ) {
+    $asked   = 1;
+    $ok      = try { $self->_push } catch { $error = $_; 0 };
+    $updated = $git->push_updated($ref);
+    $unknown = !defined $error
+      && $self->_claim_push_unanswered( $git, $ref, $ok, $updated );
+  }
   unless ( defined $error ) {
     # A non-atomic push can publish the step but not the log, or vice versa.
     return 0 if !$ok && ( $self->_hub_denied
       || ( ( $git->push_failure || {} )->{class} // '' ) eq 'denied' );
-    my $published = $updated || ( $ok && !$git->has_remote );
+    my $published = $updated || ( $ok
+      && ( !$git->has_remote || ( $asked && $git->push_sent($ref) ) ) );
     if ( !$published && !$git->push_sent($ref) ) {
       # Another process in this clone may have published our claim before
       # we even logged it. If this push omitted the step (not a sent ref
@@ -718,8 +742,27 @@ sub _claim {
     } );
   }
   user_error($error) if defined $error;
-  $self->_say( $self->_describe($step) . ': claim not won -- not executing' );
+  # "Not won" is what the hub said. Where it did not answer the second time
+  # either, nobody measured that, and the line says as much (k487).
+  $self->_say( $self->_describe($step) . ': ' . ( $unknown
+    ? 'the claim push failed (' . $self->foundation->_push_class($git)
+      . ') -- not executing; the hub may or may not hold the step as '
+      . 'running under this run'
+    : 'claim not won -- not executing' ) );
   return 0;
+}
+
+# The classes of a failed push in which the remote answered, as in
+# App::karr::Foundation/_autoblock_task.
+my %PUSH_ANSWERED = map { $_ => 1 } qw( denied rejected stale );
+
+# True for a claim push that failed and left open where the step is: the hub
+# did not answer, and the step was in the push and is not reported as written.
+sub _claim_push_unanswered {
+  my ( $self, $git, $ref, $ok, $updated ) = @_;
+  return 0 if $ok || $updated || !$git->push_sent($ref);
+  return 0 if $self->_hub_denied;
+  return $PUSH_ANSWERED{ $self->foundation->_push_class($git) } ? 0 : 1;
 }
 
 sub _owns_claim {

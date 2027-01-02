@@ -75,6 +75,9 @@
     - karr-foundation says that a chain step's result was not recorded when
       the step changed while it ran.
 
+    - karr-foundation pushes a chain step claim once more when the hub gave no
+      answer, and runs the step when the hub holds the claim as it was sent.
+
     - karr-foundation counts an agent as working again, and resets a board's
       cooldown level, only after a run of that agent.
 
