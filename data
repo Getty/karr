@@ -1,0 +1,39 @@
+---
+claimed_at: 2027-01-02T10:53:44Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T10:53:54Z
+created: 2027-01-02T07:24:44Z
+id: 419
+priority: high
+started: 2027-01-02T10:53:54Z
+status: done
+tags:
+- import
+- data-loss
+- stability
+title: import deletes and replaces cards other clones published, and names and logs
+  none of it
+updated: 2027-01-02T10:53:54Z
+---
+
+Found in the stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+karr import DIR --yes pulls, runs serialize_from and pushes (lib/App/karr/Cmd/Import.pm:129-131). serialize_from overwrites every card of the view (lib/App/karr/BoardStore.pm:824-829) and deletes every task ref the view lacks (831-834). Import prints a count only (Import.pm:139) and writes no activity-log entry.
+
+Repro:
+1. clone A: init, create "first card", materialize view
+2. clone B: create "card from clone B" (k2), edit 1 --body "B wrote this body"
+3. clone A: import view --yes -> "Imported 1 task(s) from ... into refs/karr/*", exit 0
+4. the remote holds only tasks/1, with A's old body; B's sync says "Done." and show 2 says "Task 2 not found on this board"
+5. karr log in both clones shows no delete and no overwrite.
+
+The POD calls import destructive, but the pull right before the write turns "replace my clone's view" into "delete what others published since", and the only trace is a card count.
+
+Done when: import says which card ids it deleted and which it replaced with different content (plain and --json), and each gets an activity-log entry; a test pins the scene above. Whether import should refuse such a view is a separate card.
+
+2027-01-02 10:37 Reproduced as a red test (t/419-import-names-what-it-replaces.t: two clones, bare origin): no deleted/replaced id in the output, in --json or in karr log of either clone. Fix in the write itself: BoardStore::serialize_from returns { deleted, replaced }; each card is read and written under one compare-and-swap, 'replaced' = the ref held a card that reads differently (same bytes, or the same card as karr writes it, is not replaced; a ref with no readable card is). Cmd::Import logs delete/edit with detail 'import' before the push and names the ids after it. Found on the way: import --json is an array, so it has no key for the two lists - they go to STDERR there too; the shape of that payload is a question for the maintainer.
+
+2027-01-02 10:48 Done, uncommitted on fa653ba: lib/App/karr/BoardStore.pm (serialize_from returns { deleted, replaced }, each view card read and written under one compare-and-swap), lib/App/karr/Cmd/Import.pm (logs delete/edit with detail 'import' before the push, names the ids on STDERR after it, POD), Role/BoardAccess.pm (POD), ActivityLog.pm (comment), new t/419-import-names-what-it-replaces.t. Output: 'Deleted: task 2' / 'Replaced with different content: task 1' after the unchanged Imported line; under --json the STDOUT array is unchanged and the two lines go to STDERR. Replaced = the ref held a card that reads differently (same bytes or same card as karr writes it is not; a ref with no readable card is). No refusal, prompt, option or exit-code change. Verified: prove -l t/419-import-names-what-it-replaces.t green (8 subtests, red before the fix on 5 of the first 7), plus t/387 t/87 t/71 t/70 t/51 t/57 t/90 t/171 t/385 t/411 t/86 t/99 t/263 t/44 t/77 t/56 t/291 t/322 t/333 t/68 t/75 t/124 t/121 t/00 t/06 t/129 t/233 green, no skips; full suite not run (reviewer). Open for the maintainer: whether import --json should carry deleted/replaced in the payload (it is an array today). Also found: import says nothing of its result when the push fails and the change stays in the clone; import rewrites refs/karr/config and every unchanged card with a new commit, so --local-only lists them all as unpublished; a card whose frontmatter id differs from its ref materializes under the frontmatter id and imports onto that other ref.
+
+2027-01-02 10:53 Committed as eb918a1 on branch worktree-stabilitaet-2027-01-02 (not yet on main). --json keeps its array on STDOUT; the two lines go to STDERR there too.
