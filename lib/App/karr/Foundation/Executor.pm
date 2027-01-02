@@ -787,6 +787,12 @@ sub _run_shell_step {
   return { state => 'pending', detail => 'the board is disabled' }
     if $f->_board_disabled( $repo );
 
+  # Nor does anything run under a .karr that cannot be read (k444): its
+  # timeout would be the default, not the board's. Pending until it is fixed.
+  my $problem;
+  my $karr = $f->_load_karr( $repo, \$problem );
+  return { state => 'pending', detail => $problem } if defined $problem;
+
   return { state => 'pending', detail => 'the board lock is held' }
     unless $f->_acquire_lock( $repo );
 
@@ -798,7 +804,7 @@ sub _run_shell_step {
   # whatever machine it runs.
   my $why;
   my ( $exit, undef, $unstarted ) = try {
-    $f->_run_command( $repo, $f->_load_karr( $repo ), $cmd, undef, undef,
+    $f->_run_command( $repo, $karr, $cmd, undef, undef,
       role => 'chain',
       ( defined $step->{timeout} ? ( max_runtime => $step->{timeout} ) : () ),
     );

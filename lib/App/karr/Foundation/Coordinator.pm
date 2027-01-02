@@ -471,6 +471,16 @@ sub dispatch {
     return 0;
   }
 
+  # The hub's .karr sets the run's budget, so a broken one starts nothing here
+  # either (k444).
+  my $problem;
+  $f->_load_karr( $hub, \$problem );
+  if ( defined $problem ) {
+    warn "karr-foundation: the coordination agent '$name' is wanted ($why) "
+       . "but not called: $problem\n";
+    return 0;
+  }
+
   # An agent like any other, including this: while it is failing, it is not
   # run. The place that wanted it waits, which is the behaviour F<karr-foundation>
   # had before there was a coordination agent at all, and the wait ends by

@@ -58,7 +58,8 @@ has foundation => (
 sub _print_overview {
   my ( $self, $repos ) = @_;
   for my $repo (@$repos) {
-    my $karr   = $self->foundation->_load_karr($repo);
+    my $karr_problem;
+    my $karr   = $self->foundation->_load_karr( $repo, \$karr_problem );
     my %states = $self->foundation->_task_states($repo);
 
     my %count;
@@ -83,6 +84,9 @@ sub _print_overview {
     my @flags;
     push @flags, 'disabled' if $disabled;
     push @flags, "read-only: $read_only->{mode}" if $read_only;
+    # A .karr nobody can take at its word (k444): no agent runs here, so none
+    # is named below.
+    push @flags, 'karr-error' if defined $karr_problem;
     push @flags, 'agent-running' if $self->foundation->_lock_held($repo);
     if ( $self->foundation->_cooldown_active($repo) ) {
       my $until = $self->foundation->_state_get( $repo, 'cooldown_until' ) // 0;
@@ -100,7 +104,7 @@ sub _print_overview {
     # currently available says so here too, because from the outside that board
     # and a board in cooldown are doing the same nothing.
     my ( $agent_error, $waiting );
-    unless ( $disabled || $read_only ) {
+    unless ( $disabled || $read_only || defined $karr_problem ) {
       my ( $cmd, $agent, $wait );
       try { ( $cmd, $agent, $wait ) = $self->foundation->_resolve_agent( $repo, $karr ) }
       catch { $agent_error = "$_"; chomp $agent_error };
@@ -139,6 +143,7 @@ sub _print_overview {
       if $disabled;
     printf "  read-only:   %s\n", _denied_line($read_only)
       if $read_only && $read_only->{mode} eq 'denied';
+    printf "  karr-error:  %s\n", $karr_problem if defined $karr_problem;
     printf "  agent-error: %s\n", $agent_error if defined $agent_error;
     printf "  waiting:     %s\n", $waiting          if defined $waiting;
     printf "  in-progress: %s\n", join( ', ', map { "#$_" } @in_progress ) if @in_progress;

@@ -504,6 +504,12 @@ C<command>, C<mode>, C<on_drained>, C<on_drained_max_runtime>,
 C<on_drained_max_rounds> and C<prompt>/C<default_prompt> may also be set
 globally in the config file; the per-repo F<.karr> value wins.
 
+A F<.karr> that does not parse or is not a mapping, or that gives a numeric key
+something that is not a number (C<30m>, C<none>, an empty string), runs no
+agent: the board is skipped for the tick and the reason is printed on STDERR
+and by C<--status>. An absent or empty file, and a key without a value, mean
+the defaults.
+
 B<Named agents.> A board has one C<command>. A fleet has several agent commands
 with different strengths and different failure modes, so the config can name
 them and a board can pick one:
@@ -1165,6 +1171,8 @@ sub run {
   my @plan = $self->_plan_repos( @repos );
   return 0 unless @plan;  # Every board failed its refresh and was reported.
   unless ( grep { $_->{runs_agent} } @plan ) {
+    # This branch reaches no _process_repo, so a broken .karr is named here.
+    $self->_warn_broken_karr( $_ ) for grep { defined } map { $_->{karr_problem} } @plan;
     print "No agent will run on any board. Showing overview "
         . "(set 'command:', 'agent:' or 'claude: true' in a .karr file to "
         . "enable agents; a board disabled with 'karr disable', or one this "
@@ -1646,17 +1654,24 @@ sub _plan_repos {
     # Learn a remote enable before even a fleet of only disabled boards would
     # fall back to the overview. A failed pull may already have changed the
     # flag: omit the board altogether rather than let either runner retry it.
-    my $karr;
+    my ( $karr, $problem );
     if ( $disabled ) {
       push( @plan, \%p ), next if $self->dry_run;
-      $karr = $self->_load_karr( $repo );
+      $karr = $self->_load_karr( $repo, \$problem );
       push( @plan, \%p ), next unless $self->_has_run_config( $repo, $karr );
       next unless $self->_refresh_board( $repo );
       $p{refreshed} = 1;
       push( @plan, \%p ), next if $self->_board_disabled( $repo );
     }
+    # A .karr that cannot be taken at its word says nothing about an agent, so
+    # none is resolved from it (k444): no fork, and _process_repo says the skip.
+    $karr //= $self->_load_karr( $repo, \$problem );
+    if ( defined $problem ) {
+      $p{karr_problem} = $problem;
+      push @plan, \%p;
+      next;
+    }
     try {
-      $karr //= $self->_load_karr( $repo );
       my ( $cmd, $inv, $wait ) = $self->_resolve_agent( $repo, $karr );
       if ( defined $wait ) {
         # An agent board whose assignment says wait (#210). It counts as an
@@ -2082,7 +2097,14 @@ sub _process_repo {
       reason => "this clone is read-only for the board ($ro->{mode})" };
   }
 
-  my $karr = $self->_load_karr( $repo );
+  # A .karr that does not load, or has a number that is none, asks for a
+  # contract nobody can read: no agent starts under the defaults instead (k444).
+  my $problem;
+  my $karr = $self->_load_karr( $repo, \$problem );
+  if ( defined $problem ) {
+    $self->_warn_broken_karr( $problem );
+    return { outcome => 'skipped', reason => $problem };
+  }
 
   # Resolve the agent command (CLI > default_command > .karr command > a named
   # agent definition > the assignment > claude: true synthesis). Agent
@@ -3092,17 +3114,56 @@ sub _say_verbose {
 # .karr file
 # ---------------------------------------------------------------------------
 
+# The .karr keys that are read as numbers, and what counts as one. Which
+# numbers make sense for a key is not judged here -- they keep the meaning they
+# have -- but "30m" is not 30 seconds and "none" is not "no timeout" (k444).
+my @KARR_NUMBERS = qw(
+  max_runtime max_attempts max_iterations cooldown_base cooldown_max
+  on_drained_max_runtime on_drained_max_rounds claude_max_turns
+);
+my $NUMBER = qr/\A\s*[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?\s*\z/;
+
+# The repo's .karr as a hash, {} where there is none or it says nothing. Where
+# the file cannot be taken at its word, $$problem is set to one line naming it
+# and what is wrong; whoever is about to start something on the board passes it
+# and starts nothing.
 sub _load_karr {
-  my ( $self, $repo ) = @_;
+  my ( $self, $repo, $problem ) = @_;
   my $karr_file = $repo->child('.karr');
   return {} unless $karr_file->exists;
-  my $data = try {
-    YAML::XS::LoadFile("$karr_file");
+
+  my ( $data, $why );
+  try {
+    # Bytes that are no UTF-8 only warn on the way in and arrive replaced;
+    # a file read like that is not the one that was written.
+    local $SIG{__WARN__} = sub { die $_[0] };
+    $data = yaml_load( $karr_file->slurp_utf8 );
   } catch {
-    warn "karr-foundation: cannot parse $karr_file: $_\n";
-    {};
+    # YAML::XS says what is wrong over several lines.
+    ( my $error = "$_" ) =~ s/\s+/ /g;
+    $why = "$karr_file does not parse: " . clean_error($error);
   };
-  return ref $data eq 'HASH' ? $data : {};
+  $why //= "$karr_file is not a mapping"
+    if defined $data && ref $data ne 'HASH';
+
+  my $karr = ref $data eq 'HASH' ? $data : {};
+  for my $key ( @KARR_NUMBERS ) {
+    last if defined $why;
+    my $value = $karr->{$key};
+    next unless defined $value;
+    next if !ref $value && $value =~ $NUMBER;
+    $why = "$karr_file: $key"
+      . ( ref $value ? '' : ': "' . ( $value =~ s/\s+/ /gr ) . '"' )
+      . ' is not a number';
+  }
+
+  $$problem = $why if $problem;
+  return $karr;
+}
+
+sub _warn_broken_karr {
+  my ( $self, $problem ) = @_;
+  warn "karr-foundation: $problem -- board skipped\n";
 }
 
 # ---------------------------------------------------------------------------
