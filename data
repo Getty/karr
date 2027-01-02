@@ -1,0 +1,26 @@
+---
+class: standard
+completed: 2027-01-02T13:08:17Z
+created: 2027-01-02T12:11:09Z
+id: 517
+priority: medium
+started: 2027-01-02T13:08:17Z
+status: done
+tags:
+- foundation
+- push
+- stability
+title: 'karr-foundation: AUTOBLOCK-UNPUSHED says ''blocked in this clone only'' for
+  a block that is on the remote'
+updated: 2027-01-02T13:08:17Z
+---
+
+Measured by the hub reviewer on a14cbff (stability round 2027-01-02), with a git daemon that ends receive-pack after the commit.
+
+k445 (d908abe) reports an auto-block whose push failed as AUTOBLOCK-UNPUSHED ... blocked in this clone only. After a lost reply the block is on the remote all the same: the distinction rests on landed_own_writes, which is empty when the push was cut off or timed out (lib/App/karr/Foundation.pm, _autoblock_task). No data is lost -- the next pull evens it out -- but the log line and the STDERR line state something false.
+
+Done when: after a push that failed without an answer, the foundation asks whether the card ref is on the remote at the value it sent, the way the board commands do since k416/k417 (no new transport: the existing retry or lease question), and logs AUTOBLOCK when it is; where that question cannot be answered, the line says so (push failed, may not be on the remote) instead of "in this clone only"; a test with a remote that takes the push and drops the reply pins both.
+
+Built, uncommitted, for review. _autoblock_task pushes once more after a push that failed without an answer from the remote (push_failure class unreachable or other; a lost reply arrives as other on both routes). A remote that holds the card as sent calls it up to date: logged as AUTOBLOCK, nothing on STDERR. Without an answer the second time the log says "AUTOBLOCK-UNPUSHED task#N: push failed (<class>), may or may not be on the remote -- <reason>" and STDERR says the same. "blocked in this clone only" is left for rejected and stale, where the remote answered. No change to Git.pm or SyncLifecycle. Tests: new t/517-foundation-autoblock-lost-reply.t (git daemon plus reference-transaction hook as in t/416, CLI and native; reply lost, and reply lost with the remote gone afterwards), 4 of 4 subtests red on 2e5b83f. t/445: the unreachable case now pins "may or may not be on the remote" (replaced claim). Targeted run: t/445 t/517 t/416 t/417 t/31 t/168 t/334 t/106, 8 files, 128 tests, PASS. Not tested: the lost reply through a whole tick, a push timeout, a denial on the second attempt. Choice of the worker: the question is a second push, not a dry run, exactly one, without a pause.
+
+2027-01-02 13:08 Committed as ec6a285 on worktree-stabilitaet-2027-01-02 (pre-commit: 6 files, 121 tests, PASS; the index of this commit alone: t/445, t/517 PASS). Full suite pending at the hub reviewer on the candidate.
