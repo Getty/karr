@@ -1,0 +1,46 @@
+---
+block_reason: 'Question for Getty (one word: LOCK or REFETCH): two karr commands in
+  the same clone -- make the second wait behind a per-clone lock over fetch, reconcile,
+  write and push (LOCK: closes the silent take-back, the loud refusals and by the
+  look of it the duplicate and the reverted move; a user sees a wait of seconds),
+  or leave them concurrent and fetch again before acting on a deletion or rollback
+  (REFETCH: invisible, closes the silent take-back only)? Recommendation: LOCK.'
+blocked: true
+class: standard
+created: 2027-01-02T13:26:51Z
+id: 520
+priority: high
+status: todo
+tags:
+- sync
+- concurrency
+- decide
+- stability
+title: 'Decide: two karr commands in one clone share board and mirror with nothing
+  held across fetch, reconcile, write and push'
+updated: 2027-01-02T16:17:54Z
+---
+
+Found in phase 1 of k515 (stability round 2027-01-02), stepped deterministically on d2074de with t/lib/StepGate.pm.
+
+Two commands of one clone (linked worktrees count as one clone: they share the refs) share the board, the mirror refs/karr-remote/* and the last fetch result; only the journal of own writes is per process. No lock spans fetch, reconcile, write and push.
+
+The window: B fetches before the push of A lands, and B reconciles after A updated the mirror. B then takes the write of A back in the clone:
+- a create of A: card and log entry gone in the clone, both commands exit 0, nothing said; the remote is fine, the next sync restores it
+- an edit of A: rolled back in the clone until the next sync
+- a delete of A: the card is back in the clone until the next sync
+With one and the same log ref B is refused loudly instead (exit 1, the k497 shape), nothing lost. With two clones nothing is lost.
+
+Seen in stress runs only, same root (see the two cards filed next to this one): a create applied again after a stale push leaves a duplicate card on the remote; a move refused as "not published" was on the remote and the next sync reverted it there.
+
+Ways:
+LOCK -- one lock per clone, in the common git directory, over fetch, reconcile, write and push. A second command in the same clone waits for the first (seconds: one network round trip), with a limit and a message past it; stale-lock handling is needed; reading commands that pull take it too. Closes the window, the loud refusals between two commands of one clone, and by the look of it both stress findings.
+REFETCH -- no lock; a command fetches again before it acts on a deletion or a rollback when the mirror moved since its fetch started. Invisible to a user. Closes the silent take-back only; the loud refusals and the two stress findings stay and need fixes of their own.
+
+Recommendation: LOCK. Agents sharing one checkout are the ordinary case on a board, and only the lock removes the whole family; the price is a visible wait.
+
+Red test for the window: three scenes (create, edit, delete inside an older fetch) written in phase 1 of k515.
+
+Done when: decided; the build is a follow-up under this card.
+
+2027-01-02 16:17 Belongs here (coordinator review of 8062306, derived, not measured): karr.lastPushAnswered is read and written without a common lock; two commands at once could overwrite a "no" with a "yes". It steers wording only, no loss route.
