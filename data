@@ -1,0 +1,21 @@
+---
+class: standard
+created: 2027-01-02T07:25:49Z
+id: 423
+priority: medium
+status: todo
+tags:
+- signals
+- stability
+title: SIGTERM or SIGINT ends karr without a word, with a live git child and leftover
+  temp files
+updated: 2027-01-02T07:25:49Z
+---
+
+Found in the stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+bin/karr flushes the push insurance only in its END block (bin/karr:57-62); there is no INT/TERM handler in bin/karr or in lib/ outside Foundation, so a signal skips END, SyncGuard (lib/App/karr/SyncGuard.pm:167-235) and the cleanup of the capture files (lib/App/karr/Git.pm:5029).
+
+Repro: create against a remote whose pre-receive hook sleeps 20 s, kill -TERM during the push. karr exits 143 with empty stdout and stderr; the card exists locally and not on the remote; the spawned git push keeps running to the end of the hook (had it been accepted, it would have landed without the mirror advancing); two karr-git-XXXXXXXX files stay in TMPDIR. Recovery works: the next command prints "changes still not on the remote 'origin': ... Run 'karr sync'". But a cron, CI or foundation-timeout kill with no later karr command leaves the write unpublished and unannounced.
+
+Done when: a writing karr that gets SIGTERM or SIGINT stops and reaps its git child, leaves no temp file, says on STDERR what is saved in this clone but not on the remote, and still ends with the signal's exit status (143 / 130); a test pins it. Whether the insurance push should also run on a signal is a separate card.
