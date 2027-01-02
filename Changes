@@ -66,6 +66,9 @@
     - karr-foundation skips a board whose `.karr` does not parse or gives a
       numeric key no number, and says why, also in `--status`.
 
+    - karr-foundation reports an auto-block that did not reach the remote as
+      not pushed, in the board log and on STDERR.
+
     - karr-foundation counts an agent as working again, and resets a board's
       cooldown level, only after a run of that agent.
 

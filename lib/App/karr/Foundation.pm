@@ -918,7 +918,10 @@ write meets the denial, takes itself back and puts the clone into C<denied>.
 The drain then ends without judging that run -- a card that did not move
 because its move was taken back is no stall -- and returns C<skipped>, which
 a chain step reads as "try again", not as a failure. An auto-block whose push
-is denied is taken back the same way, and the clone learns C<denied>.
+is denied is taken back the same way, and the clone learns C<denied>. A push of
+an auto-block that fails for any other reason leaves the block in this clone
+only: the board log says C<AUTOBLOCK-UNPUSHED> and STDERR says it was not
+pushed.
 
 The hub follows the same rule. In a hub clone that is read-only, C<ask>,
 C<answer>, C<plan> and C<chain> write nothing: they pull, then refuse with
@@ -3052,6 +3055,11 @@ sub _select_ticket {
 # journalled, so that a push denied write access -- the first one, in a clone
 # that did not know yet -- takes the block back and teaches the clone, as every
 # karr command's denied push does (App::karr::CloneState/denied_push).
+#
+# True only for a block that is on the remote (or needs none). Any other failed
+# push keeps the block in this clone, says so and is false (k445). The journal
+# also tells whether the card got there although the push as a whole failed: a
+# push that is not atomic can refuse another ref and take this one.
 sub _autoblock_task {
   my ( $self, $repo, $id, $reason, $claims ) = @_;
   return if $self->dry_run;
@@ -3086,6 +3094,14 @@ sub _autoblock_task {
        . App::karr::CloneState->denied_push( $git, take_back => 1 ) . "\n";
     $self->_append_log( $repo, "AUTOBLOCK-SKIP task#$id: write access denied, "
       . 'the block was taken back; this clone is now read-only for the board' );
+    return 0;
+  }
+  elsif ( !grep { $_ eq "refs/karr/tasks/$id/data" } $git->landed_own_writes ) {
+    my $class = ( $git->push_failure || {} )->{class} // 'other';
+    warn "karr-foundation: the auto-block of task#$id in $repo was not pushed.\n"
+       . App::karr::CloneState->failed_push($git) . "\n";
+    $self->_append_log( $repo, "AUTOBLOCK-UNPUSHED task#$id: push failed "
+      . "($class), blocked in this clone only -- $reason" );
     return 0;
   }
   $self->_append_log( $repo, "AUTOBLOCK task#$id: $reason" );
