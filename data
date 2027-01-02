@@ -1,0 +1,29 @@
+---
+class: standard
+completed: 2027-01-02T13:38:33Z
+created: 2027-01-02T08:28:21Z
+id: 487
+priority: medium
+started: 2027-01-02T13:38:33Z
+status: done
+tags:
+- foundation
+- chain
+- push
+- stability
+title: 'karr-foundation: a chain step claim that landed but lost its reply is read
+  as not won'
+updated: 2027-01-02T13:38:33Z
+---
+
+Found while fixing k416 (stability round 2027-01-02), derived from code only.
+
+Foundation/Executor.pm _claim takes a claim as won only when the pushed ref is in push_updated. A claim push that landed and lost its reply (dropped connection, answer slower than the timeout) is not there on either route -- since k416 the retry reports it as landed, not updated. The executor answers "claim not won" and runs nothing, while the hub keeps the step running under this run id. Nothing ends it.
+
+Done when: a step claim the hub holds exactly as this run sent it counts as won and the step runs; a claim another run holds still reads as not won; a test pins both.
+
+2027-01-02 09:20 Hub review of k417: the chain claim (Foundation.pm, _claim) has a single attempt. Since k417 a claim push that meets a ref lock held by the winner of a real race is class 'other', not stale, when the winner has not committed yet at the dry run -- with one attempt that reads as a failed claim push. Check this path with the fix.
+
+Built, uncommitted, for review. Foundation/Executor.pm (_claim): a claim push that fails without an answer from the hub (class other or unreachable, the step was in the push, not reported as written) is pushed once more. A hub that holds the step as sent reports it up to date, and that counts as won only there; a hub that never got it takes it; a claim of another run comes back stale and reads "claim not won". Without an answer the second time the step does not run and the line says "the claim push failed (CLASS) -- not executing; the hub may or may not hold the step as running under this run" (local output only). No change to Git.pm. k417 review path checked on the git CLI: a ref lock held by the race winner (class other) ends stale if the winner commits before the second push, and as the "may or may not" line if the lock is still held; the loser never runs, never reads as won, and the hub step is not left under its run id. Test: t/487-foundation-chain-claim-lost-reply.t (git daemon plus reference-transaction / pre-receive hook, CLI and native; 7 of 10 subtests red before). Targeted runs: 6 files, 92 tests, PASS; 4 files, 160 tests, PASS. Open: two lost replies in a row on a hub that did take the claim leave the step running under this run, as a tick killed after claiming does. Not covered: the ref-lock case on the native route (class rejected there, no second push).
+
+2027-01-02 13:38 Committed as 3bc3ac7 on worktree-stabilitaet-2027-01-02 (index of the commit: 5 files, 89 tests, PASS). Full suite pending at the hub reviewer on the candidate.
