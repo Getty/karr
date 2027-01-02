@@ -29,8 +29,9 @@ use App::karr::Git;
 #
 #   2. When its push failed and the change stayed in the clone, it said
 #      nothing about its result. It says what the other writing commands say
-#      then: its lines, marked "(saved in this clone, not on the remote)", and
-#      the push failure after them.
+#      then: its lines, marked "(saved in this clone, may or may not be on
+#      the remote)" after a push that got no answer (k422; "not on the
+#      remote" where the remote said no), and the push failure after them.
 #
 #   3. When it died half way, what it had deleted and replaced by then was
 #      neither logged nor named, and the push insurance published it all the
@@ -38,7 +39,8 @@ use App::karr::Git;
 
 my $DELETED  = 'Deleted: task ';
 my $REPLACED = 'Replaced with different content: task ';
-my $SAVED    = ' (saved in this clone, not on the remote)';
+# The remote of that subtest is not reached: nobody measured where it is.
+my $SAVED    = ' (saved in this clone, may or may not be on the remote)';
 
 sub git_at { return App::karr::Git->new( dir => $_[0] ) }
 
@@ -58,7 +60,7 @@ sub card_file {
 # What the command itself says on STDERR. The lasting warning about changes not
 # yet on the remote (k333) follows every command of such a clone and is not it.
 sub stderr_lines {
-    return [ grep { length && !/\Akarr: changes still not on the remote / }
+    return [ grep { length && !/\Akarr: changes (?:still not|that may not be) on the remote / }
         split /\n/, $_[0]{stderr} ];
 }
 
@@ -194,7 +196,7 @@ subtest 'a push that fails: the import says what it did in this clone' => sub {
         qr{^\QImported 2 task(s) from $view into refs/karr/*$SAVED\E\n\Q${DELETED}2\E\n\Q${REPLACED}1\E\nPush failed after 3 attempts: the remote 'origin'}m,
         'the count with the note, the deleted and the replaced card, then the push failure'
         or diag $r->{stderr};
-    like $r->{stderr}, qr/^Saved in this clone, not on the remote: /m,
+    like $r->{stderr}, qr/^Saved in this clone, may or may not be on the remote: /m,
         'which names what is saved in this clone';
     is_deeply import_entries( log_of($s) ), [ [ delete => 2 ], [ edit => 1 ] ],
         'both are in the log of this clone';

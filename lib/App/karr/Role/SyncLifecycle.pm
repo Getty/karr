@@ -371,10 +371,29 @@ and stays, here and there (L<App::karr::Git/landed_own_writes>).
 Only a remote that could not be I<reached> -- the name did not resolve, the
 connection was refused or timed out -- and a failure of no recognised kind get
 all three attempts. Every failure but a denial ends on what is saved in this
-clone and not on the remote (C<Saved in this clone, not on the remote: #12,
-log, next-id.>, L<App::karr::CloneState/saved_here_line>) and is remembered in
-git config, for the lasting warning later commands print
-(L<App::karr::CloneState/warning_lines>).
+clone and is remembered in git config, for the lasting warning later commands
+print (L<App::karr::CloneState/warning_lines>). Where the remote answered and
+did not take the push -- rejected, stale -- that line says C<Saved in this
+clone, not on the remote: #12, log, next-id.>
+(L<App::karr::CloneState/saved_here_line>). Where the three attempts ended
+without an answer it says C<Saved in this clone, may or may not be on the
+remote: ...> (L<App::karr::CloneState/unanswered_here_line>): a push can land
+and lose its reply, at the last attempt or at one before it, and nobody has
+measured that it did not.
+
+A push that got no answer in time is of that kind, and is not reported as a
+remote that could not be reached: a slow hook on the remote has been reached.
+Its message names the setting and the limit that applied, and says what is
+not known:
+
+    Push failed after 3 attempts: the remote 'origin' (URL) gave no answer
+    in time (the push timed out after 120s, the limit KARR_TRANSPORT_TIMEOUT
+    sets).
+    The outcome is not known: the push may have landed.
+    Saved in this clone, may or may not be on the remote: #12, log.
+    Run 'karr sync' to find out and to publish what is missing.
+
+(the first sentence is one line).
 
 A push that lands forgets that failure. One that really sent refs
 (L<App::karr::Git/push_sent>) also lifts a C<denied> read-only state, which is
@@ -407,7 +426,9 @@ put a ref back and the pull did not replace it either, that this ref still
 holds this clone's version and would go out with the next push. Whatever else
 is only in this clone and not on the remote -- older C<--local-only> work, the
 id counter, the log -- follows on the saved-here line
-(L<App::karr::CloneState/saved_here_line>), each ref named once, before
+(L<App::karr::CloneState/saved_here_line>, or
+L<App::karr::CloneState/unanswered_here_line> when the push made for the log
+of what landed ended without an answer), each ref named once, before
 C<Run the command again if it still applies.> Like every other push-failure
 message this one counts as reported (L<App::karr::CloneState/reported>), so no
 lasting warning repeats it.
@@ -501,6 +522,13 @@ sub sync_after {
 
 # "Push failed after 3 attempts", and for an unreachable remote which remote
 # and why, so the advice to wait for it is not a guess.
+#
+# A push that got no answer in time has the same class and is another case
+# (k422): the remote may have been reached -- a slow hook on it is enough --
+# and may have taken the push, so neither "could not be reached" nor the
+# advice to wait for the remote is true of it. Its reason names
+# KARR_TRANSPORT_TIMEOUT and the limit that applied where karr's own limit
+# ended it (App::karr::Git/push_failure).
 sub _push_failed_message {
     my ( $self, $git, $what, $saved ) = @_;
     my $failure = $git->can('push_failure') ? $git->push_failure : undef;
@@ -511,6 +539,11 @@ sub _push_failed_message {
     my $url    = $git->can('push_url') ? $git->push_url($remote) : undef;
     my $where  = defined $url ? "'$remote' ($url)" : "'$remote'";
     my $reason = defined $failure->{reason} ? " ($failure->{reason})" : '';
+    return "$what failed after 3 attempts: the remote $where gave no answer "
+      . "in time$reason.\n"
+      . "The outcome is not known: the push may have landed.\n$saved\n"
+      . "Run 'karr sync' to find out and to publish what is missing."
+      if App::karr::CloneState->push_timed_out($failure);
     return "$what failed after 3 attempts: the remote $where could not be "
       . "reached$reason.\n$saved\n"
       . "Run 'karr sync' to retry once the remote can be reached.";
@@ -621,7 +654,12 @@ sub _pull_after_stale_push {
     my %said = map { $_ => 1 } @left;
     my @still = App::karr::CloneState->short_ref_names(
         { map { $_ => $unpublished->{$_} } grep { !$said{$_} } keys %{ $unpublished || {} } } );
-    my $saved = @still ? App::karr::CloneState->saved_here_line(@still) . "\n" : '';
+    # The stale push was an answer. The one just made for the log may have
+    # ended without any, and then nobody knows where the log is (k422).
+    my $line = App::karr::CloneState->push_unanswered(
+        $git->can('push_failure') ? $git->push_failure : undef )
+        ? 'unanswered_here_line' : 'saved_here_line';
+    my $saved = @still ? App::karr::CloneState->$line(@still) . "\n" : '';
     App::karr::CloneState->mark_reported;
 
     my ( $published, $again ) = (

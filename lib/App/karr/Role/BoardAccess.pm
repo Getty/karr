@@ -5,6 +5,7 @@ our $VERSION = '0.701';
 use Moo::Role;
 use App::karr::Role::CliArgs;
 use App::karr::ActivityLog;
+use App::karr::CloneState;
 
 with 'App::karr::Role::BoardDiscovery';
 with 'App::karr::Role::SyncLifecycle';
@@ -363,11 +364,19 @@ each changed card marked C<(saved in this clone, not on the remote)>, before
 the push failure ends the command with exit C<1>. C<--json> prints its payload
 too: the change exists, in this clone, and the exit code says the rest.
 
+Where the push ended without an answer from the remote -- it was not reached,
+the connection ended, the transport timeout ran out
+(L<App::karr::CloneState/push_unanswered>) -- nobody has measured that the
+change is not there: a push can land and lose its reply. The mark is
+C<(saved in this clone, may or may not be on the remote)> then.
+
 =item * The push failed, but landed all the cards this command changed (one that
 is not atomic can): the outcome as always, before the push failure ends the
 command with exit C<1>. When it landed some of them and the others stay in this
 clone, every changed card is marked C<(not everything this command changed is
-on the remote)>, and the push failure names the ones that are not.
+on the remote)>, and the push failure names the ones that are not -- or, after
+a push that ended without an answer, C<(not everything this command changed is
+known to be on the remote)>.
 
 =item * The push took the change back -- write access denied, or another
 clone changed the same refs first: no outcome at all, because there is none;
@@ -405,9 +414,16 @@ sub sync_after_and_report {
         $report->('');
     }
     elsif ( !$taken_back ) {
-        $report->( $landed
-            ? ' (not everything this command changed is on the remote)'
-            : ' (saved in this clone, not on the remote)' );
+        # Where the remote gave no answer, "not on the remote" is a claim
+        # nobody measured: the push may have landed all the same (k422).
+        my $unknown = App::karr::CloneState->push_unanswered(
+            $git->can('push_failure') ? $git->push_failure : undef );
+        $report->(
+              $landed && $unknown
+            ? ' (not everything this command changed is known to be on the remote)'
+            : $landed  ? ' (not everything this command changed is on the remote)'
+            : $unknown ? ' (saved in this clone, may or may not be on the remote)'
+            :            ' (saved in this clone, not on the remote)' );
     }
     die $err;
 }
@@ -423,8 +439,10 @@ sub sync_after_and_report {
 L<App::karr::Role::SyncLifecycle/sync_after>, then the command's outcome
 (see above). The callback prints it and is handed the note to put after each
 changed card: C<''> after a push that landed, C<' (saved in this clone, not on
-the remote)'> after one that failed with the change kept here, or the note for
-a part of it (see above). It is not called when the push took the change back.
+the remote)'> after one that failed with the change kept here -- C<' (saved in
+this clone, may or may not be on the remote)'> when it ended without an answer
+-- or the note for a part of it (see above). It is not called when the push
+took the change back.
 A failed push is re-raised after the callback, so the exit code and the push
 failure stay what C<sync_after> made them.
 

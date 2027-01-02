@@ -67,7 +67,7 @@ sub card_file {
 # What the command itself says on STDERR. The lasting warning about changes not
 # yet on the remote (k333) follows every command of such a clone and is not it.
 sub stderr_lines {
-    return [ grep { length && !/\Akarr: changes still not on the remote / }
+    return [ grep { length && !/\Akarr: changes (?:still not|that may not be) on the remote / }
         split /\n/, $_[0]{stderr} ];
 }
 

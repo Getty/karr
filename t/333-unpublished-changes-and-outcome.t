@@ -14,8 +14,10 @@ use JSON::MaybeXS ();
 # behind.
 #
 #  - unreachable remote: three attempts, the change stays in the clone, the
-#    success line carries "saved in this clone, not on the remote", and every
-#    later command warns (C3) until a `karr sync` lands;
+#    success line carries "saved in this clone, may or may not be on the
+#    remote" (k422: a push without an answer may have landed at an earlier
+#    attempt; nobody measured that it did not), and every later command warns
+#    (C3) until a `karr sync` lands;
 #  - writing commands print their outcome only AFTER the push
 #    (sync_after_and_report): a denial takes the change back and leaves no
 #    success line, an unreachable remote keeps it with the note.
@@ -25,7 +27,7 @@ use JSON::MaybeXS ();
 # change, a warning only the failing command prints, or one that is on STDOUT.
 
 my $json = JSON::MaybeXS->new->canonical;
-my $C3_UNPUB = qr/^karr: changes still not on the remote 'origin': (?<what>[^.]*?)\. Last push: remote unreachable \(\d{4}-\d\d-\d\dT\S+\)\. Run 'karr sync' once the remote can be reached\.$/m;
+my $C3_UNPUB = qr/^karr: changes that may not be on the remote 'origin': (?<what>[^.]*?)\. Last push: remote unreachable \(\d{4}-\d\d-\d\dT\S+\)\. Run 'karr sync' once the remote can be reached\.$/m;
 
 subtest 'unreachable: three attempts, the change stays, the number is printed, later commands warn until sync lands' => sub {
     my $s = new_scene();
@@ -40,12 +42,12 @@ subtest 'unreachable: three attempts, the change stays, the number is printed, l
     like $r->{stderr}, qr/Push retry 3 of 3/, 'both of them';
     like $r->{stderr}, qr/^Push failed after 3 attempts: the remote 'origin' \(\Q$url\E\) could not be reached \(.+\)\.$/m,
         'the verdict names the remote, its push URL and that it could not be reached';
-    like $r->{stderr}, qr/^Saved in this clone, not on the remote: #1, log, next-id\. Other clones do not see this yet and can hand out the same card number\.$/m,
+    like $r->{stderr}, qr/^Saved in this clone, may or may not be on the remote: #1, log, next-id\. Other clones may not see this yet and may hand out the same card number\.$/m,
         'what is only here, and what that risks';
     like $r->{stderr}, qr/^Run 'karr sync' to retry once the remote can be reached\.$/m, 'and the retry advice, which is right for this class';
     unlike $r->{stderr}, qr/Local refs are intact/, 'no reassurance';
-    like $r->{stdout}, qr/^Created task 1 \(saved in this clone, not on the remote\): offline card$/m,
-        'stdout names the new card number and says it is not on the remote';
+    like $r->{stdout}, qr/^Created task 1 \(saved in this clone, may or may not be on the remote\): offline card$/m,
+        'stdout names the new card number and says it is saved here, the remote unasked';
     is_deeply [ grep { /^karr\.readonly/ } keys %{ karr_config($s) } ], [], "unreachable is no denial: no read-only state";
     is karr_config($s)->{"karr.lastpushfailure"}, "unreachable", "the failure is remembered for the warning";
     ok !origin_has_refs( $s->{origin}, 'refs/karr/tasks/1' ), 'the card is not on the remote';
@@ -57,7 +59,7 @@ subtest 'unreachable: three attempts, the change stays, the number is printed, l
     my $what = $r->{stderr} =~ $C3_UNPUB ? $+{what} : "";
     like $what, qr/#1/, "with the card number";
     like $what, qr/next-id/, "and next-id";
-    is lines_matching( $r->{stderr}, qr/changes still not on the remote/ ), 1, 'once';
+    is lines_matching( $r->{stderr}, qr/changes that may not be on the remote/ ), 1, 'once';
     my $list = eval { $json->decode( $r->{stdout} ) };
     ok $list, 'stdout stays one parseable JSON document' or diag $r->{stdout};
     like $r->{stdout}, qr/offline card/, 'and carries the card';
@@ -105,9 +107,9 @@ subtest 'a --local-only change is reported on later commands, and a board withou
 # sync_after_and_report: edit / move / delete
 # ---------------------------------------------------------------------------
 my @cmds = (
-    [ 'edit',   [ 'edit', '1', '-a', 'a note' ],                   qr/^Updated task 1 \(saved in this clone, not on the remote\): seed 1$/m ],
-    [ 'move',   [ 'move', '2', 'in-progress', '--claim', 'z' ],    qr/^Moved task 2 \(saved in this clone, not on the remote\): .*in-progress/m ],
-    [ 'delete', [ 'delete', '3', '--yes' ],                        qr/^Deleted task 3 \(saved in this clone, not on the remote\): seed 3$/m ],
+    [ 'edit',   [ 'edit', '1', '-a', 'a note' ],                   qr/^Updated task 1 \(saved in this clone, may or may not be on the remote\): seed 1$/m ],
+    [ 'move',   [ 'move', '2', 'in-progress', '--claim', 'z' ],    qr/^Moved task 2 \(saved in this clone, may or may not be on the remote\): .*in-progress/m ],
+    [ 'delete', [ 'delete', '3', '--yes' ],                        qr/^Deleted task 3 \(saved in this clone, may or may not be on the remote\): seed 3$/m ],
 );
 
 subtest 'unreachable: edit, move and delete print their line with the note' => sub {

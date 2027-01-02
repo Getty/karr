@@ -251,7 +251,10 @@ subtest 'a card the remote cannot create a directory for: the mirror holds what 
             'and the mirror holds it';
         is_deeply $unpublished, [ sort( keys %$log_before, 'refs/karr/tasks/2/data' ) ],
             'unpublished_refs names the card and the log';
-        like $r->{stderr}, qr/^Saved in this clone, not on the remote: #2, log\. /m,
+        # The verdict is 'other', the class of a push without an answer
+        # that says where the change is, so the line claims nothing about
+        # the remote (k422) -- although this remote did answer.
+        like $r->{stderr}, qr/^Saved in this clone, may or may not be on the remote: #2, log\. /m,
             'the saved-here line names #2 and the log';
     }
     else {
@@ -261,7 +264,7 @@ subtest 'a card the remote cannot create a directory for: the mirror holds what 
         is_deeply $unpublished,
             [ sort( keys %{ log_refs($c) }, 'refs/karr/meta/next-id', 'refs/karr/tasks/2/data' ) ],
             'unpublished_refs names the card, the log and next-id';
-        like $r->{stderr}, qr/^Saved in this clone, not on the remote: #2, log, next-id\. /m,
+        like $r->{stderr}, qr/^Saved in this clone, may or may not be on the remote: #2, log, next-id\. /m,
             'the saved-here line names all three';
     }
 

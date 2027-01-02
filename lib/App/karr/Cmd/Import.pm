@@ -88,12 +88,15 @@ They are said when the push has decided, like the count. Where the push fails
 and the import stays in this clone, the count says so, the two lines follow as
 they are, and the push failure comes last:
 
-    Imported 1 task(s) from ../board into refs/karr/* (saved in this clone, not on the remote)
+    Imported 1 task(s) from ../board into refs/karr/* (saved in this clone, may or may not be on the remote)
     Deleted: task 2, task 5
     Replaced with different content: task 1
     Push failed after 3 attempts: ...
 
-C<karr sync> publishes it later. Where the push took the import back, nothing
+The note is C<(saved in this clone, not on the remote)> where the remote
+answered and did not take the push
+(L<App::karr::Role::BoardAccess/sync_after_and_report>). C<karr sync>
+publishes it later. Where the push took the import back, nothing
 was deleted or replaced, and the push failure is all that is said.
 
 =head1 AN IMPORT THAT STOPS HALF WAY

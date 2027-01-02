@@ -28,6 +28,9 @@
     - A push the remote could not commit (a leftover ref lock) is reported
       with the remote's message and stays in the clone.
 
+    - A push that got no answer says its outcome is not known ("may or may
+      not be on the remote") and names KARR_TRANSPORT_TIMEOUT after a timeout.
+
     - karr's own questions to the remote (lease check, push-access probe) run
       without the local pre-push hook.
 

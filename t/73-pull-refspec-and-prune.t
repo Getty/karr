@@ -412,8 +412,10 @@ subtest 'end to end: a failed push leaves work that the next sync keeps' => sub 
     break_push("$work/a");
 
     my $created = $karr->( 'create', 'UNPUSHED WORK' );
-    like $created->{stderr}, qr/Saved in this clone, not on the remote: .*#2/,
-        'karr says the card is saved in this clone, not on the remote';
+    # A push that ended without an answer from the remote: the line claims
+    # nothing about where the card is (k422).
+    like $created->{stderr}, qr/Saved in this clone, may or may not be on the remote: .*#2/,
+        'karr says the card is saved in this clone';
     unlike $created->{stderr}, qr/Local refs are intact/, 'and no longer reassures';
 
     my $before = $karr->( 'list', '--compact' );

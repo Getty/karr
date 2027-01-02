@@ -65,6 +65,12 @@ another reason failed -- unreachable, rejected, stale, anything else -- and
 when, so the lasting warning about B<unpublished changes> (L</warning_lines>)
 can say so without a network round trip.
 
+Whether such a change is on the remote is only known where the remote
+answered (L</push_unanswered>). A push that ended without an answer -- the
+remote not reached, the connection gone, the transport timeout -- may have
+landed all the same, and every message here says C<may or may not be on the
+remote> then, never C<not on the remote>.
+
 =head2 Git config keys
 
 All in the C<karr> section of the repository's git config:
@@ -354,6 +360,53 @@ sub last_push_failure {
     my $last = $state->last_push_failure;   # { class, reason, at } or undef
 
 The failure L</note_push_failure> recorded, until a push succeeds.
+
+=cut
+
+# The classes in which the remote answered and did not take the push: what is
+# still only in this clone is measured then. In every other class nothing
+# came back that says where the change is -- the remote was not reached at
+# the last attempt, the connection ended, the transport timeout ran out -- and
+# a push like that may have landed and lost its reply, at this attempt or at
+# one before it (k422; karr-foundation's auto-block draws the same line,
+# k517).
+my %PUSH_ANSWERED = map { $_ => 1 } qw( denied rejected stale );
+
+sub push_unanswered {
+    my ( $class, $failure ) = @_;
+    return 0 unless $failure && defined $failure->{class};
+    return $PUSH_ANSWERED{ $failure->{class} } ? 0 : 1;
+}
+
+=method push_unanswered
+
+    my $unknown = $state->push_unanswered( $git->push_failure );
+
+Whether a failed push -- L<App::karr::Git/push_failure> or
+L</last_push_failure> -- ended without an answer from the remote that says
+where the change is: every class but C<denied>, C<rejected> and C<stale>.
+After such a push nobody has measured that the change is not on the remote: it
+may have landed and lost its reply. False without a failure. A class method,
+callable on an instance as well; so is L</push_timed_out>.
+
+=cut
+
+sub push_timed_out {
+    my ( $class, $failure ) = @_;
+    return 0 unless $failure && ( $failure->{class} // '' ) eq 'unreachable';
+    my $reason = $failure->{reason} // '';
+    return $reason =~ /timed out|KARR_TRANSPORT_TIMEOUT/ ? 1 : 0;
+}
+
+=method push_timed_out
+
+    my $late = $state->push_timed_out( $git->push_failure );
+
+Whether a failed push of the class C<unreachable> is one that got no answer in
+time, by its reason: stopped at C<KARR_TRANSPORT_TIMEOUT>
+(L<App::karr::Git/push_failure>), or a connection that timed out. The class is
+the one of a remote that was not reached, and a message must not say that of a
+timeout: a slow hook on the remote has been reached.
 
 =cut
 
@@ -687,7 +740,11 @@ sub warning_lines {
 
     my @names = $self->unpublished;
     if (@names) {
-        CORE::push @lines, "karr: changes still not on the remote '$remote': "
+        # The names come from what this clone last saw on the remote, and a
+        # push that lost its reply never updated that (k422).
+        my $where = $self->push_unanswered( $self->last_push_failure )
+            ? 'that may not be on' : 'still not on';
+        CORE::push @lines, "karr: changes $where the remote '$remote': "
           . join( ', ', @names ) . '. ' . $self->_unpublished_tail($ro);
     }
     return @lines;
@@ -707,6 +764,9 @@ sub _unpublished_tail {
     my $last = $self->last_push_failure
         or return "Run 'karr sync' to publish them.";
     my $at = $last->{at} // 'unknown time';
+    # Said before "unreachable", which is its class and not what happened.
+    return "Last push: $last->{reason} ($at). Run 'karr sync' to find out and "
+      . 'to publish what is missing.' if $self->push_timed_out($last);
     return "Last push: remote unreachable ($at). Run 'karr sync' once the remote "
       . 'can be reached.' if $last->{class} eq 'unreachable';
     return "Last push: rejected by the remote ($at). Run 'karr sync' to see "
@@ -742,6 +802,15 @@ sync' once the remote can be reached.>, the same for a rejected, stale or
 otherwise failed push, a note that the clone is read-only, or C<Run 'karr
 sync' to publish them.> when no failed push was recorded (C<--local-only>, a
 clone from before this was recorded).
+
+The names are read from what this clone last saw on the remote. After a push
+that ended without an answer (L</push_unanswered>) that is not what the remote
+holds for certain -- the push may have landed and lost its reply -- so the
+line begins C<karr: changes that may not be on the remote 'origin': ...>
+instead. A push that got no answer in time (L</push_timed_out>) is named by
+its reason, not as an unreachable remote: C<Last push: the push timed out
+after 120s, the limit KARR_TRANSPORT_TIMEOUT sets (TIME). Run 'karr sync' to
+find out and to publish what is missing.>
 
 =back
 
@@ -845,7 +914,9 @@ sub failed_push {
     $class->mark_reported;
     my @names = $git->can('unpublished_refs')
         ? short_ref_names( $git->unpublished_refs($remote) ) : ();
-    return $class->saved_here_line(@names);
+    return $class->push_unanswered($failure)
+        ? $class->unanswered_here_line(@names)
+        : $class->saved_here_line(@names);
 }
 
 =method failed_push
@@ -853,8 +924,10 @@ sub failed_push {
     my $line = App::karr::CloneState->failed_push($git);
 
 After a push that failed for any reason but a denial: remembers why
-(L</note_push_failure>), sets L</reported>, and returns the
-L</saved_here_line> naming what is still only in this clone.
+(L</note_push_failure>), sets L</reported>, and returns the line naming what
+this clone holds and has not seen on the remote: L</saved_here_line> where the
+remote answered, L</unanswered_here_line> where it did not
+(L</push_unanswered>).
 
 =cut
 
@@ -876,9 +949,35 @@ sub saved_here_line {
     # Saved in this clone, not on the remote: #12, log, next-id. Other clones
     # do not see this yet and can hand out the same card number.
 
-The line every failed push ends its report with, in place of the old "Local
-refs are intact": what is in this clone and not on the remote, and what that
-risks.
+The line a failed push ends its report with when the remote answered and did
+not take the change, in place of the old "Local refs are intact": what is in
+this clone and not on the remote, and what that risks.
+
+=cut
+
+sub unanswered_here_line {
+    my ( $class, @names ) = @_;
+    return 'Saved in this clone, may or may not be on the remote.' unless @names;
+    my $line = 'Saved in this clone, may or may not be on the remote: '
+      . join( ', ', @names ) . '.';
+    my $cards   = grep { /\A#/ } @names;
+    my $counter = grep { $_ eq 'next-id' } @names;
+    $line .= ' Other clones may not see this yet'
+      . ( $counter ? ' and may hand out the same card number' : '' ) . '.'
+      if $cards || $counter;
+    return $line;
+}
+
+=method unanswered_here_line
+
+    my $line = App::karr::CloneState->unanswered_here_line(
+        '#12', 'log', 'next-id' );
+    # Saved in this clone, may or may not be on the remote: #12, log, next-id.
+    # Other clones may not see this yet and may hand out the same card number.
+
+L</saved_here_line> for a push that ended without an answer
+(L</push_unanswered>): the change is in this clone, and whether it is on the
+remote as well is not known. C<karr sync> settles it.
 
 =cut
 

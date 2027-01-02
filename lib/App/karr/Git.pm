@@ -1558,9 +1558,9 @@ use constant NEXT_ID_REF => 'refs/karr/meta/next-id';
 # situations and the ref alone cannot tell them apart: the remote deleted a
 # task (prune is right -- #49), or the ref is local work that has not been
 # pushed yet (prune destroys it). karr promises exactly the latter after a
-# failed push -- "Saved in this clone, not on the remote. ... Run 'karr sync'
-# to retry." -- so pruning on that signal alone broke the promise the sync
-# guard and the END flush (#37) exist to keep.
+# failed push -- "Saved in this clone, ... Run 'karr sync' to retry." -- so
+# pruning on that signal alone broke the promise the sync guard and the END
+# flush (#37) exist to keep.
 #
 # The mirror makes the four cases decidable. See _reconcile_with_mirror.
 use constant MIRROR_ROOT => 'refs/karr-remote';
@@ -2391,7 +2391,10 @@ instead of overwriting it.
 #                user cannot write. Pushing again changes none of that.
 #   unreachable  the remote was not reached at all: the name did not resolve,
 #                the connection was refused or timed out. The only failure a
-#                second attempt can cure.
+#                second attempt can cure. A push that got no answer in time
+#                is recorded here too (_timeout_reason), although the remote
+#                may have been reached and may have taken it (k422): the
+#                class says "try again", not where the change is.
 #
 # Everything else is 'other'. Rejected and stale are not decided from text:
 # they are what the per-ref outcome said (push_rejections, push_stale).
@@ -2519,6 +2522,19 @@ my @PUSH_UNREACHABLE = (
     [ qr/timed out/i => 'the connection timed out' ],
 );
 
+# libgit2's words for a read or a write that ran into the limit this module
+# set on its sockets (_apply_native_transport_timeouts). The connection was
+# made by then, so this is no remote that was not reached.
+my $PUSH_NATIVE_TIMEOUT = qr/could not (?:read from|write to) socket: timed out/i;
+
+# The reason of a push that ran into karr's own limit. It names the setting
+# and the limit that applied, so that every message quoting the reason does
+# (k422), and App::karr::CloneState/push_timed_out knows it by that name.
+sub _timeout_reason {
+    my ( $what, $seconds ) = @_;
+    return "$what ${seconds}s, the limit KARR_TRANSPORT_TIMEOUT sets";
+}
+
 # The message of a caught exception, without the Throwable stack trace that
 # stringifying a Git::Native::Error appends. Anything else is its own string.
 sub _error_text {
@@ -2567,6 +2583,11 @@ sub _classify_push_error {
         if blessed($err) && $err->can('is_auth') && $err->is_auth;
     # The remote was reached and answered: never unreachable.
     return ( other => PUSH_NATIVE_403_REASON ) if $text =~ $PUSH_NATIVE_403;
+    # Without a limit (KARR_TRANSPORT_TIMEOUT=0) the timeout was not karr's.
+    if ( $text =~ $PUSH_NATIVE_TIMEOUT && ( my $limit = _transport_timeout() ) ) {
+        return ( unreachable =>
+            _timeout_reason( 'the remote did not answer within', $limit ) );
+    }
     for my $rule (@PUSH_UNREACHABLE) {
         return ( unreachable => $rule->[1] ) if $text =~ $rule->[0];
     }
@@ -2741,6 +2762,17 @@ repository.
 
 The remote was not reached: the host name did not resolve, the connection was
 refused or timed out. The one class a retry can cure.
+
+A push that got no answer in time is recorded under this class as well: the
+git CLI stopped at the transport timeout (C<the push timed out after 120s, the
+limit KARR_TRANSPORT_TIMEOUT sets>), or a read on the native transport that
+ran into it (C<the remote did not answer within 120s, the limit
+KARR_TRANSPORT_TIMEOUT sets>). There the remote may well have been reached --
+a slow hook on it is enough -- and may have taken the push. So the class says
+that trying again can help, and nothing about where the change is: no message
+may read it as "not on the remote"
+(L<App::karr::CloneState/push_unanswered>,
+L<App::karr::CloneState/push_timed_out>).
 
 =item C<rejected>
 
@@ -2924,7 +2956,8 @@ sub probe_push_access {
     $detail =~ s/\s+\z//;
     $self->{_last_error} = strip_userinfo("git push --dry-run failed: $detail");
     my ( $class, $reason ) = $run->{failure} eq 'timeout'
-        ? ( unreachable => "the push timed out after $run->{timeout}s" )
+        ? ( unreachable =>
+            _timeout_reason( 'the push timed out after', $run->{timeout} ) )
         : _classify_push_error( $detail, $self->_push_context( $remote,
             rejected => _parse_push_porcelain( $run->{out} ) ) );
     $self->_note_push_failure( $remote, $class, $reason );
@@ -3540,10 +3573,10 @@ sub _push_guarded_cli {
     $detail =~ s/\s+\z//;
     my $suffix = length $detail ? ": $detail" : '';
     if ( $run->{failure} eq 'timeout' ) {
-        $self->{_last_error} = "git push timed out after $run->{timeout}s and "
-          . "was killed$suffix";
-        $self->_note_push_failure( $remote,
-            unreachable => "the push timed out after $run->{timeout}s" );
+        $self->{_last_error} = "git push timed out after $run->{timeout}s "
+          . "(KARR_TRANSPORT_TIMEOUT) and was killed$suffix";
+        $self->_note_push_failure( $remote, unreachable =>
+            _timeout_reason( 'the push timed out after', $run->{timeout} ) );
         return 0;
     }
     if ( my $sig = $run->{status} & 127 ) {
@@ -5167,9 +5200,10 @@ sub _cli_transport {
 
     if ( $run->{failure} eq 'timeout' ) {
         $self->{_last_error} = "git $verb (CLI fallback) timed out after "
-          . "$run->{timeout}s and was killed$suffix";
-        $self->_note_push_failure( $remote,
-            unreachable => "the push timed out after $run->{timeout}s" ) if $push;
+          . "$run->{timeout}s (KARR_TRANSPORT_TIMEOUT) and was killed$suffix";
+        $self->_note_push_failure( $remote, unreachable =>
+            _timeout_reason( 'the push timed out after', $run->{timeout} ) )
+            if $push;
         return 0;
     }
 

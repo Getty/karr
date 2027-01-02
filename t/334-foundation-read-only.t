@@ -186,7 +186,9 @@ sub fleet_refs {
 # The two stable parts of the board commands' push-failure text.
 sub like_push_failure {
     my ( $r, $what ) = @_;
-    like $r->{stderr}, qr/not on the remote/, "$what: STDERR says what is saved here and not on the remote"
+    # The remote was not reached, so nothing says where the refs are (k422).
+    like $r->{stderr}, qr/^Saved in this clone, may or may not be on the remote/m,
+        "$what: STDERR says what is saved here, and claims nothing about the remote"
         or diag "STDERR was: [$r->{stderr}]";
     like $r->{stderr}, qr/karr sync/, "$what: STDERR says to run karr sync";
 }

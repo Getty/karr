@@ -68,6 +68,12 @@ that is read-only for the board (L<App::karr::CloneState>) refuses this too,
 before anything is written. A push denied write access takes the write back
 and makes the clone read-only, the way a denied board push does.
 
+A push that fails for another reason leaves the ref in this clone. The message
+says C<not on the remote> where the remote answered and did not take it, and
+C<may or may not be on the remote> where the push ended without an answer --
+the remote not reached, the connection gone, the transport timeout: such a
+push can have landed (L<App::karr::CloneState/push_unanswered>).
+
 =head1 SEE ALSO
 
 L<karr>, L<App::karr>, L<App::karr::Cmd::GetRefs>,
@@ -127,9 +133,14 @@ sub execute {
     die App::karr::CloneState->denied_push( $git, take_back => 1 ) . "\n"
       if $failure && $failure->{class} eq 'denied';
     my $why = $failure && length( $failure->{reason} // '' ) ? ": $failure->{reason}" : '';
+    # Without an answer from the remote nobody knows where the ref is: the
+    # push may have landed and lost its reply (k422).
     die "Failed to push $ref$why.\n"
-      . "It is saved in this clone, not on the remote: run the command again "
-      . "once the remote takes it.\n";
+      . ( App::karr::CloneState->push_unanswered($failure)
+        ? "It is saved in this clone, may or may not be on the remote: run "
+          . "the command again once the remote answers.\n"
+        : "It is saved in this clone, not on the remote: run the command again "
+          . "once the remote takes it.\n" );
   }
   $state->note_push_landed( sent => $git->push_sent ) if $state;
 
