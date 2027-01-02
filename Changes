@@ -19,11 +19,11 @@
     - A push that lands only in part keeps what landed and names the cards to
       run the command for again.
 
-    - A push whose reply was lost is no longer taken for a lost race when
-      karr pushes without the git CLI: no duplicate card, no second claim.
+    - A card or claim that reached the remote counts as published when the
+      reply was lost, also when karr pushes without the git CLI.
 
     - A push the remote could not commit (a leftover ref lock) is reported
-      with the remote's message and kept, no longer taken for a lost race.
+      with the remote's message and stays in the clone.
 
     - `karr sync` names refs whose names clash instead of blaming a lock, and
       reports a connection the remote closed instead of ending silently.
@@ -31,13 +31,13 @@
     - `karr pick` logs the claim when it is run again after a lost race.
 
     - A card whose frontmatter id differs from its ref is addressed by its
-      ref and named on STDERR: `karr delete 7` no longer removes another card.
+      ref and named on STDERR.
 
     - karr-foundation reports a command it cannot start and counts it as a
-      failed run, instead of running the later boards twice.
+      failed run.
 
     - karr-foundation chain and the coordination agent's run stop their
-      command on SIGTERM, SIGINT and SIGHUP instead of leaving it running.
+      command on SIGTERM, SIGINT and SIGHUP.
 
     - Fixed tests that failed on Windows, macOS, BSD, Solaris, slow hosts and
       git 2.51 or newer, or read the caller's environment and git config.
