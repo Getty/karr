@@ -1,0 +1,50 @@
+---
+class: standard
+completed: 2027-01-02T14:31:37Z
+created: 2027-01-02T11:03:32Z
+id: 502
+priority: low
+started: 2027-01-02T14:31:37Z
+status: done
+tags:
+- task
+- parsing
+- windows
+- stability
+title: A card with CRLF line endings is not recognised as a card
+updated: 2027-01-02T14:31:37Z
+---
+
+From the hub review of fa653ba (stability round 2027-01-02): read from the code by the reviewer, not yet reproduced here.
+
+App::karr::Task->_parse_content does not recognise a frontmatter block whose lines end in CRLF. A card edited by hand under Windows (materialize, edit in an editor that writes CRLF, import; or a ref written by another tool) is then a card that cannot be read: every command that has to read it stops with the one line k465 gives, and only karr delete takes it.
+
+The claim side of this (a fresh claim in such a card must still guard it against karr delete) is handled as a follow-up to k465. This card is about reading the card itself.
+
+To settle first, by test: what exactly happens today on import of a CRLF file and on reading a CRLF ref; what kanban-md does with such a file (the file format is meant to be compatible).
+
+Done when: a card whose frontmatter and body use CRLF reads as the same card as its LF twin (test), and what karr writes back is stated in the POD (LF, as for every card).
+
+2027-01-02 11:08 Measured while building the k465 follow-up: a card with CRLF frontmatter makes show N and list exit 1 with 'Task N cannot be read (refs/karr/tasks/N/data): Invalid task format' -- one such card stops the whole list (the k477 question). A card with LF frontmatter and a CRLF body reads normally. A UTF-8 byte order mark in front of the opening --- is the same case and belongs to this card. The claim side of both (CRLF, BOM) is handled in the k465 follow-up.
+
+2027-01-02 11:26 From the hub review of k465 (measured there): still deletable without a claim check are cards with CR-only line endings, with a blank line before the opening ---, and with a space after the opening ---. A raw CR inside a value is read by YAML as a line break ("agent<CR>a" becomes "agent a"). Rule for this card: what for_claim_check recognises as frontmatter and what this card makes readable are the same set -- decide the set once (CRLF, BOM; CR-only, leading blank line, trailing space after --- each named as in or out, with the reason) and pin it for both.
+
+What is a card is decided in one place now, Task::_parse_content, and for_claim_check reads through it, so the reader and the claim guard cannot answer differently.
+
+The set (chosen by the main session of this round, with the reasons in the comment and POD): In -- CRLF line ends in frontmatter and body (any CRs directly before an LF, or at the very end of the text), one byte order mark before the opening ---, spaces/tabs after the opening or closing ---. Out, unchanged ("Invalid task format", nothing for the claim guard) -- CR-only line ends, a blank line or any text before the opening ---, text after it, a second mark.
+
+Such a card reads as its LF twin (show, list, board, edit, import); reading writes nothing, an edit writes it back LF without the mark. Import leaves a view file that differs only in these untouched, and a ref holding such a card keeps its bytes through materialize + import; no BoardStore change was needed.
+
+Red against bc1b755: t/502-card-crlf-bom.t 35 of 52 subtests (226 assertions). Green: prove -l -j2 over t/502 t/465 t/387 t/01 t/95 t/106 t/128 t/124 t/464 t/420 t/419 t/499 t/509 t/70 t/71 t/51 t/273 t/77 -- Files=18, Tests=484, PASS. Full suite not run (reviewer).
+
+Replaced claims: t/387 (CRLF file rejected -> CR-only file rejected, with the reason), t/465 (CRLF/BOM card "Invalid task format" -> its scenes carry a single-value tags and stay unreadable for that; the claim-guard assertions are unchanged).
+
+kanban-md (5625283) accepts none of the three: it wants "---\n" as the first four bytes. karr is the more lenient reader on purpose; a CRLF card is unreadable to kanban-md until karr has written it once.
+
+Consequences, not decided here: (1) the out cases are still deleted by another agent past a live claim in their text (measured: CR-only, blank line/text/space before ---, two marks -> delete exit 0) -- the text is no card, so it is not searched for a claim; (2) karr repair on a pre-0.403 board now rewrites a non-ASCII CRLF/BOM card it used to skip (read from code, not run).
+
+Not tested: pick, move, handoff, context, metrics with such a card; karr repair on a legacy board holding one; a real Windows checkout.
+
+Drift, own card follows: a view file with ill-formed UTF-8 makes karr import print a raw Path::Tiny warning with a source location and still import.
+
+2027-01-02 14:31 Committed as 02e746d on worktree-stabilitaet-2027-01-02 (index check: 6 files, 212 tests, PASS). Drift card for the ill-formed UTF-8 view file: k528.
