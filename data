@@ -1,0 +1,26 @@
+---
+class: standard
+completed: 2027-01-02T15:22:40Z
+created: 2027-01-02T07:42:04Z
+id: 475
+priority: low
+started: 2027-01-02T15:22:40Z
+status: done
+tags:
+- tests
+- stability
+title: A test fixture that fails is a skip, and a TMPDIR inside a repository fails
+  the no-repository tests
+updated: 2027-01-02T15:22:40Z
+---
+
+Found in the stability round 2027-01-02 (lines at 8c17d39).
+
+1. A failed git init or git clone becomes a skip, so a broken fixture passes: t/129:661, t/146:279, t/285:274 and 550, t/80:505, t/186:504-507 (derived from reading).
+2. With TMPDIR inside a git repository, t/120-error-message-sweep.t fails 1 of 10 ("karr outside a git repository says so") -- run with TMPDIR inside the checkout. t/128 probably shares it.
+
+Done when: a failed fixture command fails the test (no skip_all / skip for "git init failed" or a failed clone remains), and the no-repository tests set a discovery ceiling or skip with a named reason when their temp directory is inside a repository.
+
+A failed git init or clone in t/80, t/129, t/146, t/186 and t/285 now fails the test (die) instead of skipping. Proven with a stand-in git that refuses one call: t/129 and t/186 passed with "# skip" before and fail now; the other three got the same one-line change and were not proven this way. TMPDIR inside a repository: libgit2 does not honour GIT_CEILING_DIRECTORIES (open_ext found the outer repository where git rev-parse said there was none), so no ceiling can be set; the no-repository scenes skip with "the temporary directory is inside a git repository" (new helpers inside_repo / skip_inside_repo in t/lib/TestGit.pm, asked the way karr asks). Before, with TMPDIR inside the checkout: 8 failures in t/120 (1), t/128 (1), t/57 (1), t/87 (2), t/43 (3) -- the card named only t/120 and t/128; after: Files=5, Tests=239, PASS with 8 named skips. Normal TMPDIR: t/43 57 80 87 120 128 129 146 186 285 -- Files=10, Tests=335, PASS. Replaced claim: "a failed git init/clone skips" -> "it fails"; the t/57 comment that the temp directory is never inside a repository was false and is gone. Seen by the grep and left: t/526 (_hook_refuses: a failed git init ends in its skip_all), t/13 (an unchecked git clone before an ok that fails anyway). Not tested: other files under a TMPDIR inside a repository. Drift: karr itself walks past GIT_CEILING_DIRECTORIES where git stops -- own card follows. Test files only.
+
+2027-01-02 15:22 Committed as 5721729 on worktree-stabilitaet-2027-01-02 (index check: Files=11, Tests=339, PASS). Discovery past GIT_CEILING_DIRECTORIES: k531.
