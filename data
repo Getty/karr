@@ -1,0 +1,25 @@
+---
+block_reason: 'Decision for the maintainer. Should a timed-out run count as an attempt
+  on its card instead of an outage of the agent? Recommended: yes. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:35:19Z
+id: 455
+priority: medium
+status: backlog
+tags:
+- foundation
+- decision
+title: 'Decide: a timeout or a non-zero exit without a result report is booked as
+  an agent outage'
+updated: 2027-01-02T07:35:27Z
+---
+
+Stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+An exit=N outcome without a result report (lib/App/karr/Foundation.pm:2795-2799) leads to cooldown plus record_failure for the agent (2180-2182).
+
+Scenario: one card needs longer than max_runtime. The named agent is marked failing for all its boards; after the probe the same card times out again, indefinitely. The overrun never counts as an attempt on the card, so the card is never auto-blocked.
+
+Option A (recommended): a timeout counts as an attempt on the card the run was about (towards auto-block) and not as an agent outage; only a start failure or a common error marks the agent.
+Option B: keep it; a timeout is an outage.
