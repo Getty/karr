@@ -17,7 +17,7 @@ use POSIX ();
 use Path::Tiny qw( path );
 use Time::HiRes ();
 use TestClosures qw( closures_kill_perl );
-use TestDenied qw( new_scene run refs_dump );
+use TestDenied qw( new_scene run refs_dump no_atomic );
 use App::karr::Git;
 
 # Ticket k416: a guarded push can land on the remote and lose the reply -- the
@@ -33,6 +33,10 @@ use App::karr::Git;
 #
 # Both routes are held to the same answers here: what the remote already holds
 # at the value being sent has landed, and only a third value is a lost race.
+#
+# Ticket k486: the same for a deletion. A ref this push deletes and the remote
+# no longer has is there as sent; git answers "stale info" for it as for a
+# third value, so karr has to tell the two apart itself.
 
 my $CARD1 = 'refs/karr/tasks/1/data';
 my $CARD2 = 'refs/karr/tasks/2/data';
@@ -78,6 +82,24 @@ sub edit_here {
     return $git;
 }
 
+# A counting pre-push hook in the clone: every run appends a line.
+sub counting_hook {
+    my ($s) = @_;
+    my $runs = path("$s->{work}/pre-push.runs");
+    my $hook = path("$s->{clone}/.git/hooks/pre-push");
+    $hook->parent->mkpath;
+    $hook->spew_raw("#!/bin/sh\necho run >> '$runs'\n");
+    chmod 0755, "$hook";
+    return $runs;
+}
+
+sub delete_here {
+    my ( $s, @refs ) = @_;
+    my $git = git_at( $s->{clone} );
+    $git->delete_ref($_) or die "delete $_" for @refs;
+    return $git;
+}
+
 for my $native ( 0, 1 ) {
     my $route = $native ? 'native' : 'git CLI';
     my $scene = sub {
@@ -115,22 +137,78 @@ for my $native ( 0, 1 ) {
         is_deeply $git->unpublished_refs, {}, 'nothing is left to publish';
     };
 
-    # git has no such case for a deletion: --force-with-lease holds the
-    # expectation against a ref that is gone, and the answer is stale. The
-    # native lease answers as the CLI does. What a delete whose reply was lost
-    # should come to is a question for both routes at once, and not k416's.
-    subtest "$route: a deletion the remote already has stays stale" => sub {
+    subtest "$route: a deletion the remote already has has landed" => sub {
+        local $ENV{KARR_NO_CLI_FALLBACK};
+        my $s    = $scene->();
+        my $git  = delete_here( $s, $CARD1 );
+        my $runs = counting_hook($s);
+        land_unseen( $s, $CARD1 );
+        $runs->remove;
+        is oid( $s->{origin}, $CARD1 ), undef, 'the card is gone on the origin (precondition)';
+
+        ok $git->push, 'the push succeeds' or diag $git->last_error;
+        is_deeply $git->push_stale, [], 'nothing is stale';
+        is $git->push_failure, undef, 'and no failure is recorded';
+        ok !$git->push_updated($CARD1), 'it is not an update this push made';
+        is oid( $s->{clone}, mirror($CARD1) ), undef, 'the mirror drops the card';
+        is_deeply $git->unpublished_refs, {}, 'nothing is left to publish';
+        ok !$git->has_pending_deletes, 'the tombstone is cleared';
+        is $runs->exists ? scalar( () = $runs->lines ) : 0, $native ? 0 : 1,
+            'the pre-push hook runs for the push, not for the question about the ref';
+    };
+
+    subtest "$route: a deletion the remote holds at the expected value is sent" => sub {
         local $ENV{KARR_NO_CLI_FALLBACK};
         my $s   = $scene->();
-        my $git = git_at( $s->{clone} );
-        $git->delete_ref($CARD1) or die 'delete card 1';
-        land_unseen( $s, $CARD1 );
-        is oid( $s->{origin}, $CARD1 ), undef, 'the card is gone on the origin (precondition)';
+        my $git = delete_here( $s, $CARD1 );
+
+        ok $git->push, 'the push succeeds' or diag $git->last_error;
+        is oid( $s->{origin}, $CARD1 ), undef, 'the card is deleted on the origin';
+        ok $git->push_updated($CARD1), 'by this push';
+        is_deeply $git->unpublished_refs, {}, 'nothing is left to publish';
+    };
+
+    subtest "$route: a deletion of a ref at a third value is a lost race" => sub {
+        local $ENV{KARR_NO_CLI_FALLBACK};
+        my $s     = $scene->();
+        my $git   = delete_here( $s, $CARD1 );
+        my $other = third_value( $s, $CARD1 );
 
         ok !$git->push, 'the push fails';
         is_deeply $git->push_stale, [$CARD1], 'the deletion is stale';
+        is oid( $s->{origin}, $CARD1 ), $other, "the remote keeps the other clone's version";
         is_deeply $git->unpublished_refs, { $CARD1 => 'deleted' },
-            'and stays with this clone until a pull settles it';
+            'and the deletion stays with this clone until a pull settles it';
+    };
+
+    subtest "$route: a deletion already there, beside a ref that still has to go" => sub {
+        local $ENV{KARR_NO_CLI_FALLBACK};
+        my $s   = $scene->();
+        delete_here( $s, $CARD1 );
+        my $git = edit_here( $s, $CARD2 );
+        land_unseen( $s, $CARD1 );
+
+        ok $git->push, 'the push succeeds' or diag $git->last_error;
+        is_deeply $git->push_stale, [], 'nothing is stale';
+        is oid( $s->{origin}, $CARD2 ), oid( $s->{clone}, $CARD2 ), 'the other card is sent';
+        ok $git->push_updated($CARD2),  'as an update of this push';
+        ok !$git->push_updated($CARD1), 'the deletion already there is none';
+        is_deeply $git->unpublished_refs, {}, 'nothing is left to publish';
+    };
+
+    subtest "$route: a deletion already there, beside a lost race" => sub {
+        local $ENV{KARR_NO_CLI_FALLBACK};
+        my $s   = $scene->();
+        delete_here( $s, $CARD1 );
+        my $git = edit_here( $s, $CARD2 );
+        land_unseen( $s, $CARD1 );
+        my $other = third_value( $s, $CARD2 );
+
+        ok !$git->push, 'the push fails';
+        is_deeply $git->push_stale, [$CARD2], 'only the card that lost the race is stale';
+        is oid( $s->{origin}, $CARD2 ), $other, "the remote keeps the other clone's version of it";
+        is_deeply $git->unpublished_refs, { $CARD2 => 'changed' },
+            'the deletion counts as landed';
     };
 
     subtest "$route: a third value on the remote is a lost race" => sub {
@@ -173,6 +251,25 @@ for my $native ( 0, 1 ) {
         is_deeply $git->push_stale, [], 'nothing is stale';
         ok !$git->push_updated($step), 'it is not an update this push made';
         is_deeply $git->unpublished_refs, {}, 'nothing is left to publish';
+    };
+}
+
+# A server without atomic pushes gets the CLI's push ref by ref.
+for my $other ( 0, 1 ) {
+    subtest 'git CLI, no atomic pushes: a deletion already there'
+        . ( $other ? ', beside a lost race' : '' ) => sub {
+        local $ENV{KARR_NO_CLI_FALLBACK} = '';
+        my $s = new_scene( seed => 2 );
+        no_atomic($s);
+        delete_here( $s, $CARD1 );
+        my $git = edit_here( $s, $CARD2 );
+        land_unseen( $s, $CARD1 );
+        third_value( $s, $CARD2 ) if $other;
+
+        is !!$git->push, !$other, $other ? 'the push fails' : 'the push succeeds';
+        is_deeply $git->push_stale, [ $other ? $CARD2 : () ], 'stale: the lost race alone';
+        is_deeply $git->unpublished_refs, { $other ? ( $CARD2 => 'changed' ) : () },
+            'the deletion counts as landed';
     };
 }
 
@@ -259,6 +356,7 @@ sub cards {
 }
 
 sub daemon_scene {
+    my (%opt) = @_;
     plan skip_all => 'fork is not available on this platform' unless $Config{d_fork};
     plan skip_all => 'git daemon does not accept pushes on MSWin32' if $^O eq 'MSWin32';
     plan skip_all => $TestClosures::NO_CLOSURES if closures_kill_perl();
@@ -271,7 +369,7 @@ sub daemon_scene {
     plan skip_all => 'no git daemon on a loopback port here' unless $port;
     system( 'git', '-C', $s->{clone}, 'config', 'remote.origin.url',
         "git://127.0.0.1:$port/origin.git" ) == 0 or die 'git config remote.origin.url';
-    $ENV{KARR_NO_CLI_FALLBACK} = 1;
+    $ENV{KARR_NO_CLI_FALLBACK} = $opt{cli} ? '' : 1;
     return $s;
 }
 
@@ -323,5 +421,26 @@ subtest 'native, a real receive-pack: karr pick whose reply is lost claims one c
         'the origin holds the one claim';
     settled($s);
 };
+
+for my $cli ( 0, 1 ) {
+    my $route = $cli ? 'git CLI' : 'native';
+    subtest "$route, a real receive-pack: karr delete whose reply is lost deletes the card" => sub {
+        local $ENV{KARR_NO_CLI_FALLBACK};
+        my $s = daemon_scene( cli => $cli );
+        is run( $s, qw( create One ) )->{exit}, 0, 'card 1 (precondition)';
+        lose_the_reply_for_a_card($s);
+
+        my $r = run( $s, qw( delete 1 --yes ) );
+        diag "stdout: $r->{stdout}\nstderr: $r->{stderr}" if $ENV{KARR_TEST_DIAG};
+
+        is replies_lost($s), 1, 'the deletion was committed on the origin once, and the reply lost';
+        is $r->{exit}, 0, 'karr delete exits 0' or diag $r->{stderr};
+        like $r->{stdout}, qr/^Deleted task 1\b/m, 'and says it deleted task 1';
+        unlike $r->{stderr}, qr/changed on the remote while this command ran/,
+            'it does not read its own deletion as a lost race';
+        is_deeply cards( $s->{origin} ), [], 'the origin holds no card';
+        settled($s);
+    };
+}
 
 done_testing;

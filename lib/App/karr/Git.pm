@@ -3595,6 +3595,24 @@ sub _push_guarded_cli {
         return 0;
     }
 
+    # A deletion of a ref the remote no longer has is "stale info" to git, as a
+    # third value is (k486). Such a ref has landed. Any other refusal of a
+    # ref's own is still the answer; without one, what has not landed yet goes
+    # out again.
+    my @gone = $self->_gone_deletions( $remote, $send, $expect,
+        map { $_->{ref} }
+        grep { ( $_->{reason} // '' ) =~ /stale info/i } @$rejected );
+    if (@gone) {
+        my %gone = map { $_ => 1 } @gone;
+        $rejected = [ grep { !$gone{ $_->{ref} } } @$rejected ];
+        return $self->_push_past_gone( $remote, $send, $expect, \@gone, %opt )
+            unless grep { ( $_->{reason} // '' ) !~ /atomic/i } @$rejected;
+        CORE::push @{ $self->{_push_landed} }, @gone;
+        return $self->_settle_guarded_rejections( $remote, $rejected,
+            _count_push_porcelain_accepted( $run->{out} ) + @gone
+              + ( $opt{landed} // 0 ) );
+    }
+
     unless (@$rejected) {
         # A server too old for atomic pushes says so before a single ref is
         # considered. The expectations still hold ref by ref without it.
@@ -3623,7 +3641,16 @@ sub _push_guarded_cli {
     # advertisement.
     unless ( grep { ( $_->{reason} // '' ) !~ /atomic/i } @$rejected ) {
         my $stale = $self->_stale_leases(@leased);
-        return $self->_report_stale( $remote, $stale ) if $stale && @$stale;
+        if ( $stale && @$stale ) {
+            my %gone = map { $_ => 1 }
+                $self->_gone_deletions( $remote, $send, $expect, @$stale );
+            my @other = grep { !$gone{$_} } @$stale;
+            return $self->_push_past_gone(
+                $remote, $send, $expect, [ sort keys %gone ], %opt )
+                unless @other;
+            CORE::push @{ $self->{_push_landed} }, sort keys %gone;
+            return $self->_report_stale( $remote, \@other );
+        }
         $self->{_last_error} = "git push failed: $detail";
         $self->_note_push_failure( $remote, $class, $reason );
         return 0;
@@ -3660,6 +3687,54 @@ sub _stale_leases {
     return \@stale;
 }
 
+# Of @refs, refused as stale, the deletions of refs the remote does not have.
+# git's refusal is the same for a ref that is gone and for one at a third value,
+# so the remote is asked once more, and only when a deletion was refused: a dry
+# run that would create each ref at the value expected of it, on the condition
+# that it does not exist. git reports a new ref ('*') for one that is gone and
+# "stale info" for one the remote still has. It goes where the push went (the
+# push URL, which `git ls-remote` would not ask), sends nothing and, like
+# _stale_leases, runs no pre-push hook. Without an answer nothing is gone.
+sub _gone_deletions {
+    my ( $self, $remote, $send, $expect, @refs ) = @_;
+    @refs = grep { !defined $send->{$_} } @refs;
+    return unless @refs;
+    my $run = $self->_run_git( 'push', '--dry-run', '--no-verify', '--porcelain',
+        map( { "--force-with-lease=$_:" } @refs ),
+        $remote,
+        map( { "$expect->{$_}:$_" } @refs ),
+    );
+    return if $run->{failure} ne '' || $run->{status} & 127;
+    # One line per ref and push URL; all of them have to say new.
+    my %flags;
+    for my $line ( split /\n/, $run->{out} ) {
+        $flags{$2}{$1} = 1 if $line =~ /\A([ +\-*=!])\t[^\t]*:([^:\t]*)\t/;
+    }
+    return grep { join( '', keys %{ $flags{$_} || {} } ) eq '*' } @refs;
+}
+
+# The rest of a guarded CLI push that failed over deletions already there,
+# @$gone: what is neither one of them nor landed by the failed attempt. The
+# arguments and %opt are those of that attempt.
+sub _push_past_gone {
+    my ( $self, $remote, $send, $expect, $gone, %opt ) = @_;
+    my %done = map { $_ => 1 } @$gone, @{ $self->{_push_landed} };
+    my %rest = map { $_ => $send->{$_} } grep { !$done{$_} } keys %$send;
+    my @updated = @{ $self->{_push_updated} };
+    $self->{_push_landed}  = [];
+    $self->{_push_updated} = [];
+    my $ok = %rest
+        ? $self->_push_guarded_cli( $remote, \%rest, $expect, %opt,
+            landed => ( $opt{landed} // 0 ) + keys %done )
+        : 1;
+    # Too late for the native route: it would send what already landed.
+    $ok = 0 if $ok eq 'unavailable';
+    $self->{_push_updated} = [ @updated, @{ $self->{_push_updated} } ];
+    $self->{_push_landed}  = [ sort keys %done, @{ $self->{_push_landed} } ]
+        unless $ok;
+    return $ok;
+}
+
 # Without the CLI the expectations are checked in the push's negotiation
 # callback (k366): libgit2 calls it once the remote has advertised its refs
 # and before anything is sent, with one update per ref and the remote's
@@ -3669,16 +3744,15 @@ sub _stale_leases {
 # the CLI's --force-with-lease refusal. Over the smart protocol the update then
 # carries that same old value, which receive-pack checks once more as it writes.
 #
-# A ref the remote already holds at the value being sent is up to date, whatever
-# was expected of it, as it is for --force-with-lease (k416): a push that landed
+# A ref the remote already holds at the value being sent -- for a deletion, not
+# at all -- is up to date, whatever was expected of it (k416, k486): a push that landed
 # and lost its reply -- a connection dropped after the write, an answer slower
 # than the timeout -- leaves the mirror where it was, and the next attempt must
 # not read its own work as another clone's. Such a ref has landed and is not
 # sent: libgit2 would send it as an update to the same value, which the remote
 # reports as written (push_updated) and runs its hooks for. The callback cannot
 # take a ref out of the push, so it stops the push, and what is left goes out
-# in a push of its own. A deletion of a ref that is gone stays stale, as
-# --force-with-lease has it.
+# in a push of its own.
 sub _push_guarded_native {
     my ( $self, $remote, $send, $expect, $landed ) = @_;
 
@@ -3688,7 +3762,7 @@ sub _push_guarded_native {
         for my $update (@_) {
             my $ref = $update->{dst_refname};
             next unless exists $expect->{$ref};
-            if ( defined $send->{$ref} && _same_oid( $update->{src}, $send->{$ref} ) ) {
+            if ( _same_oid( $update->{src}, $send->{$ref} ) ) {
                 CORE::push @held, $ref;
             }
             elsif ( !_same_oid( $update->{src}, $expect->{$ref} ) ) {
@@ -3859,8 +3933,9 @@ so the record outlives the process that made the deletion). Each of them goes
 out on a condition: the remote must still hold what the mirror says it held,
 and a ref the mirror does not have must not exist there at all, so a new card
 is created and never written over somebody else's. A ref the remote already
-holds exactly as this clone sends it has landed, whatever the mirror says: that
-is what a push leaves whose reply was lost. When a condition fails
+holds exactly as this clone sends it -- or, for a deletion, no longer holds at
+all -- has landed, whatever the mirror says: that is what a push leaves whose
+reply was lost. When a condition fails
 L</push_stale> names the refs; on a non-atomic route other refs may land; when the far side refuses a
 ref outright, L</push_rejections> does. The mirror follows what the push
 published. It does I<not> prune -- a ref on the remote that this clone has
@@ -3889,6 +3964,11 @@ C<git-receive-pack> -- alike. The remote is then asked, with a dry run of the
 same push, which conditions it no longer meets. Those refs are L</push_stale>;
 with none, the push failed for the reason the remote gave, which is in
 L</last_error>, and is neither stale nor a rejection.
+
+git calls a deletion C<stale info> both when the remote has another value and
+when the ref is gone. Only then the remote is asked once more, with a dry run
+that would create the ref where it is absent; a gone one has landed, and what
+else the push carried goes out again.
 
 C<< force => 1 >> is the board push as it was before: every local board ref
 under the forced refspec C<+refs/karr/*:refs/karr/*>, whatever the remote

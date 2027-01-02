@@ -19,8 +19,8 @@
     - A push that lands only in part keeps what landed and names the cards to
       run the command for again.
 
-    - A card or claim that reached the remote counts as published when the
-      reply was lost, also when karr pushes without the git CLI.
+    - A card, claim or deletion that reached the remote counts as published
+      when the reply was lost, also when karr pushes without the git CLI.
 
     - A push the remote could not commit (a leftover ref lock) is reported
       with the remote's message and stays in the clone.
