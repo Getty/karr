@@ -1,0 +1,22 @@
+---
+block_reason: 'Decision for the maintainer (restructuring, after 0.701). One verdict-to-bookkeeping
+  function for drain and chain executor? Recommended: yes. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:37:50Z
+id: 463
+priority: low
+status: backlog
+tags:
+- structure
+- foundation
+- decision
+title: 'Decide (structure): one function from run verdict to bookkeeping in karr-foundation'
+updated: 2027-01-02T07:37:57Z
+---
+
+Stability round 2027-01-02 (lines at 8c17d39).
+
+What a run's outcome does to cooldown, agent availability, attempts and a chain step is decided inline at lib/App/karr/Foundation.pm:2180-2210 and again, differently, in the executor's mapping at lib/App/karr/Foundation/Executor.pm:756-766. Three findings of this round come from there: a timeout booked as an agent outage, outcomes that ran nothing ending a cooldown, and a shell step losing its error.
+
+Cut: one function takes the verdict and returns the bookkeeping (cooldown, agent record, attempt, step state), used by the drain and by the executor. About 100 lines. Seam tests today: t/31, t/188, t/202.
