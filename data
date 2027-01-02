@@ -1,0 +1,24 @@
+---
+class: standard
+completed: 2027-01-02T15:01:32Z
+created: 2027-01-02T07:41:57Z
+id: 474
+priority: medium
+started: 2027-01-02T15:01:32Z
+status: done
+tags:
+- tests
+- stability
+title: t/216 needs bash and 'cp -a'; it skips only on MSWin32
+updated: 2027-01-02T15:01:32Z
+---
+
+Found in the stability round 2027-01-02, derived from reading (lines at 8c17d39).
+
+ex/setup.sh:1 and every ex/bin/*.sh are bash scripts, t/216-ex-sandbox.t:299 runs "bash -n", and t/216:200 copies with "cp -a", which POSIX and Solaris cp do not have. The file skips only on MSWin32 (t/216:6). A smoker without bash on PATH fails it.
+
+Done when: t/216 skips with a named reason when no bash is on PATH, and no "cp -a" remains (copy with File::Copy::Recursive-free perl or "cp -R -p"); checked by running the file with a PATH that has no bash.
+
+t/216 skips with a named reason when bash is not on PATH (TestShell::find_exe), and copies with cp -R -p instead of cp -a. Checked with a PATH that holds only perl, prove, git, cp, sh, env and uname: before "open3: exec of bash ... failed", FAIL; after "skipped: bash is not on PATH; the ex/ sandbox is made of bash scripts". With the normal PATH it passes. Not tested on a POSIX or Solaris cp. Test file only.
+
+2027-01-02 15:01 Committed as e1dc6ae on worktree-stabilitaet-2027-01-02 (index check: Files=5, Tests=161, PASS).
