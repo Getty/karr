@@ -1,7 +1,11 @@
 {{$NEXT}}
 
-    - Requires Git::Native 0.008, MooX::Cmd 1.003 (installs without
-      MooX::ConfigFromFile) and Cpanel::JSON::XS 4.38.
+    - Requires Git::Native 0.008, Git::Libgit2 0.010, Alien::Libgit2 0.005,
+      MooX::Cmd 1.003 (installs without MooX::ConfigFromFile) and
+      Cpanel::JSON::XS 4.38.
+
+    - The standalone programs and the Docker image carry libgit2 1.9.8, a
+      security release.
 
     - Whole-card `--json` always gives `id`, `parent` and `depends_on` as
       numbers.

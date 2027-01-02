@@ -59,8 +59,8 @@ disable the fallback and surface native transport failures directly.
 
 Git's own URL rewriting is not part of that list, though this paragraph
 listed it for a long time. libgit2 applies C<< url.<base>.insteadOf >>
-itself, and C<pushInsteadOf> alongside it -- on the 1.9.3 that
-L<Alien::Libgit2> carries, a fetch goes where the first rule points and a
+itself, and C<pushInsteadOf> alongside it -- measured on libgit2
+1.9.3, a fetch goes where the first rule points and a
 push where the second does. That was settled by aiming the two rules at two
 different repositories and reading back which one each end had reached,
 because a rewrite is easy to measure wrongly: a rule pointing at a path that
@@ -90,7 +90,8 @@ same setting bounds the native transport, as libgit2's per-read/write network
 timeout -- one knob for both routes. It reaches every transport libgit2
 speaks, C<ssh://> included: those reads go through libssh2, which used to
 retry past the socket timeout, and the C<Alien::Libgit2> this distribution
-requires carries the libgit2 1.9.3 that stopped it (#174). The two bounds are
+requires carries a libgit2 no older than 1.9.3, the release that stopped it
+(#174). The two bounds are
 not the same shape, though -- the CLI's is the whole run's wall clock,
 libgit2's is one read or write -- so nothing that finishes under the CLI rule
 can fail under the native one. L</remote_has_board> narrows both: it runs
@@ -3073,7 +3074,7 @@ sub _is_local_url {
 # rather than the URL it was handed for the push. So a remote whose push URL
 # resolves to a local path different from its fetch URL connects to the push
 # URL, and then puts the objects and the refs in the fetch URL's repository and
-# reports success. Measured on the 1.9.3 Alien::Libgit2 carries, in both shapes
+# reports success. Measured on libgit2 1.9.3, in both shapes
 # that produce a distinct push URL -- remote.<name>.pushurl and
 # url.<base>.pushInsteadOf -- by reading back which of two bare repositories
 # had actually received refs/karr/*. That is a published board that never

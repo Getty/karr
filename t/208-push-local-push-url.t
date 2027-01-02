@@ -38,8 +38,8 @@ use App::karr::Git;
 # CLI fallback never ran, and the mirror update behind the push then recorded
 # the remote as holding refs it had never received.
 #
-# Both shapes that produce a distinct push URL were measured to do this on the
-# libgit2 1.9.3 Alien::Libgit2 carries -- an explicit remote.<name>.pushurl and
+# Both shapes that produce a distinct push URL were measured to do this on
+# libgit2 1.9.3 -- an explicit remote.<name>.pushurl and
 # url.<base>.pushInsteadOf -- while git 2.47.3 landed at the push URL in every
 # one of them.
 #

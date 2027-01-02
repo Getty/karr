@@ -8,7 +8,9 @@ requires 'perl', '5.020';
 # so KARR_TRANSPORT_TIMEOUT cannot bound it either (#174, fixed upstream by
 # libgit2 PR #7165). Since 0.002 the pkg-config floor is 1.9.3, so a
 # distribution lib below the fix falls through to the bundled source build.
-requires 'Alien::Libgit2', '0.004';
+# 0.005 bundles libgit2 1.9.8, a security release, and does not pick a system
+# libgit2 2.x.
+requires 'Alien::Libgit2', '0.005';
 requires 'Carp';
 # Not used directly -- JSON::MaybeXS only picks it when it is installed. 4.38
 # is the version JSON::MaybeXS itself asks for on perl 5.36+.
@@ -18,7 +20,7 @@ requires 'Encode';
 requires 'Exporter';
 requires 'Fcntl';
 requires 'File::ShareDir';
-requires 'Git::Libgit2', '0.009';
+requires 'Git::Libgit2', '0.010';
 requires 'Git::Native', '0.008';
 requires 'IO::Handle';
 requires 'IO::Select';
