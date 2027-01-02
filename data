@@ -1,0 +1,19 @@
+---
+class: standard
+created: 2027-01-02T07:42:11Z
+id: 476
+priority: medium
+status: todo
+tags:
+- tests
+- transport
+- stability
+title: 'No test runs one scene over both transports: add a native/CLI parity matrix'
+updated: 2027-01-02T07:42:11Z
+---
+
+Found in the stability round 2027-01-02 (lines at 8c17d39).
+
+The native route (libgit2) and the git CLI implement fetch, guarded push, forced push and the board probe separately, with the lease semantics written twice. Two findings of this round are parity defects (landed work read as stale on the native route only; hooks of a local-path remote skipped on the native route only). t/410 is the only file that runs both routes over one scene.
+
+Done when: one test file runs the same scene matrix -- clean push, lost race on one ref, denied remote, refusing hook, deletion, retry after a push that already landed -- once with the CLI and once with KARR_NO_CLI_FALLBACK=1 and asserts the same class, exit code and remote state for both; differences that are known and carded are marked TODO with the card id.
