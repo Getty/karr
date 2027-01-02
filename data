@@ -1,0 +1,28 @@
+---
+block_reason: 'Question: import --json -- keep the array and leave the two lines on
+  STDERR, or make the payload an object with tasks, deleted and replaced? One word:
+  array or object. Recommendation: array (nothing breaks; the activity log already
+  records each card).'
+blocked: true
+class: standard
+created: 2027-01-02T10:54:17Z
+id: 498
+priority: low
+status: todo
+tags:
+- import
+- json
+- stability
+title: 'Decide: should import --json carry the deleted and replaced cards in its payload?'
+updated: 2027-01-02T10:54:24Z
+---
+
+From k419 (stability round 2027-01-02).
+
+karr import --json prints an array of the imported cards on STDOUT. Since k419 import names the cards it deleted and the cards it replaced with different content; under --json those two lines go to STDERR, because an array has no key for them. A script that reads only the JSON does not learn what the import took off the board.
+
+Two defensible shapes:
+- array: the payload stays the array it is; the two lines stay on STDERR (today).
+- object: the payload becomes an object, e.g. { "tasks": [...], "deleted": [2], "replaced": [1] } -- every consumer of the array breaks once.
+
+Done when: the chosen shape is pinned in t/419 and described in the POD of Cmd/Import.pm.
