@@ -69,6 +69,9 @@
     - karr-foundation removes a board's lock file while it still holds the
       lock, so two ticks never hold one board.
 
+    - karr-foundation skips and names a board whose lock file it cannot
+      write; one it cannot remove is released and left, and the tick goes on.
+
     - karr-foundation treats a `.karr.state` that does not decode as empty and
       says so once; one it cannot read is left alone and the board skipped.
 

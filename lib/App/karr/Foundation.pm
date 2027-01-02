@@ -2225,7 +2225,16 @@ sub _process_repo {
   # file rather than on a check-then-act gap a git pull apart (#162). Failure
   # here means another foundation instance holds the board; we skip and move
   # on instead of spewing over the existing lock.
-  unless ( $self->_acquire_lock( $repo ) ) {
+  #
+  # Unless the lock file could not be written at all (k519): nobody holds
+  # that board and no later tick gets it either, so it is named and skipped
+  # the way a .karr that cannot be read is.
+  unless ( $self->_acquire_lock( $repo, problem => \$problem ) ) {
+    if ( defined $problem ) {
+      $self->_warn_broken_karr( $problem );
+      return { outcome => 'skipped',
+        reason => $self->_karr_problem_to_publish( $repo, $problem ) };
+    }
     $self->_say_verbose("skip $repo -- lock contended (another tick holds it)");
     return { outcome => 'skipped', reason => 'the board lock is contended' };
   }

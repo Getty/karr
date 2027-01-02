@@ -497,7 +497,14 @@ sub dispatch {
     return 0;
   }
 
-  unless ( $f->_acquire_lock( $hub ) ) {
+  # A hub lock that cannot be written is not a busy hub (k519): $problem names
+  # the file, and the next tick meets the same.
+  unless ( $f->_acquire_lock( $hub, problem => \$problem ) ) {
+    if ( defined $problem ) {
+      warn "karr-foundation: the coordination agent '$name' is wanted ($why) "
+         . "but not called: $problem\n";
+      return 0;
+    }
     print "the coordination agent '$name' is wanted, but the hub $hub is busy "
         . "-- the plan waits for the next tick\n";
     return 0;
@@ -505,9 +512,11 @@ sub dispatch {
 
   print "calling the coordination agent '$name' for " . scalar(@wanted)
       . " deviation(s): $why\n";
-  $f->_append_log( $hub, 'COORDINATION wanted: ' . $why );
 
+  # The hub log line is inside the catch too: a hub directory that cannot be
+  # written throws there, and the lock below has to be let go of (k519).
   my $ran = try {
+    $f->_append_log( $hub, 'COORDINATION wanted: ' . $why );
     $self->_invoke( $hub, $name, \@wanted );
   } catch {
     warn "karr-foundation: the coordination agent failed to start: "

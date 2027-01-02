@@ -124,6 +124,13 @@ sub _lock_held {
 # _release_lock closes it. Without that open fd the flock would evaporate on
 # close — flock is per-process-per-fd, not per-path.
 #
+# A file that cannot be opened for writing -- a board directory this process
+# may not write, a file of that name it may not -- is a 0 as well, and nobody
+# holds it: waiting does not end it. `problem => \$line` gets one line naming
+# the file and the system's reason, in the shape of a .karr problem
+# (App::karr::Foundation/_load_karr); the caller names the board and skips it
+# (k519).
+#
 # A flock is on the file, not on its name, and a release takes the name away
 # (_remove_held_lock). A tick that opened the file before a release and got
 # the flock after it holds a file no later tick can find: the next one creates
@@ -138,7 +145,11 @@ sub _acquire_lock {
   my $lock = $self->_lock_file( $repo );
   my $fh;
   for ( 1 .. 5 ) {
-    open( my $try, '>>', "$lock" ) or return 0;
+    my $try;
+    unless ( open( $try, '>>', "$lock" ) ) {
+      ${ $meta{problem} } = "$lock cannot be written: $!" if $meta{problem};
+      return 0;
+    }
     unless ( flock( $try, LOCK_EX | LOCK_NB ) ) {
       close $try;
       return 0;
@@ -205,6 +216,12 @@ sub _lock_fh_at_path {
 # MSWin32 cannot remove a file that is open, nor read one another handle has
 # locked: there the handle is closed first and the file removed after, as it
 # always was.
+#
+# A file that cannot be removed -- the board directory is not this process's
+# to write -- stays, and the release goes on to drop the flock: the flock is
+# the lock, and a file nobody flocks is nobody's. It is said on STDERR and
+# thrown at nobody; a release that threw took the tick of every other board
+# with it (k519).
 sub _remove_held_lock {
   my ( $self, $repo, $fh ) = @_;
   my $lock = $self->_lock_file( $repo );
@@ -212,7 +229,15 @@ sub _remove_held_lock {
   my $meta = $self->_read_lock_metadata( $repo );
   if ( ( !$meta || !defined $meta->{pid} || $meta->{pid} == $$ )
     && $self->_lock_fh_at_path( $fh, $lock ) ) {
-    $lock->remove if $lock->exists;
+    try {
+      $lock->remove if $lock->exists;
+    } catch {
+      my $why = blessed($_) && $_->isa('Path::Tiny::Error')
+        ? $_->{err} : "$_";
+      $why =~ s/\s+\z//;
+      warn "karr-foundation: cannot remove $lock: $why "
+         . "-- the lock is released, the file stays\n";
+    };
   }
   # else: the file at the path is not ours to remove -- it names another
   # process, or it is not the file we locked. Leave it; whoever holds it

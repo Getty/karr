@@ -858,8 +858,15 @@ sub _run_shell_step {
       detail => $f->_karr_problem_to_publish( $repo, $problem ) };
   }
 
-  return { state => 'pending', detail => 'the board lock is held' }
-    unless $f->_acquire_lock( $repo );
+  # A lock somebody holds is waited for. One that cannot be written is the
+  # board's own problem on this machine, named like the .karr above (k519).
+  unless ( $f->_acquire_lock( $repo, problem => \$problem ) ) {
+    return { state => 'pending', detail => 'the board lock is held' }
+      unless defined $problem;
+    $f->_warn_broken_karr($problem);
+    return { state => 'pending',
+      detail => $f->_karr_problem_to_publish( $repo, $problem ) };
+  }
 
   # Why a run that did not get as far as its command ended (k443): what the
   # runner threw -- a board log it cannot open, no pipe, no process -- or what
