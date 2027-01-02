@@ -1,0 +1,20 @@
+---
+claimed_at: 2027-01-02T06:09:08Z
+claimed_by: perl-developer
+class: standard
+completed: 2027-01-02T06:09:08Z
+created: 2027-01-02T05:43:44Z
+id: 412
+priority: high
+started: 2027-01-02T05:45:30Z
+status: done
+tags:
+- release
+- cpanfile
+title: Require Alien::Libgit2 0.005 and Git::Libgit2 0.010
+updated: 2027-01-02T06:09:08Z
+---
+
+cpanfile pins Alien::Libgit2 0.004 and Git::Libgit2 0.009; the checkouts are at 0.005 (libgit2 1.9.8, a security release; a system libgit2 2.x is kept out) and 0.010 (refuses libgit2 2.x at load time). Git::Native 0.008 already requires both, so an install gets them anyway, but karr pins both itself and the pins say less than what is tested.
+
+Done: both pins raised, the comment above the Alien::Libgit2 pin still true, the Requires entry under {{$NEXT}} names them in one short entry, the test suite passes against the checkouts.
