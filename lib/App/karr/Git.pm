@@ -4039,7 +4039,7 @@ sub _check_board_identity {
                 die "karr: could not update the mirror of '$remote' "
                   . "($slot).\n"
                   . "Another karr process is writing it, or a .lock file under "
-                  . ".git/refs/ was left behind by one that was killed.\n"
+                  . $self->_refs_dir . " was left behind by one that was killed.\n"
                   . "The pull stopped before reconciling: going on would strip "
                   . "this board's identity stamp. Clear the lock and run 'karr "
                   . "sync' again.\n";
@@ -4334,24 +4334,36 @@ sub _unreadable_refs_error {
     return $out . "Then run 'karr sync' again.\n";
 }
 
-# The loose file of $ref, as the user can open it. The refs named here are all
-# shared between work trees, so it is below the common git directory: the git
-# directory itself, except in a linked work tree, whose `commondir` file points
-# there. Relative to the work tree root when it lies inside and karr was not run
+# Where refs live, as the user can open it: @below under the common git
+# directory. That is the git directory itself, except in a linked work tree,
+# whose `commondir` file points there. Relative to the work tree root (to the
+# git directory of a bare repository) when it lies inside and karr was not run
 # from further down; absolute otherwise.
-sub _ref_file {
-    my ( $self, $ref ) = @_;
+sub _common_git_path {
+    my ( $self, @below ) = @_;
     my $dir     = path( $self->_repo->gitdir );
     my $pointer = $dir->child('commondir');
     if ( $pointer->is_file ) {
         ( my $to = $pointer->slurp_raw ) =~ s/[\r\n]+\z//;
         $dir = path($to)->is_absolute ? path($to) : $dir->child($to);
     }
-    my $file = $dir->realpath->child( to_octets($ref) );
+    my $file = $dir->realpath->child( map { to_octets($_) } @below );
     my $rel  = $self->_relative_to_root($file);
     my $cwd  = $self->_relative_to_root( Path::Tiny->cwd );
     $rel = undef if defined $cwd && $cwd ne '.';
     return from_octets( $rel // $file->stringify );
+}
+
+# The loose file of $ref; the refs named here are all shared between work trees.
+sub _ref_file {
+    my ( $self, $ref ) = @_;
+    return $self->_common_git_path($ref);
+}
+
+# The directory the lock files of those refs lie under.
+sub _refs_dir {
+    my ($self) = @_;
+    return $self->_common_git_path('refs') . '/';
 }
 
 # The invariant the whole reconciliation rests on: the mirror may only claim
@@ -4401,7 +4413,7 @@ sub _unapplied_refs_error {
     my $those = @$refs == 1 ? 'that ref' : 'those refs';
     return "karr: could not apply the remote's version of $names.\n"
       . "Another karr process is writing $those, or a .lock file under "
-      . ".git/refs/ was left behind by one that was killed.\n"
+      . $self->_refs_dir . " was left behind by one that was killed.\n"
       . "The pull stopped there and nothing was pushed: this clone still "
       . "holds the older version of $those, and pushing it would overwrite "
       . "the remote's.\n"
@@ -4435,8 +4447,8 @@ sub _clashing_refs_error {
           . ". Git cannot store both: no ref can lie below another one.\n";
     }
     $out .= "Another karr process is writing " . join( ', ', @$locked )
-      . ", or a .lock file under .git/refs/ was left behind by one that was "
-      . "killed.\n" if @$locked;
+      . ", or a .lock file under " . $self->_refs_dir
+      . " was left behind by one that was killed.\n" if @$locked;
     return $out
       . "The pull stopped there and nothing was pushed. It will stop there "
       . "again until one of the two is deleted.\n"

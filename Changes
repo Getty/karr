@@ -28,6 +28,9 @@
     - A pull that meets a ref file left empty or cut short stops and names it;
       nothing is reconciled or pushed.
 
+    - The refusals of a stopped pull name ref files and the refs directory by
+      the path that exists, also in a linked worktree or a bare repository.
+
     - `karr sync` names refs whose names clash instead of blaming a lock, and
       reports a connection the remote closed instead of ending silently.
 
