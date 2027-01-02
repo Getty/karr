@@ -1,0 +1,19 @@
+---
+class: standard
+created: 2027-01-02T09:19:44Z
+id: 492
+priority: low
+status: todo
+tags:
+- foundation
+- stability
+title: 'karr-foundation: a start failure in a repository that is gone is not booked
+  as a failed run'
+updated: 2027-01-02T09:19:44Z
+---
+
+Hint from the hub review of k439 (stability round 2027-01-02), derived from code only.
+
+lib/App/karr/Foundation/Runner.pm writes "START-FAILED ..." to .karr.log after reaping a child that could not start its command. When the reason is that the repository directory is gone, _append_log dies there (the log lives in the repository), so the run ends through the exception and is not booked with the child's exit 127.
+
+Done when: a command that cannot be started because its repository directory is gone is reported on STDERR and booked like any other failed start, and a test pins it -- or the test shows the existing path already books it, and the card closes with that test.
