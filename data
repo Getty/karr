@@ -1,0 +1,27 @@
+---
+block_reason: 'Question for Getty (one word: yes or no): should the activity log entry
+  of a command that takes over an expired claim also name the previous holder? It
+  changes the form of the log entry for every command and what karr log --json gives.
+  Recommendation: yes, as an added field, after the stability release.'
+blocked: true
+class: standard
+created: 2027-01-02T13:48:25Z
+id: 525
+priority: low
+status: todo
+tags:
+- log
+- claims
+- decide
+- stability
+title: 'Decide: the activity log does not say whose expired claim a command took over'
+updated: 2027-01-02T13:48:42Z
+---
+
+Found while fixing k466 (stability round 2027-01-02).
+
+A command that takes over an expired claim (pick, move, edit, handoff, archive, delete) names the previous holder on STDERR and under --json (expired_claim). The activity log entry names the caller, the action and the status only: "pick me 6 todo". Once the terminal is gone, nothing on the board says who held the card before.
+
+Not built: naming the previous holder in the log is a new form of the log entry for every command, and every reader of karr log --json sees it.
+
+Done when: decided; if yes, a follow-up card carries the build.
