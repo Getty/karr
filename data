@@ -1,0 +1,36 @@
+---
+claimed_at: 2027-01-02T08:55:39Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T08:55:52Z
+created: 2027-01-02T07:24:29Z
+id: 417
+priority: high
+started: 2027-01-02T08:55:52Z
+status: done
+tags:
+- push
+- stability
+title: A remote ref transaction that failed without any stale ref is reported as 'another
+  clone changed the board'
+updated: 2027-01-02T08:55:52Z
+---
+
+Found in the stability round 2027-01-02, reproduced on the CLI route under LC_ALL=C (lines at 8c17d39).
+
+When every refused ref of a guarded push is collateral ("atomic transaction failed"), _settle_guarded_rejections reports them all as stale (lib/App/karr/Git.pm:3635-3663). k347 and k333 each carved one cause out of this by message text; the default is still stale.
+
+Repro: an empty refs/karr/meta/next-id.lock in the remote repository (what a killed receive-pack leaves), nothing else changed.
+- create Probe: "task 2 changed on the remote...", then task 3, then task 4, then "The board kept changing underneath this command... Run it again once the board is quieter." next-id is 5 here and 2 on the remote.
+- move 1 todo: "task 1 changed on the remote while this command ran. Nothing this command wrote was published, and it was taken back here"; the card is back in backlog.
+The remote's own line ("cannot lock ref ... File exists") is never shown.
+
+From then on every write from every clone is taken back or re-run with the advice to wait, until someone removes a file karr never names.
+
+Done when: in that scene karr shows the remote's message, keeps the change in the clone (as for any other refused push), does not run the command again and does not say the board changed on the remote; a regression test pins it. A genuinely lost race still reads as stale.
+
+2027-01-02 08:53 Fixed in the classification of the guarded CLI push (lib/App/karr/Git.pm, _push_guarded_cli; new helper _stale_leases). When every refused ref of an --atomic push is collateral ('atomic transaction failed'), karr no longer defaults to stale: it asks the remote with a dry run of the same leased push (git push --dry-run --porcelain --force-with-lease=..., no --atomic; sends nothing, runs no hook) which leases the fresh advertisement no longer meets. Those refs, and only those, are reported stale. With none (or no answer) the push is the existing class 'other' with git's text as last_error: the remote's 'cannot lock ref ... .lock: File exists' line is shown, the push goes its three attempts, the change stays in the clone ('Push failed after 3 attempts' / 'Saved in this clone, not on the remote'), the command is not run again. Evidence is git's per-ref lease verdict by object id, not the remote's wording. Not class 'rejected': that one prints per-ref reasons (here 'atomic transaction failed' three times, without the remote's line) and is final on the first attempt, which would end a command over a lock that a live concurrent push holds for a moment. The k333 (denied) and k347 (directory create) text carve-outs stay: k333 decides denied vs other, a different question; k347 is subsumed in outcome but still saves the extra connection. Native route: was already right (per-ref 'failed to lock file ...' is contention: three attempts, then a failed push, change kept) -- pinned, not changed. Side effect on a genuine race inside the push window: the stale message now names only the refs the remote really moved ('task 1 changed on the remote'), no longer the clone's own log ref beside it. Cost: one extra connection, only after an --atomic push the remote failed as a whole -- the same kind of question k460 asks in general; this is the collateral-only path alone, k459/k460 not pre-empted. Test: new t/417-remote-transaction-failure.t (7 subtests: create, move and Git->push on the CLI route in the lock scene, create and move on the native route, two genuine races). Red before the fix: subtests 1-3 and the naming assertion of 7. Green after: prove -l t/417-remote-transaction-failure.t = 7 tests PASS; also PASS t/337 (153), t/367 (18), t/408 (14), t/411 (12), t/390 (17), t/330 (28), t/410 (10), t/416 (14), t/418 (8), t/322 (11), t/333 (4), t/336 (9), t/78 (18), t/56 (55), t/348 (9), t/208 (12); no skips. Full suite not run (reviewer). Drift seen, not fixed: (1) CLI route without --atomic (old server) in the same lock scene lists the ref as 'failed to update ref' and never shows the remote's line naming the lock file; (2) libgit2's reason ends in 'for writing: ' with an empty tail; (3) the remote's sideband lines are printed with their trailing padding blanks.
+
+Ready for review. Changed: lib/App/karr/Git.pm; new: t/417-remote-transaction-failure.t (untracked, must be staged). Check with: prove -l t/417-remote-transaction-failure.t (7 tests PASS). Not committed, Changes not edited. Proposed subject: 'Atomic push the remote failed as a whole: ask which refs are stale instead of assuming all (k417)'.
+
+2027-01-02 08:55 Committed as e4ef7b0 on branch worktree-stabilitaet-2027-01-02 (not yet on main).
