@@ -1,0 +1,27 @@
+---
+block_reason: 'Decision for the maintainer. Must the card reach review or a terminal
+  status before a chain ticket step counts as done? Recommended: yes. Answer: yes
+  / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:34:49Z
+id: 453
+priority: high
+status: backlog
+tags:
+- foundation
+- chain
+- decision
+title: 'Decide: a chain ticket step counts as done as soon as the card changed at
+  all'
+updated: 2027-01-02T07:34:57Z
+---
+
+Stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+The executor maps the outcome "progress" to done ("the ticket moved", lib/App/karr/Foundation/Executor.pm:762-764). Any change of status or of the updated timestamp counts as moved (lib/App/karr/Foundation.pm:2917-2925), and error_max_turns is not an error (lib/App/karr/Foundation/Runner.pm:655-657).
+
+Scenario: the agent claims the card, writes one note and runs out of turns. The step is done and the dependent steps start on unfinished work.
+
+Option A (recommended): a ticket step is done only when the card reached review or a terminal status; any other change leaves the step pending for the next tick (bounded by the existing attempt limits).
+Option B: keep "any change is progress" for the step and document it.
