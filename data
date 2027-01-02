@@ -1,0 +1,22 @@
+---
+class: standard
+created: 2027-01-02T07:41:10Z
+id: 468
+priority: low
+status: todo
+tags:
+- config
+- messages
+- stability
+title: config get with a dotted key below a scalar or list dies with a raw perl error
+updated: 2027-01-02T07:41:10Z
+---
+
+Found in the stability round 2027-01-02, reproduced on a healthy board (lines at 8c17d39).
+
+lib/App/karr/Cmd/Config.pm:383:
+- config get statuses.x -> "Not a HASH reference at lib/App/karr/Cmd/Config.pm line 383."
+- config get claim_timeout.x -> "Can't use string ("1h") as a HASH ref while "strict refs" in use at ..."
+Also: config get foundation.reason on a board where it is unset prints "Unknown key: foundation.reason", exit 1, for a key that is valid.
+
+Done when: both calls print "Unknown key: ..." with no module path, and a valid key that is merely unset is answered as unset rather than unknown; tests pin the three.
