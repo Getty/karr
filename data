@@ -1,0 +1,35 @@
+---
+class: standard
+completed: 2027-01-02T16:57:55Z
+created: 2027-01-02T16:17:36Z
+id: 540
+priority: medium
+started: 2027-01-02T16:57:55Z
+status: done
+tags:
+- tests
+- stability-0.701
+title: 'Tests: t/31 still hides a run cut short on every try, and t/421 turns red
+  on a host too slow to land the push in two seconds'
+updated: 2027-01-02T16:57:55Z
+---
+
+From the coordinator's review of 8062306; test lane, before the CPAN testers see it.
+
+1. t/31-foundation-drain.t, "a max_runtime above zero still bounds the drain" (around line 973): the repetition with twice the limit still hides the fault it is there to catch. Measured: three seconds less time for every run -> "trying twice that" -> PASS. A fault that shortens every run alike always cuts the first one off, and the first run is what asks for another try (the marker `ran`, 12872fa). The reviewer's thought, not tried: choose the limit beforehand by timing the agent command once without the runner, then measure without a repetition.
+
+2. t/421-deletion-landed-before-timeout.t needs the push to reach the remote within KARR_TRANSPORT_TIMEOUT=2; on a very slow host it would be red without a fault (derived, not seen). Wanted: the scene says by itself whether the push had landed when the timeout struck (the hook's marker is there), and a run where it had not is repeated with a longer limit or skipped with that reason -- never a false red, and never a pass that proves nothing.
+
+Done when: for t/31 it is shown that the three-second fault turns the test red; for t/421 that a push which did not land in time is told apart from the product failing.
+
+Built (test writer), reviewed by the main session; tests only, nothing under lib/.
+
+t/31, "a max_runtime above zero still bounds the drain": the repeated part stays (it repeats only at the marker `ran`). New second half without a repetition: the agent command is `sleep 60`, max_runtime 4; asserted are exit 143, "TIMEOUT after Ns" in .karr.log with N >= 4, and at least 3 s on the wall clock. A slow host only makes the stop later, so nothing is repeated and nothing timed beforehand. Shown on a copy of lib/ with `$max_runtime -= 3 if $max_runtime > 0;` in Foundation/Runner.pm: FAIL ('1' >= '4' by the log, '1.1' >= '3' by the clock); the old half alone stayed green there, as the reviewer had measured. Without the fault three runs PASS, 51 tests, 27-30 s at load 12-15.
+
+t/421: a run counts as landed in time when the hook's marker was written less than the limit after karr was started. Only a run where it was not and karr says "timed out" is tried again on a fresh board: limits 2, 8, 24 s, the hook sleeps limit + 4; when 24 s was too short the subtest is skipped with that reason. A run without a timeout is not repeated and goes to the assertions. The scene sets receive.keepAlive=0 on the remote. Shown on a copy with a sleeping pre-receive hook: 3 s delay -> both routes say "had not landed when the 2s timeout struck", try again and pass; 40 s -> both routes skip with "this host is too slow for the scene". Against 8c17d39: FAIL on both routes (CLI 4 of 21, native 6 of 21). Today three runs PASS, 10 s each, no skips; t/33 20 tests PASS.
+
+Not shown: slowness from real load (only a sleep); that t/421 turns red when the product never pushes; a product fault that says "timed out" and never lands would show as a skip, not as a failure; a fault that shortens only the drain's budget (Foundation.pm) is not looked at by t/31.
+
+Finding at the product, own card: on the native route KARR_TRANSPORT_TIMEOUT does not strike while a hook runs on the remote and the limit is above 5 s (receive-pack's keepalive, the limit is per read).
+
+2027-01-02 16:57 Committed as 3db0281 (index: 3 files / 73 tests PASS twice, no skips; the retry branch of t/421 was not taken in those runs).
