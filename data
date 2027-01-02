@@ -1,0 +1,49 @@
+---
+class: standard
+completed: 2027-01-02T16:31:27Z
+created: 2027-01-02T15:24:47Z
+id: 532
+priority: high
+started: 2027-01-02T16:31:27Z
+status: done
+tags:
+- sync
+- push
+- regression
+- stability-0.701
+title: 'Two push URLs without atomic push: a card the fetch URL wrote and the second
+  URL refused as stale is created twice'
+updated: 2027-01-02T16:31:27Z
+---
+
+Regression of k526 (commit 9ddf78b), measured by the hub reviewer; against a24ac72 it got worse, in a narrow situation: a server without atomic pushes (receive.advertiseAtomic false), a remote with two push URLs, the second URL refuses a card as stale while the fetch URL has already written it.
+
+Since k526 (lib/App/karr/Git.pm, _push_guarded_cli, the new branch "if ($no_atomic)") such a ref counts as not landed at all, because not every URL took it:
+- karr create runs "on top of that" once more: the card stands twice on the fetch URL, exit 0 (one card at a24ac72).
+- karr edit says "Nothing this command wrote was published ... Run the command again" although the note is on the fetch URL (a24ac72: correctly "Updated task 2"); whoever follows the advice writes twice.
+
+The reviewer's thought, not tried: two facts instead of one -- "may go into the mirror" (every push URL took it; what k526 needs, since a pull reads the fetch URL alone) and "published somewhere" (some URL wrote it); taking back and repeating a command go by the second.
+
+Also measured there, about the URL count of k526 (_push_url_count): an empty url / pushurl value used as a reset counts too high (2 or 3 instead of 1); a URL used as the remote's name and a remote from .git/remotes count 0. Both act only after a failed push (nothing counts as landed, the refs go out again); no loop was looked for. insteadOf, pushInsteadOf and include count right.
+
+Done when: red tests first for both scenes (create: one card on the fetch URL, not two; edit: the outcome is reported, no advice to repeat), the four loss routes of t/526 stay closed (no ref refused by the fetch URL is mirrored), t/515 and t/367 keep their claims, and the count handles the empty-value reset.
+
+On the 0.701 list: k526 must not make anything worse.
+
+Built (ref worker), in review. Both scenes are closed: create leaves one card on the fetch URL ("Created task 2: mine", exit 0, after "The remote changed ... pulling that in first."), edit says "Updated task 2", the note stands once.
+
+Rule: a ref goes into the mirror only when every push URL took it (k526, unchanged). Beside that, a write of this command counts as published when, in a ref-by-ref push that ended stale, the fetch URL's own porcelain block lists it as taken -- for the journal alone (what a command takes back and runs again for), never for the mirror. The fetch URL's block is found by the text after "To", not by its place; without exactly one match the k526 behaviour stays.
+
+_push_url_count now asks "git remote get-url --push --all": an empty url/pushurl value used as a reset counts 1 (was 2 or 3), a remote from .git/remotes counts 1 (was 0). A URL used as the remote's name still counts 0 (git answers "No such remote"); not built.
+
+Red before (against 8062306): t/532-two-push-urls-fetch-took.t 5 of 7 subtests (create 7 of 11 assertions, edit 5 of 10, git-level push 3 of 12, URL count 4 of 8, the To-block subtest died on the missing method). Targeted after: 8 files / 78 tests, 8 files / 171 tests, 6 files / 83 tests, all pass, no skips. No replaced claims; the four loss routes of t/526 stay closed and the four two-URL assertions of t/529 hold.
+
+The worker's choices, open as one-word questions if wanted:
+1. FETCH (built) or ANY: published means the fetch URL took it, not "some URL wrote it" -- a card only the second URL wrote is seen by nobody who fetches, and the following pull brings the foreign card, so it has to be taken back and repeated (pinned by a subtest).
+2. STALE (built) or ALWAYS: the second fact acts only after a stale push. After a hook refusal it stays "Created task 2 (saved in this clone, not on the remote)" although the fetch URL holds the card; with ALWAYS the result line would contradict the unchanged "Saved in this clone, not on the remote: #2, log, next-id" (pinned by a subtest, turns with one line).
+
+Not tested: the To match against real ssh/https end to end (measured once by hand with git 2.47.3 and an ssh stand-in, kept as unit assertions), a block missing because of a pre-push refusal, deletions, pick, the native route, older git that does not read an empty URL value as a reset (the test has a skip for it that did not fire here).
+
+The atomic twin (k533) is not closed by this, measured: create exit 1, "The board kept changing underneath this command; it ran 3 times and published nothing", cards 2, 3 and 4 on the fetch URL; edit exit 1, "Nothing this command wrote was published", the note once on the fetch URL. On purpose: in the atomic branch only a "=" line counts as evidence since k515.
+
+2027-01-02 16:30 Committed as b4b9e93 (index run 8 files / 67 tests PASS, no skips; podcheck OK). The atomic twin stays open on k533.
