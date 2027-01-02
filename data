@@ -1,0 +1,29 @@
+---
+class: standard
+completed: 2027-01-02T11:31:26Z
+created: 2027-01-02T11:06:13Z
+id: 503
+priority: medium
+started: 2027-01-02T11:31:26Z
+status: done
+tags:
+- sync
+- hooks
+- readonly
+- stability
+title: The push-access probe runs the local pre-push hook, and a refusing hook becomes
+  the probe's answer
+updated: 2027-01-02T11:31:26Z
+---
+
+Seen while building k491 (stability round 2027-01-02): read from the code by the ref worker, plus a scratch check that a plain git push --dry-run runs the pre-push hook on git 2.47.3.
+
+probe_push_access (lib/App/karr/Git.pm) asks whether this clone may push with git push --dry-run --porcelain, without --no-verify. The local pre-push hook therefore runs for that internal question -- the probe of karr sync in a read-only clone -- and a hook that refuses (or has side effects) decides what the probe answers.
+
+k491 settled the principle for the lease dry run: an internal query of karr is not a push the user asked for and runs without the local pre-push hook; the hook runs once for every real push.
+
+Done when: the probe carries --no-verify, a test with a counting hook and with a refusing hook pins it (the probe answers what the remote says, the hook is not run), and the real push still runs the hook.
+
+2027-01-02 11:28 Done, commit-ready (not committed): lib/App/karr/Git.pm (probe_push_access dry run carries --no-verify, comment and POD), new t/503-probe-pre-push-hook.t. Outcome before: in a clone read-only after a denied push, with access back, a refusing pre-push hook made 'karr sync' exit 1 with 'could not tell whether this clone can write origin again (pre-push hook says no): it stays read-only'; a passing hook ran once for the question. Red before: the writable-remote scenes and the sync scene failed (probe undef, hook ran once). Green: prove -l t/503 t/330 t/333 t/334 t/336 t/337 t/367 t/408 t/417 t/418 t/442 t/56 t/78 t/208: 14 files, 356 tests, PASS. Native route has no probe dry run and libgit2 runs no hooks. The only other CLI dry run (_stale_leases) already has --no-verify. Changes: 0.700 had the defect; proposed line: 'karr asks whether a read-only clone may push again without running its pre-push hook, so a hook no longer keeps the clone read-only.'
+
+2027-01-02 11:31 Committed as 19f0a9e on worktree-stabilitaet-2027-01-02.
