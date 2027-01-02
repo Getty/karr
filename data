@@ -1,0 +1,28 @@
+---
+class: standard
+completed: 2027-01-02T13:08:39Z
+created: 2027-01-02T11:44:03Z
+id: 513
+priority: medium
+started: 2027-01-02T13:08:39Z
+status: done
+tags:
+- foundation
+- state
+- stability
+title: 'karr-foundation: a .karr.state that cannot be read for lack of permission
+  is treated as damaged and replaced'
+updated: 2027-01-02T13:08:39Z
+---
+
+Hint from the hub review of k446 on aba7970 (stability round 2027-01-02): derived from the code, not measured.
+
+_read_state (lib/App/karr/Foundation/State.pm) treats every failure to read the file as "empty": also a read error such as EACCES or EIO. The next write then replaces the file, and cooldown, attempt counter, hash, on_drained_hash and last_error are gone although the file was intact. A second agent cannot start because of that (the lock is .karr.lock); at most one run starts at once.
+
+A file that cannot be read is not a file that is damaged.
+
+Done when: it is measured what happens today with a .karr.state the process may not read (and whether the write that follows succeeds at all); a read error leaves the file alone and the board is skipped for the tick with a named reason, the way a broken .karr is since k444; a file that reads but does not decode stays as k446 made it; a test pins both (skip the permission case when run as root).
+
+Built, uncommitted, for review. Measured on 2e5b83f with chmod 000 on a .karr.state holding an active cooldown, attempts and last_error: "cannot read ...: Permission denied -- treated as empty", the agent ran in spite of the cooldown, the write that followed succeeded (a new file is written and renamed: new inode, mode 0664) and left only hash, last_exit and last_run. Now: a state file that is there and cannot be read (no permission, I/O error, a directory of that name) is left alone and the board is skipped the way a broken .karr is: "karr-foundation: <file> cannot be read: <errno text> -- board skipped" on STDERR, [karr-error] with the same reason in --status, karr_problem in the plan (no fork), and a ticket chain step stays pending with ".karr.state cannot be read: <errno text>", no path. A file that turns unreadable inside a tick is not written over: "cannot read <file>: <errno text> -- left as it is", once. A file that reads and does not decode is as k446 left it. A shell chain step and the coordination agent do not read .karr.state and still run. Tests: new t/513-foundation-state-read-error.t (permission case skipped as root, directory case not), 7 of 8 subtests red on 2e5b83f; t/446: the directory case now pins "left as it is" (replaced claim). Targeted run: t/446 t/513 t/444 t/516 t/442 t/484 t/168 t/188 t/31 t/30 t/202 t/33, 12 files, 307 tests, PASS. Not tested: a real EIO, a repository directory without search permission, the concurrent runner.
+
+2027-01-02 13:08 Committed as d2074de on worktree-stabilitaet-2027-01-02 (pre-commit: 4 files, 111 tests, PASS). Full suite pending at the hub reviewer on the candidate.
