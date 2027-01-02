@@ -1,0 +1,20 @@
+---
+class: standard
+created: 2027-01-02T09:19:51Z
+id: 493
+priority: low
+status: todo
+tags:
+- foundation
+- signals
+- stability
+title: 'karr-foundation: a stop signal during a native fetch or push is acted on only
+  when the call returns'
+updated: 2027-01-02T09:19:51Z
+---
+
+Hint from the hub review of k440 (stability round 2027-01-02), derived from code only.
+
+With the stop handlers installed (drain since long, chain and coordinator since k440), perl delivers SIGTERM/SIGINT/SIGHUP only between ops. A foundation that sits in a native (libgit2) fetch or push of the hub acts on the signal when that call returns -- at the latest after the transport timeout. Before k440 a chain in that state died at once (and left its command running, which was the bug).
+
+Done when: a test measures how long a SIGTERM during a blocked native transport call of chain takes to end the foundation, and either that is within the transport timeout and documented in the POD of the stop handling, or the delay is removed.
