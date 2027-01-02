@@ -1,0 +1,30 @@
+---
+class: standard
+completed: 2027-01-02T12:40:33Z
+created: 2027-01-02T10:55:50Z
+id: 499
+priority: medium
+started: 2027-01-02T12:40:33Z
+status: done
+tags:
+- import
+- stability
+title: import rewrites unchanged cards as new commits and says nothing when its push
+  fails
+updated: 2027-01-02T12:40:33Z
+---
+
+Seen while building k419 (stability round 2027-01-02), reproduced by the ref worker in a scratch clone.
+
+1. An import of an unchanged view writes every card and the config again as new commits. Nothing changes for a reader, but under --local-only the lasting warning then lists every card and the config as unpublished, and every import pushes the whole board.
+2. When the push after an import fails and the change stays in the clone, import prints nothing about its result: neither the count nor the deleted and replaced cards -- unlike the other writing commands.
+
+Done when: a card whose ref already holds what the view says is left as it is (no new commit; test: import of a fresh materialize leaves every ref oid unchanged), and an import whose push failed says what it did in this clone (test).
+
+2027-01-02 11:26 From the hub review of k419 (derived, not measured): when serialize_from dies half way, the cards changed up to then are neither logged nor named, and the SyncGuard pushes them anyway -- a deletion then reaches the remote without a trace. Belongs to this card: what import changed is logged and named before anything can push it, also when it stops half way. Raised to medium for that reason.
+
+2027-01-02 11:53 From k509: skipping the write when _card_differs says "same card" would also stop the stamps materialize invented (created/updated of a card that carries none) from reaching the ref. The legacy-encoding subtest of t/419 asserts today that the ref is rewritten; this card has to decide that case (a ref in the old encoding is rewritten by karr repair, so leaving it alone on import is defensible -- if it turns out to be a choice, ask it as one word).
+
+Built, ready for review. (1) A card the board already holds as the view has it is not written, and neither is an unchanged config; import of a fresh materialize leaves every ref oid as it was, in the clone and on the origin. A legacy-encoded ref that is the same card is left alone too: karr repair is the migration, and no reader needs the import for it. (2) A failed push: the count line with "(saved in this clone, not on the remote)", then the Deleted/Replaced lines, then the push failure; exit 1; --json keeps the array. (3) An import that stops half way names and logs what it deleted and replaced until then, before the error, and the insurance push carries the log entries. Refused before any write: unparseable card, bad or duplicate id, config that is no board config. Not knowable up front: a ref that cannot be written or deleted. Tests: t/499 (new, 6 subtests), t/419 (two subtests adapted), t/71 (one scene adapted). Red at HEAD: 4 of 5 subtests of t/499. Targeted run of 35 files, 1009 tests: all green except one assertion in t/71, whose scene was then adapted; closing run t/499, t/419, t/509, t/71: 44 tests, PASS. Not tested: the branch where the log write fails as well. Drift: skill karr-core still says import replaces existing card refs.
+
+2027-01-02 12:40 Committed as 2e5b83f on worktree-stabilitaet-2027-01-02 (pre-commit run: 5 files, 78 tests, PASS). Full suite pending at the hub reviewer on the candidate.
