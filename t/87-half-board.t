@@ -292,6 +292,7 @@ sub _run_karr { return run_karr(@_) }
 
 subtest 'init fails outside git repositories' => sub {
     my $dir = tempdir( CLEANUP => 1 );
+    TestGit::skip_inside_repo($dir);
     my $rv = _run_karr( $dir, 'init', '--name', 'No Git' );
     isnt( $rv->{exit}, 0, 'init fails outside git repos' );
     like( $rv->{stderr}, qr/git repository/i, 'stderr explains the git requirement' );
@@ -385,6 +386,7 @@ subtest 'board access discovers a ref-backed board via store' => sub {
 
 subtest 'board access fails outside git repositories' => sub {
     my $dir = tempdir( CLEANUP => 1 );
+    TestGit::skip_inside_repo($dir);
     my $ok = eval { TestBoard->new( dir => $dir )->git_root; 1 };
     ok( !$ok, 'board access dies outside git repos' );
     like( $@, qr/git repository/i, 'error mentions git repository requirement' );

@@ -72,6 +72,7 @@ my $ROOT_USER = ( $> == 0 );
 
 subtest 'karr outside a git repository says so and nothing else' => sub {
     my $nowhere = tempdir( CLEANUP => 1 );
+    TestGit::skip_inside_repo($nowhere);
     my $r = run_karr( $nowhere, 'list' );
 
     isnt $r->{exit}, 0, 'the command fails';

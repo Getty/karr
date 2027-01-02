@@ -658,7 +658,7 @@ subtest 'the MockStore double answers status_requires_claim like Config' => sub 
 subtest 'BoardStore wrappers match canonical Config on the production path' => sub {
   my $repo = tempdir( CLEANUP => 1 );
   system( 'git', 'init', '-q', $repo ) == 0
-    or plan skip_all => 'git init failed';
+    or die 'git init failed';
 
   my $git   = App::karr::Git->new( dir => $repo );
   my $store = App::karr::BoardStore->new( git => $git );

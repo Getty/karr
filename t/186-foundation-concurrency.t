@@ -501,10 +501,10 @@ subtest 'concurrent updates to agents.state do not lose one another' => sub {
 subtest 'the fleet namespace is pulled before the chain header is read' => sub {
   my $work = tempdir( CLEANUP => 1 );
   system( 'git', 'init', '-q', '--bare', "$work/origin.git" ) == 0
-    or plan skip_all => 'cannot create a bare origin';
+    or die 'cannot create a bare origin';
   for my $name ( qw( hub planner ) ) {
     system( "git clone -q '$work/origin.git' '$work/$name' 2>/dev/null" ) == 0
-      or plan skip_all => 'cannot clone';
+      or die 'cannot clone';
     system( 'git', '-C', "$work/$name", 'config', 'user.email', "$name\@karr.test" );
     system( 'git', '-C', "$work/$name", 'config', 'user.name',  $name );
   }

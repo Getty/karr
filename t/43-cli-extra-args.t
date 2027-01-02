@@ -1299,6 +1299,7 @@ subtest '--dir B backup (root-form) snapshots B, not A (RED, ticket #14)' => sub
 
 subtest 'list --dir /nonexistent (cmd-form): clean error, no fallback to A (RED, ticket #14)' => sub {
     my $bogus_parent = tempdir( CLEANUP => 1 );
+    TestGit::skip_inside_repo($bogus_parent);
     my $bogus = "$bogus_parent/does-not-exist";
 
     my $rv = _run_karr( $A, 'list', '--dir', $bogus, '--compact' );
@@ -1312,6 +1313,7 @@ subtest 'list --dir /nonexistent (cmd-form): clean error, no fallback to A (RED,
 
 subtest '--dir /nonexistent list (root-form): clean error, no silent fallback to A (RED, ticket #14)' => sub {
     my $bogus_parent = tempdir( CLEANUP => 1 );
+    TestGit::skip_inside_repo($bogus_parent);
     my $bogus = "$bogus_parent/does-not-exist";
 
     my $rv = _run_karr( $A, '--dir', $bogus, 'list', '--compact' );
@@ -1325,6 +1327,7 @@ subtest '--dir /nonexistent list (root-form): clean error, no silent fallback to
 
 subtest '--dir <existing, non-git dir> list (root-form): clean error, no silent fallback to A (RED, ticket #14)' => sub {
     my $no_git = tempdir( CLEANUP => 1 );    # exists, deliberately never git-inited
+    TestGit::skip_inside_repo($no_git);
 
     my $rv = _run_karr( $A, '--dir', $no_git, 'list', '--compact' );
 

@@ -126,9 +126,9 @@ subtest 'a Git/sync failure exits 1' => sub {
 };
 
 subtest 'not a git repository exits 1' => sub {
-    # A directory that is not inside any git repository. tempdir lives under the
-    # system temp dir, whose ancestors are not git repos, so discovery fails.
+    # A directory that is not inside any git repository, so discovery fails.
     my $bare = tempdir( CLEANUP => 1 );
+    TestGit::skip_inside_repo($bare);
     my $rv = _run_karr( $bare, 'list' );
     is( $rv->{exit}, 1, 'list outside a git repo exits 1' );
     like( $rv->{stderr}, qr/not a git repository/i, 'stderr explains why' );

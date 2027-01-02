@@ -271,7 +271,7 @@ subtest 'install --force rewrites everything; without it, nothing' => sub {
 subtest 'init --claude-skill writes the references too' => sub {
     my $repo = path( tempdir( CLEANUP => 1 ) )->realpath;
     system( 'git', 'init', '-q', $repo ) == 0
-        or plan skip_all => 'git init failed';
+        or die 'git init failed';
     system( 'git', '-C', $repo, 'config', 'user.email', 'test@example.com' );
     system( 'git', '-C', $repo, 'config', 'user.name',  'Test User' );
 
@@ -547,7 +547,7 @@ subtest 'a retired directory that cannot be removed is one clean error' => sub {
 subtest 'init --claude-skill removes the retired directory like install' => sub {
     my $repo = old_install();
     system( 'git', 'init', '-q', "$repo" ) == 0
-        or plan skip_all => 'git init failed';
+        or die 'git init failed';
     system( 'git', '-C', "$repo", 'config', 'user.email', 'test@example.com' );
     system( 'git', '-C', "$repo", 'config', 'user.name',  'Test User' );
 

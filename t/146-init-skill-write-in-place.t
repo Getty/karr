@@ -276,7 +276,7 @@ subtest 'an unwritable .claude is still the one-line error of ticket #77' => sub
 subtest 'karr init --claude-skill through the real CLI keeps the inode' => sub {
     my $repo = tempdir( CLEANUP => 1 );
     system( 'git', 'init', '-q', $repo ) == 0
-        or plan skip_all => 'git init failed';
+        or die 'git init failed';
     system( 'git', '-C', $repo, 'config', 'user.email', 'test@example.com' );
     system( 'git', '-C', $repo, 'config', 'user.name',  'Test User' );
 

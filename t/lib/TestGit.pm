@@ -5,7 +5,8 @@ use Test::More;
 use Exporter 'import';
 use TestEnv; # k288: scrub KARR_CLAIM before any test using this helper runs
 
-our @EXPORT_OK = qw( require_git_c git_at_least require_git_worktree short_deadline );
+our @EXPORT_OK = qw( require_git_c git_at_least require_git_worktree short_deadline
+    inside_repo skip_inside_repo );
 
 # Call at the top of a test file (before use_ok / subtests).
 # Emits plan skip_all and exits if git < 2.4, karr's support floor.
@@ -33,6 +34,24 @@ sub require_git_worktree {
     my $raw = `git --version 2>/dev/null` || q{git ?};
     chomp $raw;
     plan skip_all => "$raw has no worktrees (git worktree needs git 2.5)";
+}
+
+# k475: a scene about a directory that is no repository cannot be built when
+# TMPDIR is inside one. karr walks up from where it starts, and libgit2, which
+# it asks, does not read GIT_CEILING_DIRECTORIES, so no ceiling can stop it.
+# The question is asked the way karr asks it (TestSandbox::common_dir).
+our $INSIDE_REPO = 'the temporary directory is inside a git repository';
+
+sub inside_repo {
+    my ($dir) = @_;
+    return defined TestSandbox::common_dir($dir);
+}
+
+# First thing in a subtest that is about nothing else.
+sub skip_inside_repo {
+    my ($dir) = @_;
+    plan skip_all => $INSIDE_REPO if inside_repo($dir);
+    return;
 }
 
 # For `local $App::karr::Git::CAS_DEADLINE = short_deadline();`. A lock nobody

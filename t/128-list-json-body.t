@@ -346,15 +346,20 @@ subtest 'no board and no repository put nothing on STDOUT (#253)' => sub {
         '...with the refusal on STDERR' );
 
     my $no_repo = tempdir( CLEANUP => 1 );
-    make_path("$no_repo/plain");
 
-    my $out = _run_karr( "$no_repo/plain", 'log', '--json' );
-    is( $out->{exit}, 1, 'a directory that is no repository exits 1' );
-    is( $out->{stdout}, '', '...and writes nothing at all to STDOUT' );
-    like( $out->{stderr}, qr/\QNot a git repository. karr requires Git.\E/,
-        '...with git_root\'s refusal on STDERR, which is what answers here' );
-    unlike( $out->{stdout}, qr/No log available/,
-        'the removed branch is gone and did not come back to STDOUT' );
+    SKIP: {
+        skip $TestGit::INSIDE_REPO, 4 if TestGit::inside_repo($no_repo);
+
+        make_path("$no_repo/plain");
+
+        my $out = _run_karr( "$no_repo/plain", 'log', '--json' );
+        is( $out->{exit}, 1, 'a directory that is no repository exits 1' );
+        is( $out->{stdout}, '', '...and writes nothing at all to STDOUT' );
+        like( $out->{stderr}, qr/\QNot a git repository. karr requires Git.\E/,
+            '...with git_root\'s refusal on STDERR, which is what answers here' );
+        unlike( $out->{stdout}, qr/No log available/,
+            'the removed branch is gone and did not come back to STDOUT' );
+    }
 };
 
 subtest 'a filter that matches nothing decodes too (#253)' => sub {
