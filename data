@@ -1,0 +1,26 @@
+---
+claimed_at: 2027-01-02T07:54:55Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T07:55:01Z
+created: 2027-01-02T07:13:52Z
+id: 415
+priority: high
+started: 2027-01-02T07:55:01Z
+status: done
+tags:
+- tests
+- cpantesters
+title: Tests call 'env -u', which Solaris env does not know (t/336, t/367)
+updated: 2027-01-02T07:55:01Z
+---
+
+CPAN Testers, App-karr 0.700, Solaris perl 5.34.3 (report GUID prefix 1c669e96): "env: illegal option -- u". Sites: t/336-denied-take-back-left.t line 186 and t/367-cli-nonatomic-partial-push-mirror.t line 647, both "env -u KARR_TEST_RACE ...".
+
+Done when: no test relies on env -u (unset the variable in the shell snippet or in the perl that spawns it), both files stay green, and a sweep over t/ and ex/ for other GNU-only options of env and similar tools (date, sed -i, mktemp, readlink -f, timeout, stat -c, ps) is noted on the card with its result.
+
+2027-01-02 07:52 Not committed yet. t/336 and t/367: env -u replaced by a leading 'unset KARR_TEST_RACE;' in the sh snippet. prove -l t/336-denied-take-back-left.t: PASS (9). prove -l t/367-cli-nonatomic-partial-push-mirror.t: PASS (18). Sweep of t/, t/lib/, ex/ (env, date, sed -i, mktemp, readlink -f, timeout, stat -c, ps, echo -n/-e, seq, head -c, grep -P, bashisms in sh snippets): no further finding besides cp -a and bash in t/216 (k474, untouched); ex/*.sh are declared bash scripts; the only ps call is TestProc (k414). The sweep was by pattern search plus reading the stand-in scripts. Solaris proof comes only from the smokers.
+
+ready for review
+
+2027-01-02 07:54 Committed as a0c6354 on branch worktree-stabilitaet-2027-01-02 (not yet on main). Proof on the affected platform comes from the smokers of the next release.
