@@ -9,7 +9,7 @@ use App::karr::AgentName qw( agent_name );
 use Encode ();
 use IO::Select;
 use IO::Handle ();
-use POSIX qw( SIGTERM SIGKILL SIGALRM WNOHANG setpgid );
+use POSIX qw( ENOENT SIGTERM SIGKILL SIGALRM WNOHANG setpgid );
 use Scalar::Util qw( looks_like_number );
 
 =head1 DESCRIPTION
@@ -226,28 +226,61 @@ sub _run_command {
   # the log via byte offsets).
   pipe( my $reader, my $writer ) or user_error("pipe failed: $!");
 
+  # A second pipe, for the one thing the child has to say for itself: that it
+  # could not start the command (k439). Its write end is close-on-exec like
+  # every descriptor above $^F, so a command that started leaves nothing in it,
+  # and it is not the output pipe, so nothing the command prints can be taken
+  # for it.
+  pipe( my $start_r, my $start_w ) or user_error("pipe failed: $!");
+
   my $pid = fork;
   user_error("fork failed: $!") unless defined $pid;
 
   if ( $pid == 0 ) {
-    # child
-    close $reader;
-    chdir "$repo" or die "chdir $repo: $!";
-    open( STDOUT, '>&', $writer ) or die "dup stdout: $!";
-    open( STDERR, '>&STDOUT' )    or die "dup stderr: $!";
-    # The agent becomes its own process group leader so the runner can signal
-    # the whole tree (the agent, its forked grandchildren, anything it
-    # backgrounded) without reaching the runner itself (#148). Before this the
-    # timeout SIGTERM hit only the shell — `sleep 300 & wait`, a pipeline, any
-    # command the agent backgrounded, all survived the kill because they were
-    # children of /bin/sh, not of the runner. setpgrp(0,0) puts the child in a
-    # group whose pgid is its own pid; the parent signals that group with
-    # kill 'TERM', -$pid. SIGALRM is also reset to default in the child — the
-    # timeout timer is the runner's, not the agent's.
-    setpgid( 0, 0 ) if defined &setpgid;
-    POSIX::setsid() if !defined &setpgid;    # fall back if POSIX::setpgid isn't there
-    $SIG{ALRM} = 'DEFAULT';
-    exec( '/bin/sh', '-c', $command ) or die "exec: $!";
+    # child. It leaves this block through exec or through _exit and no other
+    # way (k439). It is a copy of the whole foundation, so a die here does not
+    # end it: it unwinds into the drain's per-board catch, and the copy goes on
+    # to write this board's state and to run every later board of the tick
+    # beside its parent. _exit and not exit for the same reason: END blocks,
+    # destructors and the parent's unflushed buffers are the parent's. The eval
+    # is for what nobody listed -- whatever it catches, the child still leaves.
+    #
+    # The exit code is the one a shell gives: 127 for a command that could not
+    # be started, 126 for one that was there and could not be executed. The
+    # reason goes to the parent through the pipe above, in one write, and the
+    # parent says it; nothing is printed here, where STDERR is the terminal
+    # before the dups and the output pipe after them.
+    my $code = 127;
+    eval {
+      close $reader;
+      close $start_r;
+      my $why;
+      if    ( !chdir "$repo" )                 { $why = "chdir $repo: $!" }
+      elsif ( !open( STDOUT, '>&', $writer ) ) { $why = "dup stdout: $!" }
+      elsif ( !open( STDERR, '>&STDOUT' ) )    { $why = "dup stderr: $!" }
+      else {
+        # The agent becomes its own process group leader so the runner can
+        # signal the whole tree (the agent, its forked grandchildren, anything
+        # it backgrounded) without reaching the runner itself (#148). Before
+        # this the timeout SIGTERM hit only the shell — `sleep 300 & wait`, a
+        # pipeline, any command the agent backgrounded, all survived the kill
+        # because they were children of /bin/sh, not of the runner.
+        # setpgrp(0,0) puts the child in a group whose pgid is its own pid; the
+        # parent signals that group with kill 'TERM', -$pid. SIGALRM is also
+        # reset to default in the child — the timeout timer is the runner's,
+        # not the agent's.
+        setpgid( 0, 0 ) if defined &setpgid;
+        POSIX::setsid() if !defined &setpgid;    # fall back if POSIX::setpgid isn't there
+        $SIG{ALRM} = 'DEFAULT';
+        # perl's own "Can't exec" warning would land in the output pipe.
+        { no warnings 'exec'; exec( '/bin/sh', '-c', $command ); }
+        $code = 126 unless $! == ENOENT;
+        $why  = "exec /bin/sh: $!";
+      }
+      syswrite $start_w, to_octets($why);
+      1;
+    };
+    POSIX::_exit($code);
   }
 
   # parent. From here to the waitpid below there is a running agent, so nothing
@@ -255,6 +288,7 @@ sub _run_command {
   # foundation (its _append_log throws when the log file is gone). Keep it that
   # way — the tee loop below reports its errors by ending, not by dying.
   close $writer;
+  close $start_w;
 
   # setpgid in the child may race with the parent's getpgid (the child has not
   # called it yet when fork returns in the parent). setpgid( $pid, $pid ) in the
@@ -446,6 +480,21 @@ sub _run_command {
   # after we have reaped it. The next iteration of the drain (or the next
   # repo) installs its own.
   $self->foundation->_live_agent( undef );
+
+  # What the child said about a command it could not start (k439), now that it
+  # is reaped: all of it is in the pipe by then, and a command that did start
+  # closed the write end at its exec and left nothing. Read without blocking
+  # all the same -- a write end that outlived the child in some descendant must
+  # not hold this run. The terminal first: the log is in the repository, and a
+  # repository that is gone is one of the reasons a start fails.
+  $start_r->blocking(0);
+  my $said = sysread( $start_r, my $start_error, 4096 );
+  close $start_r;
+  if ( $said ) {
+    $start_error = from_octets($start_error);
+    warn "karr-foundation: cannot start the command in $repo: $start_error\n";
+    $self->foundation->_append_log( $repo, "START-FAILED $start_error" );
+  }
 
   my $elapsed = time - $started;
   $self->foundation->_append_log( $repo, "END elapsed=${elapsed}s exit=$exit_code" );

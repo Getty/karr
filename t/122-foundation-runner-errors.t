@@ -2,6 +2,12 @@
 use strict;
 use warnings;
 use Test::More;
+use lib 't/lib';
+# A t/lib helper before any App::karr module (k402): the guard and the
+# retry-pause override only reach code compiled after them. The last block
+# runs a tick over plain directories, which discovery would otherwise walk up
+# from into whatever repository encloses the temporary directory.
+use TestGit ();
 
 # karr-foundation: how the runner fails to start, or lose, an agent.
 #
@@ -24,12 +30,14 @@ use Test::More;
 our $FORK_FAILS;      # a package variable so the subtest below can localize it
 our $LAST_CHILD_PID;  # ditto: how the parent below finds the real child to reap
 our $AFTER_FORK;      # ditto: run in the parent before fork returns to the caller
+our $IN_CHILD;        # ditto: run in the child before fork returns to the caller
 BEGIN {
     *CORE::GLOBAL::fork = sub {
         return undef if $FORK_FAILS;
         my $pid = CORE::fork();
         $LAST_CHILD_PID = $pid if $pid;    # true only in the parent; child sees 0
         $AFTER_FORK->() if $pid && $AFTER_FORK;
+        $IN_CHILD->() if defined $pid && !$pid && $IN_CHILD;
         return $pid;
     };
 }
@@ -240,6 +248,176 @@ subtest 'a log lost mid-run does not cost the agent its SIGTERM and its reap' =>
     cleanup_child($K402::T122::LAST_CHILD_PID);
     is waitpid( -1, WNOHANG ), -1, 'no child of this process is left over'
         or diag 'the timed-out run left a child behind';
+};
+}
+}
+
+# =========================================================================
+# 439-foundation-start-failure.t
+# =========================================================================
+{
+    package K402::T439;
+    use Test::More;
+    local %ENV = %ENV;
+
+SKIP: {
+    skip 'karr-foundation cannot run agents on MSWin32', 1 if $^O eq 'MSWin32';
+
+# Ticket k439. #147 (the block above) settled what the parent owes a child it
+# forked. This is the child's half: between fork and exec it reported a failed
+# chdir, dup or exec with die, and a die in a forked copy of the foundation
+# does not end that copy. It unwound into the per-board catch of
+# _process_repo ("drain error in ..."), and the child carried on as a second
+# foundation: it wrote the failed board's state, then ran every later board of
+# the tick -- so each of them got two agents at once -- and finally exited 0,
+# which the parent read as a clean run of the board whose command never
+# started.
+#
+# What is pinned: the child leaves through exec or _exit and no other way, the
+# parent books the run with the exit code a shell gives a command it could not
+# start (127) or could not execute (126), and says why on STDERR and in the
+# board's log.
+#
+# Making chdir fail in the child alone needs the fork override of the first
+# block: the repository is named by a relative path, and the child changes its
+# own working directory before fork returns, so the path leads nowhere for it
+# while the parent's log and state writes go on working.
+
+use Test::More;
+use Cwd qw( getcwd );
+use POSIX ();
+use Path::Tiny qw( path tempdir );
+
+use App::karr::Foundation;
+
+# Isolate HOME so nothing on the machine running the tests is read.
+local $ENV{HOME} = tempdir( CLEANUP => 1 )->stringify;
+
+# Runs $code with the working directory at $dir, and only ever comes back in
+# the process that called it. A forked child that returns out of the library
+# instead of leaving through exec or _exit would run the rest of this file as
+# a second test process; it leaves here with 99, which is then the exit code
+# its parent reads for the run and no assertion below accepts.
+sub contained {
+    my ( $dir, $code ) = @_;
+    my $back = getcwd();
+    my $pid  = $$;
+    chdir "$dir" or die "chdir $dir: $!";
+    my @warned;
+    my @got = do {
+        local $SIG{__WARN__} = sub { push @warned, $_[0] };
+        eval { $code->() };
+    };
+    my $err = $@;
+    POSIX::_exit(99) if $$ != $pid;
+    chdir $back or BAIL_OUT("chdir back to $back: $!");
+    return ( \@got, \@warned, $err );
+}
+
+# The length of an environment string execve(2) has to refuse, or undef where
+# there is no telling. Linux refuses a single string above 32 pages whatever
+# the total is (MAX_ARG_STRLEN); everywhere else one string longer than the
+# whole of ARG_MAX does it.
+sub oversized {
+    my $limit = $^O eq 'linux'
+        ? 32 * ( POSIX::sysconf( POSIX::_SC_PAGESIZE() ) // 0 )
+        : POSIX::sysconf( POSIX::_SC_ARG_MAX() );
+    return undef unless defined $limit && $limit > 0 && $limit <= 64 * 1024 * 1024;
+    return $limit + 1;
+}
+
+subtest 'a repository that is gone at chdir time: exit 127, said once, and the child does not come back' => sub {
+    my $work = tempdir( CLEANUP => 1 );
+    my $name = "k439-gone-$$";
+    $work->child($name)->mkpath;
+    my $f = App::karr::Foundation->new( _config_data => {}, _stream_to_terminal => 0 );
+
+    local $K402::T122::IN_CHILD = sub { chdir '/' };
+    my ( $got, $warned, $err ) = contained( $work, sub {
+        $f->_run_command( path($name), { max_runtime => 60 }, 'echo started' );
+    } );
+    my ( $code, $out ) = @$got;
+    my $log = $work->child( $name, '.karr.log' )->slurp_utf8;
+
+    is $err, '', 'the run does not throw';
+    isnt $code, 99, 'the child did not return out of _run_command';
+    is $code, 127, 'a command that could not be started exits 127';
+    unlike $out // '', qr/started/, 'and it never ran';
+    like $log, qr/START-FAILED chdir \Q$name\E: \S/, 'the board log says why'
+        or diag "log was:\n$log";
+    is scalar( grep { /cannot start the command in \Q$name\E: chdir \Q$name\E: \S/ } @$warned ), 1,
+        'and so does STDERR, once'
+        or diag "warnings were:\n@$warned";
+    unlike $log . join( '', @$warned ), qr/ at \S+ line \d+/, 'with no karr source location';
+    is waitpid( -1, POSIX::WNOHANG() ), -1, 'no child of this process is left over';
+};
+
+subtest 'an exec the kernel refuses: exit 126, said once, and the child does not come back' => sub {
+    my $size = oversized();
+    plan skip_all => "no way to make execve fail on $^O: ARG_MAX is unknown or too large to fill"
+        unless defined $size;
+
+    my $repo = tempdir( CLEANUP => 1 );
+    my $f = App::karr::Foundation->new( _config_data => {}, _stream_to_terminal => 0 );
+
+    # The prompt travels as $PROMPT in the child's environment, so one too long
+    # for execve fails the exec of /bin/sh itself (E2BIG).
+    my ( $got, $warned, $err ) = contained( $repo, sub {
+        $f->_run_command( $repo, { max_runtime => 60 }, 'echo started', undef, undef,
+            prompt => 'x' x $size );
+    } );
+    my ( $code, $out ) = @$got;
+    my $log = $repo->child('.karr.log')->slurp_utf8;
+
+    is $err, '', 'the run does not throw';
+    isnt $code, 99, 'the child did not return out of _run_command';
+    is $code, 126, 'a command that could not be executed exits 126';
+    unlike $out // '', qr/started/, 'and it never ran';
+    like $log, qr/START-FAILED exec \/bin\/sh: \S/, 'the board log says why'
+        or diag "log was:\n$log";
+    is scalar( grep { /cannot start the command in \Q$repo\E: exec \/bin\/sh: \S/ } @$warned ), 1,
+        'and so does STDERR, once'
+        or diag "warnings were:\n@$warned";
+    unlike $log . join( '', @$warned ), qr/ at \S+ line \d+/, 'with no karr source location';
+    is waitpid( -1, POSIX::WNOHANG() ), -1, 'no child of this process is left over';
+};
+
+subtest 'one tick: the failed board is booked as failed and the next board runs once' => sub {
+    my $work   = tempdir( CLEANUP => 1 );
+    my $name   = "k439-a-$$";
+    my $failing = $work->child($name);
+    my $later   = $work->child('b');
+    my $marker = $work->child('marker');
+    $_->mkpath for $failing, $later;
+
+    # Plain directories, as in t/186: --force takes them into the run. The
+    # first board is configured by a relative path, the one the child loses.
+    $failing->child('.karr')->spew_utf8("mode: single\ncommand: echo ran-a >> '$marker.a'\n");
+    $later->child('.karr')->spew_utf8("mode: single\ncommand: echo ran-b >> '$marker'\n");
+    my $cfg = $work->child('config.yml');
+    $cfg->spew_utf8("dirs:\n  - $name\n  - $later\n");
+
+    my $f = App::karr::Foundation->new(
+        config => "$cfg", force => 1, _stream_to_terminal => 0 );
+
+    local $K402::T122::IN_CHILD = sub { chdir '/' };
+    local @SIG{qw( TERM INT HUP )} = @SIG{qw( TERM INT HUP )};    # run() sets and resets them
+    my ( $got, $warned, $err ) = contained( $work, sub { $f->run } );
+    my $log = $failing->child('.karr.log')->exists ? $failing->child('.karr.log')->slurp_utf8 : '';
+
+    is $err, '', 'the tick does not throw';
+    is $got->[0], 0, 'and exits 0: it finished, as it does when any agent run fails';
+    is_deeply [ $marker->exists ? $marker->lines_utf8 : () ], ["ran-b\n"],
+        'the later board was run exactly once';
+    ok !path("$marker.a")->exists, 'the command of the failed board never ran';
+    is $f->_state_get( $failing, 'last_exit' ), 127, 'the failed board is booked with its exit code, not as a clean run';
+    is $f->_state_get( $failing, 'last_error' ), 'exit=127', 'and as the common error any non-zero exit is';
+    like $log, qr/START-FAILED chdir \Q$name\E: \S/, 'its log says why'
+        or diag "log was:\n$log";
+    is scalar( grep { /cannot start the command in \Q$name\E: chdir \Q$name\E: \S/ } @$warned ), 1,
+        'and so does STDERR, once'
+        or diag "warnings were:\n@$warned";
+    is waitpid( -1, POSIX::WNOHANG() ), -1, 'no child of this process is left over';
 };
 }
 }

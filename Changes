@@ -24,6 +24,9 @@
 
     - `karr pick` logs the claim when it is run again after a lost race.
 
+    - karr-foundation reports a command it cannot start and counts it as a
+      failed run, instead of running the later boards twice.
+
     - Fixed tests that could stop the install on Windows, macOS, BSD, Solaris,
       slow hosts and with git 2.51 or newer.
 
