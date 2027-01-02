@@ -3613,22 +3613,58 @@ sub _push_guarded_cli {
 # (_push_guarded_in_turn), so nothing of it lands, and it is reported stale like
 # the CLI's --force-with-lease refusal. Over the smart protocol the update then
 # carries that same old value, which receive-pack checks once more as it writes.
+#
+# A ref the remote already holds at the value being sent is up to date, whatever
+# was expected of it, as it is for --force-with-lease (k416): a push that landed
+# and lost its reply -- a connection dropped after the write, an answer slower
+# than the timeout -- leaves the mirror where it was, and the next attempt must
+# not read its own work as another clone's. Such a ref has landed and is not
+# sent: libgit2 would send it as an update to the same value, which the remote
+# reports as written (push_updated) and runs its hooks for. The callback cannot
+# take a ref out of the push, so it stops the push, and what is left goes out
+# in a push of its own. A deletion of a ref that is gone stays stale, as
+# --force-with-lease has it.
 sub _push_guarded_native {
     my ( $self, $remote, $send, $expect, $landed ) = @_;
 
-    my @stale;
+    my ( @stale, @held );
     my $lease = sub {
-        @stale = sort map { $_->{dst_refname} } grep {
-            exists $expect->{ $_->{dst_refname} }
-              && !_same_oid( $_->{src}, $expect->{ $_->{dst_refname} } )
-        } @_;
-        return !@stale;
+        @stale = @held = ();
+        for my $update (@_) {
+            my $ref = $update->{dst_refname};
+            next unless exists $expect->{$ref};
+            if ( defined $send->{$ref} && _same_oid( $update->{src}, $send->{$ref} ) ) {
+                CORE::push @held, $ref;
+            }
+            elsif ( !_same_oid( $update->{src}, $expect->{$ref} ) ) {
+                CORE::push @stale, $ref;
+            }
+        }
+        @stale = sort @stale;
+        return !@stale && !@held;
     };
 
+    my $error    = $self->{_last_error};
     my @refspecs = map { defined $send->{$_} ? "+$_:$_" : ":$_" } sort keys %$send;
     return 1 if $self->_push_refspecs( $remote, \@refspecs,
         native_only => 1, negotiation => $lease, landed => $landed );
-    return $self->_report_stale( $remote, \@stale ) if @stale;
+    if (@stale) {
+        $self->{_push_landed} = [ sort @held ];
+        return $self->_report_stale( $remote, \@stale );
+    }
+    if (@held) {
+        # Stopped for these alone: no failure, and nothing was sent.
+        $self->{_last_error}   = $error;
+        $self->{_push_failure} = undef;
+        my %rest = %$send;
+        delete @rest{@held};
+        return 1 unless %rest;
+        my $ok = $self->_push_guarded_native( $remote, \%rest, $expect,
+            ( $landed // 0 ) + @held );
+        $self->{_push_landed} = [ sort @held, @{ $self->{_push_landed} } ]
+            unless $ok;
+        return $ok;
+    }
 
     my $rejected = $self->push_rejections;
     return 0 unless @$rejected;
@@ -3765,7 +3801,9 @@ deleted and has not published yet (recorded under C<refs/karr-local/deleted/>,
 so the record outlives the process that made the deletion). Each of them goes
 out on a condition: the remote must still hold what the mirror says it held,
 and a ref the mirror does not have must not exist there at all, so a new card
-is created and never written over somebody else's. When a condition fails
+is created and never written over somebody else's. A ref the remote already
+holds exactly as this clone sends it has landed, whatever the mirror says: that
+is what a push leaves whose reply was lost. When a condition fails
 L</push_stale> names the refs; on a non-atomic route other refs may land; when the far side refuses a
 ref outright, L</push_rejections> does. The mirror follows what the push
 published. It does I<not> prune -- a ref on the remote that this clone has

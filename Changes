@@ -19,6 +19,9 @@
     - A push that lands only in part keeps what landed and names the cards to
       run the command for again.
 
+    - A push whose reply was lost is no longer taken for a lost race when
+      karr pushes without the git CLI: no duplicate card, no second claim.
+
     - `karr sync` names refs whose names clash instead of blaming a lock, and
       reports a connection the remote closed instead of ending silently.
 
