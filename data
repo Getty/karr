@@ -1,0 +1,26 @@
+---
+block_reason: 'Decision for the maintainer (larger restructuring, not for 0.701 unless
+  wanted). Replace the push result fields and accessors by one outcome record with
+  one classifier? Recommended: yes, after 0.701. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:36:50Z
+id: 459
+priority: medium
+status: backlog
+tags:
+- structure
+- push
+- decision
+title: 'Decide (structure): one push outcome record and one classifier instead of
+  seven result fields in Git.pm'
+updated: 2027-01-02T07:36:58Z
+---
+
+Stability round 2027-01-02 (lines at 8c17d39). A cut that removes a concrete error source, not tidying.
+
+Today a push leaves its result in seven fields on the Git object, assigned at 6, 8, 4, 4, 8, 6 and 24 sites; _note_push_failure is called 16 times and _classify_push_error 8 times. Four consumers (Role/SyncLifecycle, SyncGuard, CloneState, Foundation) rebuild the verdict by asking the accessors in the right order; SyncGuard::_insurance_push re-implements the ordering of SyncLifecycle::_sync_attempts (166-236). k337 was a missed reset of one of those fields; k405, k407, k410, k347 and k333 were each one more wording patched in as one more regex.
+
+Cut: push returns one record (class, per-ref verdict, text), built by one table-driven classifier that is fed by the native result and by the porcelain output alike. A new receive-pack wording becomes one table row and one test row.
+
+Size: about 600 lines move out of Git.pm (2200-2760 and 3479-3676), about 150 new, four consumers touched. Seam tests today: t/337 (the only one calling the classifier directly), t/78, t/56, t/367, t/408, t/322, t/333, t/336, t/390.
