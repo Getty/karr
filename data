@@ -1,0 +1,29 @@
+---
+claimed_at: 2027-01-02T07:54:21Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T07:54:28Z
+created: 2027-01-02T07:13:37Z
+id: 413
+priority: high
+started: 2027-01-02T07:54:28Z
+status: done
+tags:
+- tests
+- cpantesters
+title: 't/220 pty helper reads nothing on FreeBSD and OpenBSD: the slave is closed
+  before the master is read'
+updated: 2027-01-02T07:54:28Z
+---
+
+CPAN Testers, App-karr 0.700: 14 of 42 FAIL reports (FreeBSD, FreeBSD -ld, OpenBSD; perl 5.20-5.45). Every pty rendering in t/220-dashboard.t is empty ("'' does not match (?^:\x1b\[)", lines 756 and 766) while the _want_color tests pass. Sample report GUID prefix f139239a.
+
+Suspected mechanism (not reproducible on Linux): the helper _on_pty closes the slave side before it has read the master, and the BSDs drop the buffered output on the last close of the slave.
+
+Done when: _on_pty does not depend on close order on any platform (read the master until the child is done, close the slave only afterwards), t/220 stays green on Linux, and the card says plainly that the proof on BSD comes only from the smokers of the next release. Also check whether any other test carries the same helper pattern.
+
+2027-01-02 07:52 Not committed yet. t/220-dashboard.t _on_pty: the slave now stays open until the master is read; an end mark written through the slave after the rendering says when all of it arrived (used instead of the briefed quiet window: no timing assumption under load). 5 s deadline now dies. The writer is the test process itself, so a rendering must fit the pty buffer; the fixtures are two-card boards. No other test uses IO::Pty. prove -l t/220-dashboard.t: PASS, Tests=27, pty subtests ran. FreeBSD/OpenBSD behaviour cannot be simulated on Linux: proof comes only from the smokers of the next release.
+
+ready for review
+
+2027-01-02 07:54 Committed as 96b7163 on branch worktree-stabilitaet-2027-01-02 (not yet on main). Proof on the affected platform comes from the smokers of the next release.
