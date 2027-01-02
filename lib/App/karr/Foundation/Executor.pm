@@ -993,7 +993,7 @@ sub _finish {
   my $id    = $step->{id};
   my $state = $verdict->{state};
 
-  $store->update_step( $id, sub {
+  my $recorded = $store->update_step( $id, sub {
     my ( $current ) = @_;
     return undef unless $self->_owns_claim( $current, $step, $run );
     $current->{state}    = $state;
@@ -1011,8 +1011,14 @@ sub _finish {
     ( defined $verdict->{detail} ? ( detail => $verdict->{detail} ) : () ) );
   $self->_push;
 
-  $self->_say( $self->_describe($step) . ": $state -- "
-    . ( $verdict->{detail} // '' ) );
+  # A declined update (the step is no longer this run's: requeued, claimed
+  # again, or part of another chain) leaves the step as somebody else wrote it,
+  # so the line must not say it ended this way (k449).
+  $self->_say( $self->_describe($step) . ': ' . ( $recorded
+    ? "$state -- " . ( $verdict->{detail} // '' )
+    : 'result not recorded, the step changed under this run ('
+      . "$state -- " . ( $verdict->{detail} // '' ) . '); the next tick goes '
+      . 'by the step as it now stands' ) );
 
   return { state => $state } unless $state eq 'failed';
 

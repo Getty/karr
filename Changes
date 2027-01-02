@@ -69,6 +69,9 @@
     - karr-foundation reports an auto-block that did not reach the remote as
       not pushed, in the board log and on STDERR.
 
+    - karr-foundation says that a chain step's result was not recorded when
+      the step changed while it ran.
+
     - karr-foundation counts an agent as working again, and resets a board's
       cooldown level, only after a run of that agent.
 
