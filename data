@@ -1,0 +1,20 @@
+---
+class: standard
+created: 2027-01-02T13:35:26Z
+id: 523
+priority: low
+status: todo
+tags:
+- foundation
+- concurrency
+- stability
+title: 'karr-foundation: cooldown and agent availability are not checked again once
+  the board lock is held'
+updated: 2027-01-02T13:35:26Z
+---
+
+Found while fixing k447 (stability round 2027-01-02), read from the code.
+
+_process_repo (lib/App/karr/Foundation.pm) checks the cooldown and whether the agent is available before its pull, and does not check them again once it holds the board lock. Since k447 the state of a run is on disk before the lock is released; a tick whose checks ran before the whole failed run of another tick still starts an agent on a board that is in cooldown by then.
+
+Done when: the checks that decide whether a run may start are made (again) under the lock, and a tick that finds the board in cooldown or the agent failing there skips the way it does today, with the same line; a test pins it by wrapping the lock, not by timing.
