@@ -318,6 +318,14 @@ and never from inside the callback.
 # and left the microseconds between the read and the remove, in which a claim
 # landing on the card was deleted along with it. App::karr::Git::delete_ref_cas
 # closes that one too (#94).
+#
+# A card that cannot be read is deleted all the same (k465): parsing it first
+# made the one command that could take a broken payload off the board fail on
+# it like every other, and left `git update-ref -d` as the only way out. The
+# claim rule is a rule about a task, and such a payload is none: there is no
+# holder and no stamp to read, so nothing for check_claim to be applied to.
+# The object id still guards the delete -- a revision that came in meanwhile
+# is read again, and claim-checked if it is a task.
 sub delete_task_guarded {
     my ($self, $id, $claimant) = @_;
     my $git = $self->git;
@@ -327,11 +335,13 @@ sub delete_task_guarded {
         my ( $oid, $content ) = $git->read_ref_with_oid($ref);
         die $self->task_not_found($id) unless defined $oid && length $content;
 
-        my $found = $git->task_from_ref( $id, $content );
-        $self->check_claim( $found, $claimant );
+        my ($found) = $git->task_or_unreadable( $id, $content );
+        $self->check_claim( $found, $claimant ) if $found;
 
         return () unless $git->delete_ref_cas( $ref, $oid );
-        return $found;
+        # One element even when it is undef: the empty list is what
+        # retry_contended reads as "lost the race".
+        return ($found);
     } );
 
     # L<App::karr::Role::BoardAccess/delete_task> is the activity-log funnel for
@@ -350,6 +360,33 @@ instead of being deleted with the card -- and a task another agent deleted
 meanwhile is reported as not found. Returns the deleted task.
 
     $self->delete_task_guarded( $id, undef );
+
+A ref whose content is no task (L<App::karr::Git/task_or_unreadable>) is
+deleted under the same guard, without the claim rule -- there is no claim to
+read on it -- and C<undef> is returned (k465).
+
+=cut
+
+# The unguarded pre-read of a command that can go on without the task (k465).
+# find_task dies on a ref whose content is no task, which is right for every
+# command that has to read the card and wrong for `karr delete`, the one that
+# removes it.
+sub find_task_or_unreadable {
+    my ($self, $id) = @_;
+    my $git = $self->git;
+    my ( $oid, $content ) = $git->read_ref_with_oid( $self->_task_data_ref($id) );
+    return unless defined $oid && length $content;
+    return $git->task_or_unreadable( $id, $content );
+}
+
+=method find_task_or_unreadable
+
+    my ( $task, $unreadable ) = $self->find_task_or_unreadable($id);
+
+L<App::karr::Role::BoardAccess/find_task> for L<App::karr::Cmd::Delete>: the
+task; or C<undef> and the one line saying why the content of its ref is no
+task (L<App::karr::Git/task_or_unreadable>), where C<find_task> dies with that
+line; or the empty list when the id names no card.
 
 =cut
 

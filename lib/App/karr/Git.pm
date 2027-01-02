@@ -5516,19 +5516,15 @@ L</task_from_ref>.
 # The disagreement is said once per card and command, never silently lived
 # with: there is no field in any payload that could carry it, so STDERR is the
 # only channel, --json and --quiet included.
+#
+# This is also the one place that knows which card a payload was when it turns
+# out to be no task (k465). The parser's own failure -- several lines of
+# YAML::XS, or Moo's "Missing required arguments: title at ... line N" -- named
+# no card, and reached the user of every command that walks the board.
 sub task_from_ref {
   my ($self, $id, $content) = @_;
-  my $task = App::karr::Task->from_string(
-    $content,
-    ref_id             => $id,
-    repair_frontmatter => $self->board_is_legacy_encoded,
-  );
-  if ( $task->has_frontmatter_id && !$self->{_id_mismatch_named}{$id}++ ) {
-    my $says = $task->frontmatter_id;
-    warn "karr: refs/karr/tasks/$id/data carries "
-       . ( defined $says && !ref $says ? "id $says" : 'no usable id' )
-       . " in its frontmatter; it is card $id, as its ref says.\n";
-  }
+  my ( $task, $unreadable ) = $self->task_or_unreadable( $id, $content );
+  die $unreadable unless $task;
   return $task;
 }
 
@@ -5542,9 +5538,70 @@ identity, whatever C<id> its frontmatter carries (k464). A frontmatter that
 names another id is reported in one line on STDERR, once per card for this
 object, and stays available as L<App::karr::Task/frontmatter_id>. Legacy boards
 (L</board_is_legacy_encoded>) have their frontmatter repaired as part of the
-parse. Dies as L<App::karr::Task/from_string> does on content that is no task.
+parse. Dies on content that is no task, with the one line
+L</task_or_unreadable> hands out for it.
 
 =cut
+
+# task_from_ref for the caller that can go on without the task -- `karr delete`
+# removes a card it cannot read (App::karr::Role::TaskMutation). It gets the
+# answer as a value, so that it never has to tell a card that did not parse
+# from any other exception by catching one.
+sub task_or_unreadable {
+  my ($self, $id, $content) = @_;
+  # Outside the eval: failing to read the encoding marker says nothing about
+  # this card.
+  my $legacy = $self->board_is_legacy_encoded;
+  my ( $task, $why );
+  {
+    local $@;
+    $task = eval {
+      App::karr::Task->from_string(
+        $content,
+        ref_id             => $id,
+        repair_frontmatter => $legacy,
+      );
+    };
+    $why = $@ unless $task;
+  }
+  return ( undef, $self->_unreadable_task_message( $id, $why ) ) unless $task;
+  if ( $task->has_frontmatter_id && !$self->{_id_mismatch_named}{$id}++ ) {
+    my $says = $task->frontmatter_id;
+    warn "karr: refs/karr/tasks/$id/data carries "
+       . ( defined $says && !ref $says ? "id $says" : 'no usable id' )
+       . " in its frontmatter; it is card $id, as its ref says.\n";
+  }
+  return ($task);
+}
+
+=method task_or_unreadable
+
+    my ( $task, $unreadable ) = $git->task_or_unreadable( $id, $content );
+
+L</task_from_ref> without the exception: the task, or C<undef> and the reason
+C<$content> is no task (k465). The reason is one line ending in a newline --
+C<Task 6 cannot be read (refs/karr/tasks/6/data): ...> -- naming the task id,
+the ref and the parser's complaint reduced to a single line, with no call site
+and no multi-line YAML report; L</task_from_ref> dies with exactly that, so
+every command that has to read the card prints it as it stands and exits C<1>.
+
+=cut
+
+# One line, ending in a newline so that `die` appends no call site: the shape
+# App::karr::Error/user_error raises and bin/karr's handler prints verbatim.
+# The task and the ref come first, because they are what the reader can act on;
+# the parser's reason follows, reduced to its first line. YAML::XS puts nothing
+# but "The problem:" on its first line and the problem itself two lines down,
+# so that one sentence is lifted out.
+sub _unreadable_task_message {
+  my ($self, $id, $why) = @_;
+  my $reason =
+      defined $why && !ref $why
+      && $why =~ /\AYAML::XS::Load Error: The problem:\s*\n\s*(\S[^\n]*?)\s*(?:\n|\z)/
+    ? 'invalid YAML frontmatter -- ' . $1
+    : clean_error($why);
+  return "Task $id cannot be read (refs/karr/tasks/$id/data): $reason\n";
+}
 
 sub save_task_ref_cas {
   my ($self, $task, $expected_old) = @_;

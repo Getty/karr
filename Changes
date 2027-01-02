@@ -33,6 +33,9 @@
     - A card whose frontmatter id differs from its ref is addressed by its
       ref and named on STDERR.
 
+    - A card that cannot be read is named in one line with its id and ref,
+      and `karr delete` removes it.
+
     - karr-foundation reports a command it cannot start and counts it as a
       failed run.
 

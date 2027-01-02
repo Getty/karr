@@ -72,6 +72,18 @@ the environment answers that question here as it does for C<move> and C<edit>.
 Release the claim with C<< karr edit ID --release >> or wait for
 C<claim_timeout> to expire it.
 
+=head1 UNREADABLE CARDS
+
+A card whose ref holds no task -- frontmatter that is not valid YAML, no
+frontmatter block, no title -- stops every command that has to read it, with
+one line naming the task and its ref. C<karr delete> is the command that takes
+it off the board: it removes the ref without reading the card, under the same
+confirmation and the same guard against a ref that changed meanwhile. There is
+no claim to read on such a card, so the claim rule does not apply to it, and
+the warnings of the two sections below, which are read off cards, are not
+printed. The lines that name the card say C<(unreadable card)> where its title
+would stand, and C<--json> carries C<title> as C<null>.
+
 =head1 DEPENDENTS
 
 Before an id is removed the board is searched for the cards that point at it --
@@ -178,12 +190,29 @@ sub execute {
   my ($results, $failed) = $self->run_batch(\@ids, sub {
     my ($id) = @_;
 
-    my $task = $self->find_task($id);
+    # Not find_task, which dies on a ref whose content is no task: this is the
+    # command that takes such a card off the board (k465).
+    my ( $task, $unreadable ) = $self->find_task_or_unreadable($id);
     # The unguarded pre-read fires before delete_task_guarded below, so this is
     # the not-found a caller normally meets; the guard raises the same line only
     # on the race where the card vanishes in the window. One spelling for both,
     # and for every other command on the mutation path (ticket k264).
-    die $self->task_not_found($id) unless $task;
+    die $self->task_not_found($id) unless $task || defined $unreadable;
+
+    # A card that cannot be read is deleted without having been read (k465):
+    # guarded by the object id of its ref like any other, and by the
+    # confirmation. Everything below that reads the card has nothing to read --
+    # no claim to check, no tags naming another board -- and the dependents
+    # warning goes with them: it is a walk over the whole board, which fails on
+    # this very card, and what it offers instead is `karr archive`, which has
+    # to read the card too. Such a card has no title either, so the lines that
+    # name it say what it is in the title's place, and --json carries null.
+    # Its id is the one the ref was found under; a number for --json where it
+    # is a plain one, and never a respelling that would name another ref.
+    my $tid   = $task ? $task->id
+              : $id =~ /\A(?:0|[1-9][0-9]*)\z/ ? $id + 0 : $id;
+    my $title = $task ? $task->title : undef;
+    my $shown = $task ? $title       : '(unreadable card)';
 
     # A live claim blocks the delete whoever holds it -- unless --claim names
     # the holder, which is the key the refusal message now offers (ticket
@@ -194,7 +223,7 @@ sub execute {
     # --claim falls back to KARR_CLAIM (k373), as in every other command that
     # checks a claim: the check identifies the caller, and the environment is
     # who the caller is (ADR 0005).
-    $self->check_claim($task, $self->resolved_claim);
+    $self->check_claim($task, $self->resolved_claim) if $task;
 
     # Before the confirmation, never after it. The point of the warning is that
     # it can still change the answer, and the operator who reads it and types
@@ -209,11 +238,11 @@ sub execute {
     # Under --yes there is no prompt to precede and it comes anyway: --yes is
     # the mode agents delete in, so a warning only on the interactive path warns
     # exactly where nobody is left to read it.
-    my @dependents = $self->_dependent_warnings($task);
+    my @dependents = $task ? $self->_dependent_warnings($task) : ();
     # And what this card says about the boards it cannot see (#242): the far end
     # of an escalation is a tag on the card being deleted, so naming it costs
     # nothing remote.
-    my @cross = $self->_cross_board_warnings($task);
+    my @cross = $task ? $self->_cross_board_warnings($task) : ();
     # The channel App::karr::Role::DependencyCheck argues for one module over,
     # rather than a third convention: the human copy on STDERR so STDOUT stays
     # parseable, --quiet silencing that copy, and --json carrying the identical
@@ -254,7 +283,7 @@ sub execute {
       # per-card answer that --yes cannot express because --yes is
       # all-or-nothing. --json names an output format and --yes a confirmation
       # policy; they are orthogonal, not the contradicting pair #235 refuses.
-      printf STDERR "Delete task %d: %s? [y/N] ", $task->id, $task->title;
+      printf STDERR "Delete task %d: %s? [y/N] ", $tid, $shown;
       # The question has to be out before the read that waits for its answer,
       # and this printf alone does not put it there: it ends without a newline,
       # so nothing in the buffering flushes it (#241).
@@ -310,18 +339,18 @@ sub execute {
       unless ($answer =~ /^y/i) {
         # Answering "n" is an answer, not a failure: the batch carries on and
         # the command still exits 0 if nothing else went wrong.
-        push @said, sprintf( "Skipped task %d: %s", $task->id, $task->title )
+        push @said, sprintf( "Skipped task %d: %s", $tid, $shown )
           unless $self->json;
         # The warnings ride along on a card that was kept, too. Under --json
         # the pair is their only channel, and this is the case they were for:
         # `deleted => false` sits beside them and says plainly that the delete
         # they named did not happen.
-        return { id => $task->id, title => $task->title, deleted => \0,
+        return { id => $tid, title => $title, deleted => \0,
                  @warning_report };
       }
     }
 
-    $self->delete_task_guarded($task->id, $self->resolved_claim);
+    $self->delete_task_guarded($tid, $self->resolved_claim);
     # Reported here and not before the prompt, because a card the operator
     # answered "n" for had its claim examined but not overridden. The two
     # check_claim calls on this path -- the one above and the one inside
@@ -329,11 +358,10 @@ sub execute {
     # line (#177). Deleting the card is also the one case where nothing survives
     # to be read afterwards, which is what makes the trace matter most here.
     # On STDERR it follows the outcome line, once the push is through (k333).
-    my $tid     = $task->id;
     my $reports = sub { $self->expired_claim_report($tid) };
-    push @said, [ "Deleted task $tid", ': ' . $task->title, $reports ]
+    push @said, [ "Deleted task $tid", ': ' . $shown, $reports ]
       unless $self->json;
-    return { id => $tid, title => $task->title, deleted => \1,
+    return { id => $tid, title => $title, deleted => \1,
              @warning_report,
              ( $self->json ? $reports->() : () ) };
   });

@@ -275,7 +275,8 @@ one, directing the caller to L<App::karr::BoardStore/save_task> instead
 
 Set only on a card whose frontmatter names another id than the ref it was read
 from (L</from_string> with C<ref_id>), and then holds what the frontmatter
-said; C<has_frontmatter_id> is the question "does this card's payload disagree
+said -- C<undef> when it named none, with C<id: ~> or with no C<id> key at all
+(k465); C<has_frontmatter_id> is the question "does this card's payload disagree
 with its ref". L</id> is the ref's id on such a card, so every command
 addresses the ref it was asked for (k464). L</to_markdown> writes this value
 back as the payload's C<id>, so a write does not change it; L</to_frontmatter>
@@ -834,8 +835,10 @@ sub from_string {
   # names another id used to win, so `delete 7` on a card at ref 7 saying
   # `id: 2` removed card 2, and a write to it went to ref 2. The frontmatter's
   # own value is kept beside the id for to_markdown. A document with no id key
-  # at all is left to fail in the constructor as before.
-  if ( defined $opt{ref_id} && exists $args->{id}
+  # at all names no usable id either, like `id: ~`, and is the card its ref
+  # says under the same rule (k465); with no ref it still fails in the
+  # constructor.
+  if ( defined $opt{ref_id}
     && !( defined $args->{id} && $args->{id} eq $opt{ref_id} ) ) {
     $args->{frontmatter_id} = $args->{id};
     $args->{id}             = $opt{ref_id};
@@ -864,7 +867,8 @@ encoding-version check; nothing else should need to pass it (ticket #53).
 C<ref_id> is the id of the ref the document was read from
 (C<refs/karr/tasks/ID/data>), and it is the task's L</id> whatever the
 frontmatter says: when the frontmatter names another one, that value goes to
-L</frontmatter_id> instead (k464). L<App::karr::Git/task_from_ref> passes it
+L</frontmatter_id> instead (k464). A frontmatter with no C<id> key at all is
+treated like one saying C<id: ~> (k465). L<App::karr::Git/task_from_ref> passes it
 for every card read from the board; without it the frontmatter's C<id> is the
 id, which is what a caller with a bare document and no ref wants.
 
