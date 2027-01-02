@@ -3560,13 +3560,28 @@ sub _push_guarded_cli {
     # A server without atomic pushes gets the push ref by ref (see below), and
     # that one can land partly, like the native route (k348): the refs the
     # porcelain lists as accepted are on the remote, whatever else failed, and
-    # the caller mirrors them (k367). After an --atomic push that failed the
-    # porcelain lists none but those already up to date there. A denial is no
-    # exception: what landed beside the denied ref is just as published, and
-    # the take-back leaves it alone (k408).
+    # the caller mirrors them (k367). A denial is no exception: what landed
+    # beside the denied ref is just as published, and the take-back leaves it
+    # alone (k408).
+    #
+    # An --atomic push that failed landed nothing, whatever its porcelain
+    # lists as written. git's own receive-pack refuses every ref of such a
+    # push; an answer that names the refs in nobody's way as accepted is what
+    # the traces of k515 fit. Mirrored on that word, a card was left out of
+    # the next attempt and then deleted by the next pull as gone from the
+    # remote. Only a ref git found up to date ('=') is there: that is git
+    # comparing what the remote advertised, not the remote's word about a
+    # write. A ref left out here that did land goes out again and is up to
+    # date then. Nor is such a ref updated (push_updated): no step claim is
+    # won on it.
     my %sent = map { $_ => 1 } @refs;
-    $self->{_push_landed} =
-        [ grep { $sent{$_} } @{ _push_porcelain_accepted( $run->{out} ) } ];
+    my @landed = grep { $sent{$_} } @{ _push_porcelain_accepted( $run->{out} ) };
+    unless ($no_atomic) {
+        my %written = map { $_ => 1 } @{ $self->{_push_updated} };
+        @landed = grep { !$written{$_} } @landed;
+        $self->{_push_updated} = [];
+    }
+    $self->{_push_landed} = \@landed;
 
     # Denied before the refusals are settled: a remote this clone may not
     # write still lists every ref as refused -- "unpacker error", or "atomic
