@@ -1,0 +1,32 @@
+---
+block_reason: 'Decision for the maintainer. Should a card created offline that lost
+  its id to a published card be re-filed under the next free id? Recommended: yes.
+  Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:27:49Z
+id: 431
+priority: high
+status: backlog
+tags:
+- create
+- conflict
+- decision
+title: 'Decide: a card created offline that collides with a published id -- renumber
+  it or keep parking it?'
+updated: 2027-01-02T07:27:57Z
+---
+
+Stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+When a clone and the remote both changed a ref since the last sync, pull puts the remote version in place and parks the local one under refs/karr-conflict/REMOTE/... (lib/App/karr/Git.pm:3987-3992, 4441-4447), with one warning line on STDERR (4449-4457). No command reads refs/karr-conflict/; the name appears nowhere outside Git.pm, one comment in Lock.pm and ADR 0008. There is one slot per ref, so a second conflict on the same ref overwrites the first parked version.
+
+Repro:
+1. clone A: create "A offline card" --local-only -> k2
+2. clone B: create "B online card" -> k2, pushed
+3. clone A: create "A third card" -> the warning, then "Created task 3", exit 0
+4. list shows k2 as B's card; A's card exists only at refs/karr-conflict/origin/tasks/2/data, and A's activity log still says "create task 2".
+The same happens after a failed push followed by another clone's create. The card comes back only through raw git plumbing, and only if the one warning line was read. (The remote card is not overwritten: k321/k322 themselves are fixed; this is what is left of them.)
+
+Option A (recommended): a parked version that is a whole card created here (no common ancestor with the remote's card) is re-filed under the next free id, and the message names old and new id. A parked edit of an existing card stays parked.
+Option B: keep parking, and add a way to see and fetch parked versions (lasting warning plus a listing), with one slot per conflict instead of per ref.
