@@ -1,0 +1,30 @@
+---
+claimed_at: 2027-01-02T16:34:20Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+created: 2027-01-02T15:51:29Z
+id: 535
+priority: medium
+status: in-progress
+tags:
+- sync
+- push
+- stability
+title: A ref the remote gave no status for ([remote failure]) is read as rejected
+  and reported as not on the remote
+updated: 2027-01-02T16:34:20Z
+---
+
+Found while building k529, read from the code and git's source, not met as a real scene.
+
+git prints "! <refspec> [remote failure] (remote failed to report status)" for a ref the remote gave no status for. karr (lib/App/karr/Git.pm, _settle_guarded_rejections) reads every "!" line as a rejection: the push ends in class rejected, and the messages say "not on the remote" of a ref whose outcome nobody knows -- the remote may have written it.
+
+Since k529 the fact "answered" already leaves such a ref out (_push_rest_was_refused), but the class is settled before that and rejected counts as an answer in itself.
+
+Wanted: a ref with [remote failure] is not a rejection; the push is unanswered for it ("may or may not be on the remote"), it is neither taken back as refused nor counted as landed.
+
+Done when: a red test first (a remote that ends without reporting a status for one ref -- a receive-pack wrapper or a stub that cuts the report), then the fix; what take-back and retry do for such a ref is said.
+
+2027-01-02 16:03 Coordinator view: measure once before it stays off the 0.701 list -- a remote whose receive-pack reports no status for one ref can be emulated (an own --receive-pack script that takes the pack and ends with no or a shortened report). If "not on the remote" comes out for a ref the remote holds: on the list. If it cannot be produced that way: stays off, and the card says what was tried.
+
+2027-01-02 16:34 Measured (test writer, git 2.47.3, at b4b9e93): it is true on the git CLI route. A receive-pack wrapper (remote.origin.receivepack) that lets the real receive-pack write all refs and drops one "ok" line of the report makes git print "! ... [remote failure] (remote failed to report status)", exit 1, with and without --atomic. karr (create, edit, delete, pick): "Created task 2 (saved in this clone, not on the remote)", "the remote rejected 1 of 3 refs", "Push rejected by the remote", "The refs above were refused, not lost in transit"; git config karr.lastPushFailure=rejected, karr.lastPushAnswered=yes; the next command warns "changes still not on the remote" -- while the remote holds the card. Nothing is taken back; karr sync ends with exit 0, clone and remote equal, no duplicate. The damage is the false statement. Native route (a small git:// server with the same filter): no "not on the remote" -- a one-ref push without status is read as success, with two refs libgit2 says "report-status: protocol error" and the retry succeeds. Red test in the tree, uncommitted: t/535-remote-failure-no-status.t, 6 of 6 subtests red (create, edit, delete; atomic and ref by ref); a fix that retries, finds the ref and ends with exit 0 passes it too. Not measured: set-refs. By the coordinator's rule this is on the 0.701 list now.
