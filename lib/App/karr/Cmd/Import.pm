@@ -54,6 +54,48 @@ file, an ID that is not a canonical positive decimal integer, or duplicate IDs
 aborts the import, naming the offending files without changing refs. This
 preflight guarantee does not make later ref writes a transaction.
 
+=head1 DELETED AND REPLACED CARDS
+
+The pull in front of the import brings in what other clones published since
+the view was written, and the view then stands against that: a card another
+clone created is not in it and is deleted, and a card another clone changed is
+written over. After the count, the import therefore names what it took off the
+board, on STDERR, one line each and only where there is something to name:
+
+    Imported 1 task(s) from ../board into refs/karr/*
+    Deleted: task 2, task 5
+    Replaced with different content: task 1
+
+C<Deleted> lists the cards whose refs were removed because the view does not
+hold them. C<Replaced with different content> lists the cards written over a
+card that read differently. Both are the answer of the write itself
+(L<App::karr::BoardStore/serialize_from>). A card that is the same on the
+board and in the view is not listed, whatever bytes its ref held before -- a
+view written by C<karr materialize> and imported unchanged names no card --
+and neither is a card the view adds. A ref that held no readable card counts
+as replaced.
+
+Under C<--json> the payload on STDOUT stays the array of imported cards, and
+the two lines go to STDERR as they are: an array has no key for them.
+
+They are said after the push, like the count. An import whose push fails says
+neither; where the push took the import back, nothing was deleted or replaced.
+
+=head1 ACTIVITY LOG
+
+Each deleted card is logged as a C<delete> and each replaced card as an
+C<edit>, both with the detail C<import>, under the Git user name of the clone
+that imported:
+
+    2027-01-02T10:00:00Z  agent-a         delete     task#2 import
+    2027-01-02T10:00:00Z  agent-a         edit       task#1 import
+
+The entries are written before the push and go out with it, so C<karr log> in
+every other clone shows them after its next sync. Cards the import left as
+they were, and cards it added, are not logged. The actions are the two the
+log already knows for what happened to the card (L<App::karr::ActivityLog/ACTIONS>);
+C<karr log --action delete> and C<--action edit> find them.
+
 =head1 OPTIONS
 
 =over 4
@@ -65,6 +107,8 @@ Required acknowledgement for the destructive replacement of refs from files.
 =item * C<--json>
 
 Print the imported tasks as a JSON array instead of a human-readable summary.
+The cards the import deleted or replaced are still named on STDERR
+(L</DELETED AND REPLACED CARDS>).
 
 =back
 
@@ -127,16 +171,66 @@ sub execute {
 
   # Writing command: pull before, push after, with SyncGuard insurance.
   $self->sync_before;
-  $store->serialize_from( $board_dir->stringify );
+  my $took = $store->serialize_from( $board_dir->stringify );
+  # Before the push, so that the entries go out with the cards they are about,
+  # and are taken back with them when the push takes the import back.
+  $self->_log_taken($took);
   $self->sync_after;
 
   my @tasks = $store->load_tasks;
 
+  # Said after the push, like the count: an import that was taken back has
+  # deleted and replaced nothing.
+  my @taken = $self->_taken_lines($took);
+
   # The imported set is a task collection (like `list`), so --json always emits
-  # an array -- never a bare object for a one-task board.
-  return $self->print_json([ map { $_->to_json_hash } @tasks ]) if $self->json;
+  # an array -- never a bare object for a one-task board. An array has no key
+  # for what the import took off the board, so that goes to STDERR here too.
+  if ( $self->json ) {
+    $self->print_json([ map { $_->to_json_hash } @tasks ]);
+    print STDERR @taken;
+    return;
+  }
 
   printf STDERR "Imported %d task(s) from %s into refs/karr/*\n", scalar @tasks, $board_dir;
+  print STDERR @taken;
+}
+
+# The pull in front of an import makes the view stand against what other clones
+# published since it was written, so what the import took off the board is
+# theirs as likely as this clone's (k419). Each such card gets the entry its
+# own command would have written -- `delete` for a card the view does not hold,
+# `edit` for one written over with different content -- with `import` as the
+# detail. The action is not the command's name here: the vocabulary of the log
+# is closed (App::karr::ActivityLog/ACTIONS), and a clone that meets an action
+# outside it cannot join that log with its own on a pull.
+sub _log_taken {
+  my ( $self, $took ) = @_;
+  my @entries = (
+    ( map { [ delete => $_ ] } @{ $took->{deleted} } ),
+    ( map { [ edit   => $_ ] } @{ $took->{replaced} } ),
+  );
+  for my $entry (@entries) {
+    $self->append_log( $self->git,
+      agent   => $self->log_agent,
+      action  => $entry->[0],
+      task_id => $entry->[1],
+      detail  => 'import',
+    );
+  }
+  return;
+}
+
+# One line for the deleted cards and one for the replaced ones, none for a
+# list that is empty.
+sub _taken_lines {
+  my ( $self, $took ) = @_;
+  my @lines = (
+    [ 'Deleted',                         $took->{deleted} ],
+    [ 'Replaced with different content', $took->{replaced} ],
+  );
+  return map { $_->[0] . ': ' . join( ', ', map { 'task ' . $_ } @{ $_->[1] } ) . "\n" }
+    grep { @{ $_->[1] } } @lines;
 }
 
 1;

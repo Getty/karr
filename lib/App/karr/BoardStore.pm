@@ -497,7 +497,7 @@ sub save_task {
     # Bump `updated` centrally on every mutation of an existing task, so
     # move/edit/pick/handoff/archive get a fresh timestamp for free. A brand
     # new task keeps its own `updated` (== created); the restore/import path in
-    # serialize_from bypasses this via git->save_task_ref to preserve stamps.
+    # serialize_from bypasses this via git->save_task_ref_cas to preserve stamps.
     my $ref = "refs/karr/tasks/" . $task->id . "/data";
     $task->updated( gmtime->datetime . 'Z' ) if $self->git->ref_exists($ref);
     return $self->git->save_task_ref($task);
@@ -511,7 +511,7 @@ see L</save_task_cas> when that matters. Bumps C<updated> to now first, but
 only when the ref already exists: a brand new task keeps the C<updated>
 value it was constructed with (which for a fresh L<App::karr::Task> equals
 C<created>). The restore/import path bypasses this bump entirely by calling
-L<App::karr::Git/save_task_ref> directly, to preserve original timestamps --
+L<App::karr::Git/save_task_ref_cas> directly, to preserve original timestamps --
 see L</serialize_from>.
 
     $store->save_task($task);
@@ -820,17 +820,19 @@ sub serialize_from {
         $self->save_config( App::karr::Config->default_config );
     }
 
-    my %seen;
+    # What this import took off the board, for the caller to say and to log
+    # (k419): the pull in front of an import turns "replace my view" into
+    # "replace what other clones published since", and a card count says
+    # nothing about which cards that was.
+    my ( %seen, @replaced, @deleted );
     for my $task (@tasks) {
-        # Restore/import path: persist verbatim so the original `updated`
-        # timestamps survive, even when overwriting pre-existing refs.
-        $self->git->save_task_ref($task);
+        push @replaced, $task->id + 0 if $self->_write_view_card($task);
         $seen{ $task->id } = 1;
     }
 
     for my $id ( $self->git->list_task_refs ) {
         next if $seen{$id};
-        $self->delete_task($id);
+        push @deleted, $id + 0 if $self->delete_task($id);
     }
 
     # Bootstrap fix (#30): import does not require a pre-existing board, so on a
@@ -874,7 +876,47 @@ sub serialize_from {
     # above: an existing board keeps the id it has.
     $self->ensure_board_id;
 
-    return 1;
+    return {
+        deleted  => \@deleted,
+        replaced => [ sort { $a <=> $b } @replaced ],
+    };
+}
+
+# One card of the view onto its ref, verbatim -- the restore/import path keeps
+# the original `updated` stamp, also when it writes over a card that is there
+# -- and whether that replaced a card that read differently.
+#
+# Read and written under one compare-and-swap, so that the answer is about the
+# card this write replaced and not about one read a moment earlier.
+sub _write_view_card {
+    my ( $self, $task ) = @_;
+    my $git = $self->git;
+    my $id  = $task->id;
+    my $ref = 'refs/karr/tasks/' . $id . '/data';
+    my $new = $task->to_markdown;
+    return $git->retry_contended( 'ref ' . $ref, sub {
+        my ( $oid, $was ) = $git->read_ref_with_oid($ref);
+        # A ref with nothing in it is no card to any reader (find_task).
+        my $replaced = defined $oid && length $was
+            && $self->_card_differs( $id, $was, $new ) ? 1 : 0;
+        return () unless $git->save_task_ref_cas( $task, $oid );
+        return $replaced;
+    } );
+}
+
+# Whether the document a task ref held ($was, as read_ref hands it out) is
+# another card than the document written over it. The same bytes are the same
+# card. Otherwise both are compared the way karr writes a card: a ref written
+# by another tool, by hand or double-encoded by karr 0.402 or earlier holds
+# other bytes than its own round trip through materialize and import, and is
+# the same card. A ref that is no card at all has been replaced by one.
+sub _card_differs {
+    my ( $self, $id, $was, $new ) = @_;
+    chomp( my $written = $new );
+    return 0 if $was eq $written;
+    my ($card) = $self->git->task_or_unreadable( $id, $was );
+    return 1 unless $card;
+    return $card->to_markdown eq $new ? 0 : 1;
 }
 
 =method serialize_from
@@ -902,7 +944,23 @@ the board identity, and stamps the encoding marker. Importing into a board that
 was already there does B<not> stamp the marker -- see
 L</stamp_encoding_version>.
 
-    $store->serialize_from( $git_root );
+Returns what the import took off the board, as a hash reference of two lists
+of task ids, each in ascending order:
+
+    { deleted => [ 2, 5 ], replaced => [ 1 ] }
+
+C<deleted> are the cards whose refs it removed because the view does not hold
+them. C<replaced> are the cards it wrote over a card that read differently:
+the document the ref held and the document written are compared as bytes and,
+where those differ, as karr writes each of them, so a ref that another tool
+wrote, or that holds the double-encoded frontmatter of karr 0.402 or earlier,
+is not replaced by its own round trip through the view. A ref that held no
+readable card counts as replaced. A card the board did not hold, and one
+written over with the same content, is in neither list. Each card is read and
+written under one compare-and-swap, so the answer is about the card that write
+replaced. Nothing is logged here: the activity log is the caller's.
+
+    my $took = $store->serialize_from( $view_dir );
 
 =cut
 

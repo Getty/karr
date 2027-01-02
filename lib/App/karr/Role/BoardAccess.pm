@@ -38,7 +38,9 @@ The action name comes from the command class (L</log_action>) and the actor
 from its claim name or the Git identity, never the task's holder
 (L</log_agent>).
 Bulk paths that deliberately reinstate state verbatim -- C<import>, C<restore>,
-C<repair> -- reach L<App::karr::BoardStore> directly and stay unlogged.
+C<repair> -- reach L<App::karr::BoardStore> directly and stay unlogged, with
+one exception: C<import> logs each card it deleted and each card it replaced
+with different content (L<App::karr::Cmd::Import/ACTIVITY LOG>).
 
 =cut
 

@@ -33,11 +33,14 @@
 
     - `karr pick` logs the claim when it is run again after a lost race.
 
+    - `karr import` names the cards it deleted and the cards it replaced
+      with different content, and logs each of them.
+
     - A card whose frontmatter id differs from its ref is addressed by its
       ref and named on STDERR.
 
-    - A card that cannot be read is named in one line with its id and ref,
-      and `karr delete` removes it; a claim its frontmatter still shows guards it.
+    - A card that cannot be read is named in one line with its id and ref, and
+      `karr delete` removes it; a claim in its frontmatter still guards it.
 
     - karr-foundation reports a command it cannot start and counts it as a
       failed run.

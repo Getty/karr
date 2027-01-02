@@ -111,7 +111,8 @@ use constant SEGMENT_MAX_BYTES => 8192;
 # The one source for the action vocabulary of the board activity log. Every
 # entry is written either by a command's log_action (the command's own name,
 # hyphenated -- create, move, edit, delete, archive, handoff, needs) or by the
-# explicit 'pick' of C<karr pick> (Role::BoardAccess/append_log), so this is
+# explicit 'pick' of C<karr pick> (Role::BoardAccess/append_log) -- C<karr
+# import> logs what it took off the board under 'delete' and 'edit' -- so this is
 # exactly the set that can appear in refs/karr/log/*. C<karr log --action>
 # validates against it and prints it in the usage error, instead of keeping a
 # second hand-maintained list that drifts from what the commands actually write
