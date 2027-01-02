@@ -1,0 +1,86 @@
+---
+claimed_at: 2027-01-02T09:44:24Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T09:44:33Z
+created: 2027-01-02T07:40:47Z
+id: 465
+priority: high
+started: 2027-01-02T09:44:33Z
+status: done
+tags:
+- parse
+- stability
+title: One card that does not parse takes down list, board, pick, context and metrics,
+  names no card, and cannot be deleted with karr
+updated: 2027-01-02T11:13:59Z
+---
+
+Found in the stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+load_tasks filters undef but lets a parse failure die (lib/App/karr/BoardStore.pm:443-447); Error keeps only the first line of an error (lib/App/karr/Error.pm:166-167); delete and archive parse the card before removing it (lib/App/karr/Role/TaskMutation.pm:322-344).
+
+Repro, broken YAML frontmatter at ref 6:
+- list, board, show 6, pick, context, metrics exit 1 with the raw "YAML::XS::Load Error: The problem: did not find expected ',' or ']' ...", no card id.
+- archive 6 and delete 6 --yes print "YAML::XS::Load Error: The problem:" / "1 of 1 ids failed", exit 1.
+- create, edit 1, move 1, show 1 and log still work, and their push publishes the broken card to the remote.
+Repro, card without id: list --compact prints "Missing required arguments: id at lib/App/karr/Git.pm line 5346."
+
+k52 closed one way of producing such a card; for a card broken any other way (another client, restore, plumbing) the symptom is back: no agent can pick or list on any clone, and the only way out is git update-ref -d.
+
+Done when: with such a card at ref 6 every reading command's error names task 6 and the ref in one line (no module path, no multi-line YAML dump), and "karr delete 6 --yes" exits 0 with the ref gone; tests pin both. Whether reading commands should skip the card and carry on is a separate card.
+
+2027-01-02 09:41 Implemented, tree commit-ready (no commit, Changes untouched).
+
+What changed:
+- Git.pm: new task_or_unreadable(id, content) returns the task, or undef plus one line 'Task N cannot be read (refs/karr/tasks/N/data): REASON'; task_from_ref dies with exactly that line. REASON is the parser's complaint reduced to one line; for YAML::XS the problem sentence is lifted out ('invalid YAML frontmatter -- did not find expected ...').
+- Role/TaskMutation.pm: delete_task_guarded deletes a ref whose content is no task under the same OID guard, without check_claim; new find_task_or_unreadable for the pre-read.
+- Cmd/Delete.pm: pre-read through find_task_or_unreadable; an unreadable card skips claim check, dependents and cross-board warnings, and is named '(unreadable card)' where the title stands; --json carries title null. New POD section UNREADABLE CARDS.
+- Task.pm: from_string with ref_id treats a frontmatter with no id key like 'id: ~' (k464 rule): the card loads under its ref id with the k464 'no usable id' line.
+- t/465-unparseable-card.t: new.
+
+Decisions of mine: no claim check on a card that cannot be read (also where the YAML parses but the payload is no task, e.g. no title); no dependents warning for it (that walk reads the whole board and fails on the card itself); reading commands, archive, edit and move still fail with exit 1 (skipping is k477); a write to a card without id key stores 'id: ~', it does not heal the payload.
+
+Tests: red at cee37a1: prove -l t/465-unparseable-card.t failed 22 of 23 subtests. Green: 37 targeted files, 1103 tests, no skips; after the last wording/POD edits t/465, t/464, t/44, t/241, t/124, t/00 again, 119 tests, green.
+
+Drift seen, not fixed: (1) delete --json on a k464 id-mismatch card emits the id as a JSON string ("id":"7"), healthy cards emit a number; (2) karr import of a file with broken YAML prints the multi-line YAML::XS report (it does name the file); (3) delete of a healthy card fails while another card is unreadable, because the dependents warning walks the board - belongs to the k477 decision.
+
+Ready for review. Verify with: prove -l t/465-unparseable-card.t (23 subtests, red 22/23 before the fix) and t/464-ref-id-mismatch.t; worker ran 37 targeted files, 1103 tests, no skips. New file to stage: t/465-unparseable-card.t. Changed: lib/App/karr/Git.pm, Role/TaskMutation.pm, Cmd/Delete.pm, Task.pm. Open questions and drift are in the note above.
+
+2027-01-02 09:44 Committed as 871947d on branch worktree-stabilitaet-2027-01-02 (not yet on main). Not decided here: a payload that parses as YAML but is no task (no title) and carries claimed_by is deleted without the claim rule; a healthy card cannot be deleted while another card is unreadable, because the dependents warning reads the whole board (k477).
+
+2027-01-02 10:32 Follow-up (found in review of 871947d): delete removed a claimed card without the claim check whenever the card did not construct as a task. That is wider than 'nothing readable': valid YAML with claimed_by: someone, a fresh claimed_at and tags: urgent (single value) was deleted by any other agent, exit 0.
+
+Rule now: where the frontmatter of such a ref parses to a mapping, the claim rule (check_claim, unchanged) is applied to its status, claimed_by and claimed_at exactly as on any card -- holder's own name passes (--claim / KARR_CLAIM), an expired claim blocks nobody and is reported, a terminal status is not guarded, same refusal text naming the holder, refused before the prompt and again under the OID guard. A claimed_by with a missing or unparseable claimed_at is held (the existing rule: no usable stamp never expires). Only a ref with no frontmatter mapping (no block, YAML that does not parse, a list or single value) is deleted without the check; raw text is not searched for a claim.
+
+Files: lib/App/karr/Task.pm (new for_claim_check), lib/App/karr/Git.pm (task_or_unreadable hands it back as third value), lib/App/karr/Role/TaskMutation.pm (delete_task_guarded checks it inside the guard), lib/App/karr/Cmd/Delete.pm (pre-read check, POD UNREADABLE CARDS), t/465-unparseable-card.t.
+
+Tests: t/465 red before the fix in 9 subtests (refusal with no name / under another name / --json / before the prompt, expired-claim report, claim_timeout 0s, missing and unparseable claimed_at, guarded delete itself); green after: t/465 42 subtests, the 23 existing ones unchanged. prove -l over t/465, 464, 13, 223, 241, 263, 371, 77, 90, 43, 51, 57, 135, 121, 95, 106, 71, 124, 01: 19 files, 654 tests, PASS, no skips. Full suite not run (reviewer's).
+
+Not changed, for the coordinator: the refusal's first hint, karr edit ID --release, cannot work on a card edit cannot read (the message is built in Role/ClaimTimeout.pm, outside this change); the Delete POD says so. A claimed_by that is a list or mapping is refused as on a valid card and then has no name to pass. Not committed.
+
+2027-01-02 10:41 Follow-up, second pass (coordinator's three points, same change set, not committed):
+
+1. A claimed_by that is not a plain non-empty value (a list, a mapping) is no readable claim: Task->for_claim_check leaves it out, the card is unclaimed and delete removes it. Pinned for a list and a mapping, each with and without claimed_at.
+
+2. for_claim_check never dies: status, claimed_by and claimed_at are taken only where they are plain values (a non-scalar status is the class default and so no terminal status; a non-scalar claimed_at is no stamp, so a readable holder still holds), and the whole read is under one eval -- a constructor that throws gives 'no readable claim'. Pinned: scalar claimed_by beside status [x], status {a: 1}, an unknown status, claimed_at [1], claimed_at {a: 1} -> refused for others in one line, deleted by the holder; a throwing constructor does not get out.
+
+3. In. The refusal for a card that cannot be read no longer offers karr edit ID --release: check_claim takes unreadable => 1 from delete (pre-read and guard) and then prints the holder line and the caller's own command with --claim HOLDER only. The refusal for a readable card is byte-identical (t/223, t/263 and the others pinning it pass unchanged; one contrast subtest in t/465).
+
+Files: lib/App/karr/Task.pm, Git.pm, Role/TaskMutation.pm, Role/ClaimTimeout.pm, Cmd/Delete.pm, t/465-unparseable-card.t.
+
+Tests: t/465 red before this pass in 17 of 52 subtests (4 non-scalar claimed_by deleted-by-anyone, 12 on the refusal text, 1 Task unit); the status/claimed_at subtests were red through the refusal text only -- the constructor did not throw on those before either. Green after: t/465 52 subtests; prove -l over 25 files (t/465, 464, 13, 223, 241, 263, 371, 77, 90, 43, 51, 57, 135, 121, 95, 106, 71, 124, 01, 303, 83, 281, 306, 98, 322): 821 tests, PASS, no skips. Full suite not run (reviewer's).
+
+2027-01-02 10:43 Follow-up committed as fa653ba on branch worktree-stabilitaet-2027-01-02 (not yet on main): a claim a readable frontmatter shows guards a card that cannot be read.
+
+2027-01-02 11:08 Second follow-up: CRLF frontmatter and the claim check (found in review of fa653ba, not committed yet).
+
+What was wrong: a card whose frontmatter lines end in CRLF is 'Task N cannot be read (refs/karr/tasks/N/data): Invalid task format', and for_claim_check saw no frontmatter in it either, so any agent could delete it past a fresh claim (exit 0).
+
+Changed: Task->for_claim_check strips the CR at line ends on its own copy before the split (lib/App/karr/Task.pm, comment and POD with it). _parse_content and from_string are untouched; whether a CRLF card reads is k502.
+
+Tests: t/465 extended. Red before the fix: 4 of 60 subtests (three CRLF shapes deleted by others; expired claim overridden without the warning). Green after: prove -l t/465 t/464 t/01 t/223 t/263 t/77, 6 files, 208 tests, PASS, no skips. Full suite not run (reviewer's).
+
+Seen, not changed: a UTF-8 BOM in front of the frontmatter also gives for_claim_check nothing (probed on the function), so such a card is presumably still deleted past its claim. For the coordinator: own card or part of k502.
+
+2027-01-02 11:13 Second follow-up committed as 9487db6 on branch worktree-stabilitaet-2027-01-02 (not yet on main): a frontmatter with CRLF line ends or a byte order mark keeps its claim on delete; the BOM case named as open in the note above is included. Reading such a card is k502.
