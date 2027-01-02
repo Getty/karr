@@ -1,0 +1,37 @@
+---
+class: standard
+completed: 2027-01-02T17:07:56Z
+created: 2027-01-02T16:49:40Z
+id: 545
+priority: medium
+started: 2027-01-02T17:07:56Z
+status: done
+tags:
+- foundation
+- push
+- stability-0.701
+title: A hub push that lands alone lifts the board's record of a failed push
+updated: 2027-01-02T17:07:56Z
+---
+
+Found by the ref worker while building k537, read from the code, not run as a scene. The same shape as k537, in the foundation lane.
+
+Foundation::_push_hub calls CloneState->note_push_landed after a hub push (refs/karr-foundation/*) that landed. That push carries nothing of the board, yet it lifts what the clone remembers about the board's last failed push (karr.lastPush*, the doubt of an unanswered push included): "may or may not be on the remote" turns into "still not on the remote" for a board change the remote may hold. The other way round a board push that lands lifts the record a failed hub push left.
+
+k537 gave note_push_landed the option part => 1 for a push that did not carry everything the clone publishes: the record stays for as long as unpublished names anything. Wanted: _push_hub passes it. Whether the second direction (a board push lifting a hub push's record) says anything false is to be measured first.
+
+Done when: a red test first (a board push ends without an answer, then a hub push lands alone; the lasting warning still says "may or may not"), then the fix. sync_push_foundation in karr sync runs only after the board push of the same command landed and stays as it is.
+
+Built (foundation worker), reviewed by the main session, with the release manager for the commit.
+
+The finding was true, measured at 3db0281: after a hub push that landed alone (karr-foundation ask) karr.lastPushAnswered and karr.lastPushFailure were gone, and karr list said "changes still not on the remote 'origin': #1 (deleted), log" although the deletion was on the remote.
+
+Now _push_hub tells the clone state that it pushed part of what the clone publishes (note_push_landed( part => 1 ), k537): the record of a failed board push, the doubt of an unanswered one included, stays for as long as anything is unpublished; only a karr sync that lands lifts it. With nothing else unpublished a hub push that lands still lifts the record of a failed hub push. Files: Foundation.pm (one call and its comment), new t/545-hub-push-keeps-the-doubt.t (3 subtests).
+
+Red before: 2 of 3 subtests (4 of 17 and 2 of 7 assertions; the third is a control, green before and after). Green after with the neighbours t/422-foundation, t/487, t/537, t/529, t/334, t/390: 7 files / 72 tests PASS, no skips (subtest 1 skips itself below git 2.28). No assertion replaced. The neighbour run had the ref worker's uncommitted Git.pm (k544) in the tree.
+
+Not tested: plan, answer and the chain tick as the hub command (same _push_hub, only ask was measured); the native route. Read, not measured: with a never-pushed board change in the clone (--local-only) a hub push that lands no longer lifts the record of an earlier hub failure either -- cautious, not false.
+
+The other direction is measured and false, own card: a board push that lands lifts the record a hub push without an answer left.
+
+2027-01-02 17:07 Committed as a79b6ff (index, Git.pm as of HEAD: 6 files / 61 tests PASS, podcheck OK 78 files). The other direction is k547.
