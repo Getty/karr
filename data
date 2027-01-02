@@ -1,0 +1,29 @@
+---
+claimed_at: 2027-01-02T17:12:13Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+created: 2027-01-02T16:45:27Z
+id: 544
+priority: high
+status: in-progress
+tags:
+- sync
+- push
+- data-loss
+- stability-0.701
+title: 'A single push URL that is not the fetch URL: create reports success, the next
+  sync deletes the card from the clone'
+updated: 2027-01-02T17:12:13Z
+---
+
+From the coordinator's review of b4b9e93 (measured there, same on 8062306 and b4b9e93); not a several-URL corner, it is the usual fork setup: fetch from upstream, push to the fork.
+
+Scene: remote origin with one push URL naming another repository than the fetch URL (remote.origin.pushurl). karr create reports success; the card lands on the push target. The next karr sync deletes the card in the clone, because the fetch URL does not hold it and the mirror says it was published. After that the card exists on the push target only. Nothing says so.
+
+Wanted, at the least: no silent deletion. A card this clone wrote and the fetch URL never held is not taken for "deleted on the remote" by the next pull. The mirror (refs/karr-remote/) is what the fetch URL holds; what only another repository took does not belong in it.
+
+What karr should do beyond that with a push URL that is not the fetch URL (refuse, warn, mirror per URL) is the question on k530 and is not built here.
+
+Done when: a red test first (one push URL that is another repository than the fetch URL: create, then sync, then sync again), the card stays in the clone over both syncs, and what karr says about it is true (not "published" as seen from the fetch URL, unless the fetch URL holds it). The several-URL tests (t/526, t/532) stay green.
+
+2027-01-02 17:12 From the coordinator review of 3db0281 (measured): the same loss with two push URLs neither of which is the fetch URL -- create reports success, the next sync deletes the card in the clone. Belongs to this card: the red test covers it as its own scene, and the Changes line "On a remote with several push URLs a card stays on the board after the next pull" has to hold for all three setups afterwards (the fetch URL among the push URLs, one push URL elsewhere, two elsewhere) or be narrowed.
