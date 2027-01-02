@@ -1,0 +1,38 @@
+---
+claimed_at: 2027-01-02T09:18:37Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T09:18:46Z
+created: 2027-01-02T07:40:40Z
+id: 464
+priority: high
+started: 2027-01-02T09:18:46Z
+status: done
+tags:
+- delete
+- data-loss
+- stability
+title: delete N removes a different card when the card at ref N carries another id
+  in its frontmatter
+updated: 2027-01-02T10:06:48Z
+---
+
+Found in the stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+delete reads the card with find_task($id) (lib/App/karr/Cmd/Delete.pm:181) and then deletes $task->id -- the id from the frontmatter, not the id the caller named (Delete.pm:324). Task takes the id from the frontmatter and never compares it with the ref it was loaded from (lib/App/karr/Task.pm:806-817; loader lib/App/karr/Git.pm:5342-5350).
+
+Repro: a card planted at refs/karr/tasks/7/data with "id: 2". "karr delete 7 --yes" prints "Deleted task 2: impostor at ref 7", exit 0. Afterwards the task refs are 1,3,4,5,7: the healthy card 2 is gone and ref 7 is still there. Same cause: list --compact shows two rows numbered 2, exit 0; "edit 7 -a note" fails after 5 s with "gave up updating task 7 after 59 attempts ... too many agents are writing the board at once" (the write targets ref 2 with ref 7's object id, lib/App/karr/Role/TaskMutation.pm:247-280, Git.pm:5370-5374).
+
+Such a card arrives through restore of a hand-edited backup (payloads are installed verbatim, lib/App/karr/BoardStore.pm:934-949), git plumbing or another client. The user deletes the odd duplicate and loses a healthy card.
+
+Done when: every command addresses the card by the ref it was asked for -- "delete 7 --yes" on that board removes refs/karr/tasks/7/data and leaves card 2 intact -- and a card whose frontmatter id differs from its ref id is named as such (ref id and frontmatter id) by the reading commands instead of shown as a second card 2; tests pin delete, list and edit.
+
+2027-01-02 09:11 Fixed in the worktree (uncommitted, commit-ready). Rule built: the ref a card is loaded from is its identity. App::karr::Git gets one place where a task ref's content becomes a task, task_from_ref($id, $content), used by load_task_ref_with_oid and by both guarded paths in Role::TaskMutation (update_task_guarded, delete_task_guarded); it passes ref_id to Task->from_string, which makes the ref id the task's id and keeps a differing frontmatter value as frontmatter_id. A mismatch is named once per card and command on STDERR: 'karr: refs/karr/tasks/7/data carries id 2 in its frontmatter; it is card 7, as its ref says.' No new STDOUT line, JSON key, option or exit code. Covered by the one change: delete; edit, move, archive, handoff, needs --resolve (update_task_guarded); pick (find_task_with_oid); list, show, board, context, metrics, materialize, dashboard (load_tasks/find_task); repair's started-clamp and the foundation auto-block, which both wrote an impostor over the card its frontmatter named. New t/464-ref-id-mismatch.t: red at e4ef7b0 (11 of 11 subtests failing), green after. Open point left as the code had it: a write keeps the id the payload carries (ref 7 still says id: 2 after edit 7), so the warning stays until the payload is fixed by hand -- question for the maintainer: rewrite the frontmatter id to the ref id on the first write, yes or no. Findings, not fixed: materialize now names the file after the ref (007-...md, was 002-...md) with id: 2 inside, and import of that view is refused as 'Duplicate task id 2', as it was before; backup/restore carry the payload verbatim and are unchanged; a payload with no id key at all still fails to load (k465).
+
+Ready for review, tree uncommitted. Changed: lib/App/karr/Git.pm (task loader hunk only: new task_from_ref), lib/App/karr/Task.pm (from_string ref_id, frontmatter_id, to_markdown), lib/App/karr/Role/TaskMutation.pm (both guarded paths parse through task_from_ref); new file t/464-ref-id-mismatch.t. Test: prove -l t/464-ref-id-mismatch.t -- 11 subtests, PASS (all 11 failed at e4ef7b0). Also green, one file at a time with prove -l: t/00 01 95 106 124 121 44 241 273 303 77 79 128 51 13 75 83 198 71 70 86 87 387 90 125 223 371 57 263 192. One skip: t/387-view-directory.t subtest 13 'this filesystem tells the cases apart'. Full suite not run. Open for the maintainer: rewrite the frontmatter id to the ref id on the first write, yes or no (built: no).
+
+2027-01-02 09:18 Committed as a2598f7 on branch worktree-stabilitaet-2027-01-02 (not yet on main). Open point, not decided here: whether a write heals the frontmatter id is k490.
+
+2027-01-02 10:05 Follow-up (review of 871947d): on a card whose id comes from its ref (frontmatter id differs, or no id key), move, edit, archive and delete printed "id":"7" under --json; show and list printed a number. Cause: Task->from_string stored the ref id as the string cut out of the ref name. Fixed there with the _json_integer rule to_json_hash already uses. Changed lib/App/karr/Task.pm and t/464-ref-id-mismatch.t (raw-text assertions for all four writes plus show and list, both card kinds). Without the fix: 5 of 15 subtests of t/464 fail, all on a string id. With it: prove -l t/464 t/465 t/01 t/44 t/51 t/128 t/95 t/77 t/241 t/125 -- PASS, 259 tests; after the last test additions t/464 t/465 t/57 t/223 t/192 -- PASS, 130 tests. No Changes entry (the --json entry covers it). Uncommitted, commit-ready.
+
+2027-01-02 10:06 Follow-up committed as 584aa0f on branch worktree-stabilitaet-2027-01-02 (not yet on main): an id taken from the ref is a number under --json, for move, edit, archive and delete too.
