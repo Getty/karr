@@ -640,8 +640,13 @@ $store2->save_task( App::karr::Task->new( id => 2, title => 'Two', status => 'ba
 # ---------------------------------------------------------------------------
 
 # Runs $code with STDOUT on a pty slave and returns everything written to the
-# master. The slave is closed before reading so the master sees EOF; the read
-# is non-blocking with a deadline so a hung writer cannot hang the test.
+# master. The slave stays open until the master has been read: FreeBSD and
+# OpenBSD drop the buffered output on the last close of the slave, so a close
+# first leaves nothing there (k413). With the slave open there is no EOF to
+# wait for, so an end mark written behind the rendering says when all of it has
+# arrived -- no quiet window, and no call waits out the deadline (k402). The
+# read is non-blocking with a deadline so a lost mark cannot hang the test.
+# The writer is this process: a rendering has to fit into the pty buffer.
 sub _on_pty {
   my ($code) = @_;
   my $pty = IO::Pty->new or die "IO::Pty->new: $!";
@@ -651,22 +656,24 @@ sub _on_pty {
     open STDOUT, '>&', $slave or die "dup to pty: $!";
     binmode STDOUT, ':encoding(UTF-8)';    # what bin/karr's enable_std_utf8 does
     $code->();
+    close STDOUT or die "close pty dup: $!";
   }
-  close $slave;
+  my $end = '__END_OF_RENDERING__';    # no newline: the tty would rewrite it
+  ( syswrite( $slave, $end ) // 0 ) == length $end or die "write end mark: $!";
   $pty->blocking(0);
   my $data = '';
   my $deadline = time + 5;
-  while ( time < $deadline ) {
+  while ( index( $data, $end ) < 0 ) {
+    die "no end mark from the pty" if time > $deadline;
     my $n = sysread( $pty, my $chunk, 4096 );
-    if ( defined $n && $n > 0 ) { $data .= $chunk; next }
-    last if defined $n && $n == 0;    # EOF
-    # A master whose slave is closed answers EIO, not EOF, on Linux once the
-    # buffered output is read: without this every render waited out the
-    # deadline (k402).
-    last if !defined $n && $!{EIO};
-    select undef, undef, undef, 0.05;
+    if ( $n ) { $data .= $chunk; next }
+    die "read from pty: $!"
+      unless !defined $n && ( $!{EAGAIN} || $!{EWOULDBLOCK} || $!{EINTR} );
+    vec( my $readable = '', fileno($pty), 1 ) = 1;
+    select $readable, undef, undef, 0.05;
   }
-  return $data;
+  close $slave;
+  return substr $data, 0, index( $data, $end );
 }
 
 sub _on_scalar {
