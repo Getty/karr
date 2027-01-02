@@ -26,7 +26,7 @@
       the retry and stays on the board after the next pull.
 
     - On a remote with several push URLs a card stays on the board after the
-      next pull, and one the fetch URL took is not created a second time.
+      next pull.
 
     - A push the remote could not commit (a leftover ref lock) is reported
       with the remote's message and stays in the clone.
