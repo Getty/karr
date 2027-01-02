@@ -59,6 +59,20 @@ use Git::Native;
 use App::karr::Git;
 use TestClosures;    # k386: every process the guard reaches needs this too
 
+# k470: TestEnv sets GIT_CONFIG_NOSYSTEM; libgit2 does not read that variable,
+# so its system (and ProgramData) config search paths are emptied here, in this
+# process and every karr child. The init comes first because initialising
+# libgit2 sets those paths anew.
+if ( $ENV{GIT_CONFIG_NOSYSTEM} ) {
+    require Git::Libgit2;
+    require Git::Libgit2::FFI;
+    Git::Libgit2::init_lib();
+    for my $level ( 1, 2 ) {    # GIT_CONFIG_LEVEL_PROGRAMDATA, _SYSTEM
+        Git::Libgit2::FFI::git_libgit2_opts(
+            Git::Libgit2::GIT_OPT_SET_SEARCH_PATH(), $level, '' );
+    }
+}
+
 our $ENV_KEY = 'KARR_TEST_PROTECTED_GITDIRS';
 
 # k382: the first line of the exported value, dropped by the reader. Windows

@@ -39,8 +39,8 @@
     - karr-foundation chain and the coordination agent's run stop their
       command on SIGTERM, SIGINT and SIGHUP instead of leaving it running.
 
-    - Fixed tests that could stop the install on Windows, macOS, BSD, Solaris,
-      slow hosts and git 2.51 or newer, or write into an inherited GIT_DIR.
+    - Fixed tests that failed on Windows, macOS, BSD, Solaris, slow hosts and
+      git 2.51 or newer, or read the caller's environment and git config.
 
 0.700     2026-12-29 06:04:55Z
 

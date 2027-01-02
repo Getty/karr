@@ -23,6 +23,42 @@ BEGIN {
     )};
 }
 
+# k470: nor the rest of what the developer's shell has set and karr or git
+# reads -- KARR_ROLE (karr-foundation exports it to agents), a proxy that the
+# loopback stand-ins would be reached through, colour and width, the ssh
+# command, injected git config. The suite's own switches, KARR_TEST_*, are how
+# a run is deliberately changed and stay. As above, this happens at load time
+# only: a test sets what it wants after loading the helper.
+BEGIN {
+    delete @ENV{qw(
+        KARR_ROLE KARR_REPO KARR_TASK KARR_NO_CLI_FALLBACK
+        KARR_TRANSPORT_TIMEOUT KARR_NO_AUTO_FETCH
+        NO_COLOR ANSI_COLORS_DISABLED COLUMNS
+        GIT_SSH GIT_SSH_COMMAND GIT_NAMESPACE XDG_CONFIG_HOME
+    )};
+    delete @ENV{ grep { /\A(?:https?|all|no)_proxy\z/i || /\AGIT_CONFIG(?:_|\z)/ }
+        keys %ENV };
+}
+
+# k470: and no global or system git config, which could make a setup command of
+# a test sign its commits, run the developer's hooks or name its branches
+# otherwise. GIT_CONFIG_GLOBAL only exists from git 2.32 and karr supports git
+# 2.4, so the global files are left behind with HOME: an empty directory for
+# the whole run. GIT_CONFIG_NOSYSTEM takes care of /etc/gitconfig for git, and
+# TestSandbox does the same for libgit2. Before anything loads libgit2, which
+# reads HOME once. KARR_TEST_HOME tells a helper loaded in a child process that
+# this is done, so that the HOME a test gave that child stays.
+BEGIN {
+    $ENV{GIT_CONFIG_NOSYSTEM} = 1;
+    unless ( $ENV{KARR_TEST_HOME} ) {
+        require File::Temp;
+        $ENV{KARR_TEST_HOME} =
+            File::Temp::tempdir( 'karr-home-XXXXXXXX', TMPDIR => 1, CLEANUP => 1 );
+        $ENV{HOME}        = $ENV{KARR_TEST_HOME};
+        $ENV{USERPROFILE} = $ENV{KARR_TEST_HOME} if $^O eq 'MSWin32';
+    }
+}
+
 # k328: on MSWin32 the sh-style setup commands of the test files go to Git's
 # sh instead of cmd.exe. A no-op everywhere else.
 use TestShell;
