@@ -1,0 +1,25 @@
+---
+class: standard
+created: 2027-01-02T13:27:50Z
+id: 522
+priority: high
+status: todo
+tags:
+- sync
+- concurrency
+- push
+- stability
+title: 'Two commands in one clone: a move refused as not published was on the remote,
+  and the next sync reverts it there'
+updated: 2027-01-02T13:27:50Z
+---
+
+Seen in phase 1 of k515 (stability round 2027-01-02) in stress runs only: two commands in one clone with the same log ref against a stock git remote. HEAD (d2074de): 1 of 60 rounds; 0.700: 24 of 70 rounds. The mechanism is read from the code, not stepped.
+
+A move is refused with exit 1 and the statement that nothing this command wrote was published, and is taken back in the clone. The move was on the remote: the push of the other command of the clone had carried the ref. The next sync then pushes the taken-back state and reverts the published move on the remote. Other clones have seen the move and see it undone, with no log entry that says so.
+
+This is the core of the false "not on the remote" of k497, with a lasting effect on the remote.
+
+Depends on the decision in k520: a per-clone lock removes the interleaving this needs; without the lock it needs a fix of its own (a take-back asks what the remote holds before it takes anything back, the way k416/k417 ask after a lost reply).
+
+Done when: the interleaving is stepped deterministically (t/lib/StepGate.pm); a command never takes back a write the remote holds, and never says "not published" of one; a test pins it.
