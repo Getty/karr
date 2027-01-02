@@ -1,0 +1,26 @@
+---
+claimed_at: 2027-01-02T17:13:31Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+created: 2027-01-02T16:23:41Z
+id: 541
+priority: medium
+status: in-progress
+tags:
+- foundation
+- push
+- stability
+title: A hub push that dies with an exception leaves no failure, and the report says
+  not on the remote
+updated: 2027-01-02T17:13:31Z
+---
+
+Found while building the foundation follow-up to k422, read from the code, not measured.
+
+lib/App/karr/Foundation.pm, _push_hub: when push_foundation dies with an exception, push_failure stays empty, and the saved-here line (CloneState::failed_push) says the hub clone's changes are "not on the remote" -- nobody measured that; the push may have gone out before the exception.
+
+The same two sentences ("The outcome is not known: the push may have landed." / "Run 'karr sync' to find out and to publish what is missing.") now stand word for word in Foundation.pm and in Role/SyncLifecycle::_push_failed_message; one shared piece in CloneState would keep them from drifting.
+
+Wanted: a push that died without leaving a failure is treated as unanswered ("may or may not be on the remote"), here and wherever else failed_push is called without a failure; the two sentences come from one place.
+
+Done when: first a measurement (a push_foundation that dies after the pack went out, e.g. the transport killed) with a red test if "not on the remote" comes out for something the remote holds; then the fix.
