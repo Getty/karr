@@ -1,0 +1,18 @@
+---
+class: standard
+created: 2027-01-02T07:26:11Z
+id: 426
+priority: low
+status: todo
+tags:
+- clone-state
+- stability
+title: Clearing the read-only state ignores a failed git-config write
+updated: 2027-01-02T07:26:11Z
+---
+
+Found in the stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+CloneState::_unset (lib/App/karr/CloneState.pm:158-162) discards the result of git_config_unset (lib/App/karr/Git.pm:800-816), and note_push_landed goes through it (CloneState.pm:312-327). If the config cannot be written (another process holds .git/config.lock, a read-only .git/config), "Write access ... works again" (lib/App/karr/Role/SyncLifecycle.pm:548-550) prints while the key is still set, and the next write is refused as read-only again.
+
+Done when: a test with .git/config.lock present shows that the failed unset is reported and "works again" is not printed.
