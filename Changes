@@ -51,6 +51,9 @@
     - karr-foundation removes a board's lock file while it still holds the
       lock, so two ticks never hold one board.
 
+    - karr-foundation counts an agent as working again, and resets a board's
+      cooldown level, only after a run of that agent.
+
     - Fixed tests that failed on Windows, macOS, BSD, Solaris, slow hosts, git
       2.51 or newer or without a git identity, or read the caller's settings.
 

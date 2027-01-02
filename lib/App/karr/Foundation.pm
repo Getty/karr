@@ -578,8 +578,10 @@ tokens, no quotas -- a rate limit and an exhausted budget look identical from
 the outside (the command stops working), so B<one> mechanism covers both, and
 every other reason a command can stop working comes along for free.
 
-A drain that ends in a C<common-error> marks its agent failing; any other
-outcome says it works. While an agent is failing, B<every> board that uses it
+A drain that ends in a C<common-error> marks its agent failing; a run of the
+agent that ended any other way says it works. A pass that started no agent --
+ticket mode with no card to give, C<--dry-run> -- or whose drain threw says
+nothing about the agent. While an agent is failing, B<every> board that uses it
 is skipped -- the fact is about the command and the machine, not about a
 repository, so two boards on one agent share the outage instead of each burning
 a window rediscovering it. That is a level above the per-board cooldown, which
@@ -2193,10 +2195,11 @@ sub _process_repo {
   };
   $self->_release_lock( $repo );
 
-  # Exponential cooldown bookkeeping: grow on common-error, reset otherwise.
-  # A run that was not a common error also drops last_error — it describes the
-  # last run, and one left standing outlives the cooldown it caused and reads
-  # as a contradiction against the last_exit written just below (#160).
+  # Exponential cooldown bookkeeping: grow on common-error, reset by a run
+  # that was not one. A pass that was not a common error also drops last_error
+  # — it describes the last run, and one left standing outlives the cooldown
+  # it caused and reads as a contradiction against the last_exit written just
+  # below (#160).
   #
   # The same verdict updates the named agent's availability, for boards that
   # use one. Nothing finer is asked of it: a rate limit, a spent budget, a
@@ -2206,14 +2209,23 @@ sub _process_repo {
   # outage and gets the moment it ended written down. A false positive costs
   # one probe interval of caution; a false negative costs every board on that
   # agent its next window.
+  #
+  # A run, not a pass (k442): only a drain that started the agent has anything
+  # to say about it. Ticket mode with no card to give, --dry-run and a drain
+  # that threw (whose result is the one built in the catch above, with no run
+  # in it) leave the cooldown level and the agent's record as they found
+  # them — the probing board of an agent in an outage would otherwise end the
+  # outage by having nothing to do.
   if ( ( $result->{outcome} // '' ) eq 'common-error' ) {
     $self->_set_cooldown( $repo, $karr );
     $self->_agents->record_failure( $agent->{name}, $result->{error} ) if $agent;
   } else {
-    $self->_clear_cooldown( $repo );
     $self->_state_del( $repo, 'last_error' );
-    if ( $agent && $self->_agents->record_success( $agent->{name} ) ) {
-      $self->_say_verbose("agent '$agent->{name}' works again");
+    if ( $result->{ran} ) {
+      $self->_clear_cooldown( $repo );
+      if ( $agent && $self->_agents->record_success( $agent->{name} ) ) {
+        $self->_say_verbose("agent '$agent->{name}' works again");
+      }
     }
   }
 
@@ -2664,8 +2676,10 @@ sub _stuck_tasks {
 # Run the agent repeatedly until the board has no actionable tasks left,
 # auto-blocking tasks the agent keeps failing on. Returns
 # { outcome => progress|stall|idle|common-error|error, exit => N, ticket => ID,
-#   report => {...}, error => STR } (ticket is undef outside mode: ticket;
-# error is set only on a common-error outcome).
+#   report => {...}, error => STR, ran => N } (ticket is undef outside mode:
+# ticket; error is set only on a common-error outcome; ran is how many runs of
+# the agent command the drain made, 0 for a pass that made none -- k442. A
+# command that could not be started counts as a run, and is a common-error).
 # $agent is the named agent definition behind $cmd, or undef.
 #
 # %opt is the chain executor's (#202): `ticket` is the card the plan named --
@@ -2706,6 +2720,7 @@ sub _drain_repo {
   my $outcome    = 'idle';
   my $first      = 1;
   my $iter       = 0;
+  my $ran        = 0;
 
   # The last run's own report, summarised (Runner::_result_summary), or undef
   # while no run has made one. It survives the loop so a drain hands back what
@@ -2753,6 +2768,7 @@ sub _drain_repo {
     # that did nothing, and no second would-be START: nothing a skipped run
     # "did" can change what the next iteration would see.
     last if $self->dry_run;
+    $ran++;
 
     my $hash_after = $self->_ref_hash( $repo ) // '';
     my $progressed = ( $hash_before ne $hash_after ) ? 1 : 0;
@@ -2787,6 +2803,7 @@ sub _drain_repo {
         exit    => $last_exit,
         ticket  => $ticket,
         report  => $last_report,
+        ran     => $ran,
       };
     }
 
@@ -2922,6 +2939,7 @@ sub _drain_repo {
     ticket  => $ticket,
     report  => $last_report,
     error   => $error,
+    ran     => $ran,
   };
 }
 
