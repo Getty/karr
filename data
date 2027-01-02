@@ -1,0 +1,26 @@
+---
+block_reason: 'Decision for the maintainer. Should needs --resolve skip cards held
+  by another live claim? Recommended: yes. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:43:26Z
+id: 479
+priority: medium
+status: backlog
+tags:
+- cross-board
+- claims
+- decision
+title: 'Decide: should needs --resolve leave cards under someone else''s live claim
+  alone?'
+updated: 2027-01-02T07:43:33Z
+---
+
+Stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+The write in needs --resolve has no check_claim (lib/App/karr/Cmd/Needs.pm:213-226). Run with no claim name, it unblocked a card that "ghost" holds in in-progress; the log shows actor "unknown".
+
+The rule elsewhere: a claimed card takes writes only from its claimer (move, edit, handoff, archive, delete).
+
+Option A (recommended): resolve skips a card under another name's live claim, names the holder, and exits as the other batch commands do for a refused id.
+Option B: keep it -- resolving a delivered dependency is bookkeeping, not work on the card.
