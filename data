@@ -1,0 +1,28 @@
+---
+class: standard
+completed: 2027-01-02T11:22:47Z
+created: 2027-01-02T11:12:38Z
+id: 506
+priority: medium
+started: 2027-01-02T11:22:47Z
+status: done
+tags:
+- refs
+- error-message
+- worktree
+- stability
+title: Lock-file messages name .git/refs/..., which is not the path in a linked worktree
+updated: 2027-01-02T11:22:47Z
+---
+
+Seen while building the k420 follow-up (stability round 2027-01-02), read from the code by the ref worker.
+
+The refusals about a ref lock file that another process holds or left behind, and about a ref that clashes by name, tell the user which file to look at or delete as .git/refs/... (three places in lib/App/karr/Git.pm). In a linked worktree .git is a file and the refs live in the common git directory; in a bare repository there is no .git; from a subdirectory the relative path does not resolve. karr agents work in linked worktrees, so the advice points nowhere in the normal case.
+
+The k420 follow-up added App::karr::Git->_ref_file, which gives the real path of a ref file (common git directory; relative to the work tree root where that resolves, absolute otherwise).
+
+Done when: every message that names a file under the git directory gives the path that exists in an ordinary clone, a linked worktree, a bare repository and a --separate-git-dir clone (a test per message reads the path from the message and finds the file), and the ordinary clone still reads .git/refs/....
+
+2027-01-02 11:20 Done, commit-ready (not committed): lib/App/karr/Git.pm, new t/506-lock-message-paths.t. _ref_file is split: _common_git_path(@below) holds the commondir logic, _ref_file and the new _refs_dir use it; the three lock messages print _refs_dir. Red before: 12 of 15 scenes (all but the ordinary clone). Green: prove -l t/506 t/420 t/410 t/417 t/385 t/390 t/322 t/75 t/168 t/33 t/83 t/146 t/87 t/31 t/330 t/73 t/128 t/171 t/125 t/80 t/95 t/90 t/202: 23 files, 529 tests, PASS. Changes: 0.700 already printed .git/refs/ in two of the three messages, so a line is arguably due: 'The lock-file messages of a stopped pull name the refs directory that exists, also in a linked worktree or a bare repository.' Also found, not changed: a deletion blocked by packed-refs.lock would still be told to look under refs/; with --dir from outside the work tree the path stays relative to the work tree root (existing _ref_file behaviour).
+
+2027-01-02 11:22 Committed as 48e6c1b on worktree-stabilitaet-2027-01-02.
