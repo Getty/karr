@@ -10,8 +10,10 @@ use TestKarr qw( run_karr run_karr_stdin );
 require_git_c();
 
 use File::Temp qw( tempdir );
+use POSIX ();
 use App::karr::Git;
 use App::karr::BoardStore;
+use App::karr::Cmd::Delete;
 use App::karr::Encoding qw( json_decode );
 use App::karr::Task;
 
@@ -27,9 +29,10 @@ use App::karr::Task;
 #   * a command that has to read such a card fails as before (exit 1), and says
 #     so in one line naming the task and its ref. Whether a board walk should
 #     skip the card and carry on is a separate decision (k477), not made here;
-#   * `karr delete ID` removes it, guarded by the ref's object id. A card that
-#     cannot be read has no readable claim, so the claim rule has nothing to
-#     apply to;
+#   * `karr delete ID` removes it, guarded by the ref's object id. Where the
+#     frontmatter can be read although the card cannot, the claim rule applies
+#     to what it says, as on any card; where nothing can be read there is no
+#     claim to apply it to, whatever the raw text looks like;
 #   * a payload with no `id` key is not such a card: its ref is its id (k464).
 
 my $BROKEN_YAML = <<'CARD';
@@ -175,7 +178,8 @@ subtest 'delete 6 --yes removes the unparseable card' => sub {
     my $healthy = healthy_cards($git);
 
     # The payload says `claimed_by: somebody-else`, in YAML nobody can read: no
-    # --claim is passed and none is needed.
+    # --claim is passed and none is needed. The raw text is not searched for a
+    # claim.
     my $r = run_karr( $repo, qw( delete 6 --yes ) );
     is $r->{exit}, 0, 'exit 0' or diag $r->{stderr};
     is $r->{stdout}, "Deleted task 6: (unreadable card)\n",
@@ -252,6 +256,370 @@ subtest 'delete 1 --yes beside an unparseable card fails naming card 6' => sub {
     my @lines = split /\n/, $r->{stderr};
     names_the_card( $lines[0] // '', 'delete 1' );
     is_deeply task_ids($git), [ 1 .. 6 ], 'nothing was deleted';
+};
+
+# ---- a claim on a card that cannot be read -----------------------------------
+#
+# "Cannot be read" means "does not construct as a task", and that is wider than
+# "nothing readable": a frontmatter that parses and says `tags: urgent` is no
+# task, and says who holds the card all the same. `delete 6 --yes` from another
+# agent removed such a card, exit 0, past the rule that a claimed card takes
+# writes only from its claimer. The claim rule is the one every card gets --
+# the holder's own name passes, an expired claim blocks nobody, a card in a
+# terminal status is not guarded -- applied to the claim fields of the
+# frontmatter.
+
+sub stamp { return POSIX::strftime( '%Y-%m-%dT%H:%M:%SZ', gmtime( time - ( $_[0] // 0 ) ) ) }
+
+# Valid YAML, invalid as a card: `tags` is a single value where the list goes.
+sub invalid_card {
+    my (@lines) = @_;
+    return join '', "---\n", "id: 6\n", "title: Claimed and invalid\n",
+        ( map { "$_\n" } @lines ), "tags: urgent\n", "---\n", "\n",
+        "A card another client wrote.\n";
+}
+
+sub claimed_card {
+    my (%opt) = @_;
+    return invalid_card(
+        'status: ' . ( $opt{status} // 'todo' ),
+        'claimed_by: someone',
+        ( exists $opt{claimed_at}
+            ? ( defined $opt{claimed_at} ? 'claimed_at: ' . $opt{claimed_at} : () )
+            : 'claimed_at: ' . stamp() ),
+    );
+}
+
+sub oid_of {
+    my ( $git, $id ) = @_;
+    my ($oid) = App::karr::Git->new( dir => $git->dir->stringify )
+        ->read_ref_with_oid( data_ref($id) );
+    return $oid;
+}
+
+# The refusal for a card that cannot be read: the holder and the command that
+# would have worked. `karr edit 6 --release`, which every other refusal offers
+# first, has to read the card and is left out.
+sub refusal {
+    my (@argv) = @_;
+    return "Task 6 is claimed by someone:\n"
+        . "  karr @argv --claim someone\n1 of 1 ids failed\n";
+}
+
+subtest 'the card is one no command can read' => sub {
+    my ( $repo, $git ) = scene( 6 => claimed_card() );
+
+    my $show = run_karr( $repo, qw( show 6 ) );
+    is $show->{exit}, 1, 'show 6 exits 1' or diag $show->{stderr};
+    names_the_card( ( split /\n/, $show->{stderr} )[0] // '', 'show 6' );
+    like $show->{stderr}, qr/'tags' must be a list/, '... for the single value in tags';
+};
+
+for my $case (
+    [ 'with no name',      [] ],
+    [ "under another name", [qw( --claim other-agent )] ],
+    )
+{
+    my ( $name, $claim ) = @$case;
+    subtest "delete 6 --yes $name is refused on a claimed card that cannot be read" => sub {
+        my ( $repo, $git ) = scene( 6 => claimed_card() );
+        my ( $before, $oid ) = ( stored( $git, 6 ), oid_of( $git, 6 ) );
+
+        my $r = run_karr( $repo, qw( delete 6 --yes ), @$claim );
+        is $r->{exit}, 1, 'exit 1' or diag $r->{stderr};
+        is $r->{stderr}, refusal(qw( delete 6 --yes )),
+            'the refusal names the holder and the command that would have worked, and no release';
+        is $r->{stdout}, '', 'nothing on STDOUT';
+        is oid_of( $git, 6 ), $oid, 'the ref is where it was';
+        is stored( $git, 6 ), $before, '... with the card as it was';
+        is_deeply task_ids($git), [ 1 .. 6 ], 'no ref came or went';
+    };
+}
+
+subtest 'delete 6 --yes --json is refused the same way' => sub {
+    my ( $repo, $git ) = scene( 6 => claimed_card() );
+    my $oid = oid_of( $git, 6 );
+
+    my $r = run_karr( $repo, qw( delete 6 --yes --json ) );
+    is $r->{exit}, 1, 'exit 1' or diag $r->{stderr};
+    my $out = eval { json_decode( $r->{stdout} ) } || {};
+    $out = $out->[0] if ref $out eq 'ARRAY';
+    is_deeply $out, { id => 6, error => 'Task 6 is claimed by someone' },
+        'the payload is the error every refused id gets';
+    is oid_of( $git, 6 ), $oid, 'the ref is where it was';
+};
+
+subtest 'delete 6 is refused before the question is asked' => sub {
+    my ( $repo, $git ) = scene( 6 => claimed_card() );
+    my $oid = oid_of( $git, 6 );
+
+    my $r = run_karr_stdin( $repo, "y\n", qw( delete 6 ) );
+    is $r->{exit}, 1, 'exit 1' or diag $r->{stderr};
+    is $r->{stderr}, refusal(qw( delete 6 )), 'the refusal, and no question in front of it';
+    is oid_of( $git, 6 ), $oid, 'the ref is where it was';
+};
+
+subtest 'the holder deletes its own card that cannot be read' => sub {
+    my ( $repo, $git ) = scene( 6 => claimed_card() );
+    my $healthy = healthy_cards($git);
+
+    my $r = run_karr( $repo, qw( delete 6 --yes --claim someone ) );
+    is $r->{exit}, 0, '--claim someone: exit 0' or diag $r->{stderr};
+    is $r->{stdout}, "Deleted task 6: (unreadable card)\n", 'the usual outcome line';
+    is $r->{stderr}, '', 'nothing on STDERR';
+    is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+    is_deeply healthy_cards($git), $healthy, 'cards 1..5 are as they were';
+
+    ( $repo, $git ) = scene( 6 => claimed_card() );
+    my $env = do {
+        local $ENV{KARR_CLAIM} = 'someone';
+        run_karr( $repo, qw( delete 6 --yes --json ) );
+    };
+    is $env->{exit}, 0, 'KARR_CLAIM=someone: exit 0' or diag $env->{stderr};
+    my $out = eval { json_decode( $env->{stdout} ) } || {};
+    $out = $out->[0] if ref $out eq 'ARRAY';
+    is $out->{id}, 6, '--json says 6';
+    ok $out->{deleted}, '... deleted';
+    ok exists $out->{title} && !defined $out->{title}, '... title null, as for any such card';
+    is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+};
+
+subtest 'an expired claim on a card that cannot be read blocks nobody' => sub {
+    my $at = stamp(7200);   # claim_timeout is 1h on a default board
+    my ( $repo, $git ) = scene( 6 => claimed_card( claimed_at => $at ) );
+
+    my $r = run_karr( $repo, qw( delete 6 --yes ) );
+    is $r->{exit}, 0, 'exit 0' or diag $r->{stderr};
+    is $r->{stdout}, "Deleted task 6: (unreadable card)\n", 'the usual outcome line';
+    is $r->{stderr},
+        "Warning: task 6: overriding the expired claim held by someone (claimed $at)\n",
+        'and the override is said, as on any card';
+    is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+
+    ( $repo, $git ) = scene( 6 => claimed_card( claimed_at => $at ) );
+    my $json = run_karr( $repo, qw( delete 6 --yes --json --claim other-agent ) );
+    is $json->{exit}, 0, '--json under another name: exit 0' or diag $json->{stderr};
+    my $out = eval { json_decode( $json->{stdout} ) } || {};
+    $out = $out->[0] if ref $out eq 'ARRAY';
+    ok $out->{deleted}, 'deleted';
+    is_deeply $out->{expired_claim}, { held_by => 'someone', claimed_at => $at },
+        '... with the expired claim in the payload';
+    is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+};
+
+subtest 'claim_timeout 0s: the claim on a card that cannot be read never expires' => sub {
+    my ( $repo, $git ) = scene( 6 => claimed_card( claimed_at => stamp(7200) ) );
+    my $cfg = run_karr( $repo, qw( config set claim_timeout 0s ) );
+    is $cfg->{exit}, 0, 'claim_timeout set to 0s' or diag $cfg->{stderr};
+
+    my $r = run_karr( $repo, qw( delete 6 --yes ) );
+    is $r->{exit}, 1, 'exit 1' or diag $r->{stderr};
+    is $r->{stderr}, refusal(qw( delete 6 --yes )), 'the usual refusal';
+    is_deeply task_ids($git), [ 1 .. 6 ], 'the ref stands';
+};
+
+# A claim with no stamp to measure is held: "not expired" is what the claim
+# rule answers for every card whose claimed_at is missing or is no timestamp.
+for my $case (
+    [ 'no claimed_at',               undef ],
+    [ 'a claimed_at that is no time', 'yesterday, roughly' ],
+    )
+{
+    my ( $name, $at ) = @$case;
+    subtest "a claim with $name is held" => sub {
+        my ( $repo, $git ) = scene( 6 => claimed_card( claimed_at => $at ) );
+        my $oid = oid_of( $git, 6 );
+
+        my $r = run_karr( $repo, qw( delete 6 --yes ) );
+        is $r->{exit}, 1, 'exit 1' or diag $r->{stderr};
+        is $r->{stderr}, refusal(qw( delete 6 --yes )), 'the usual refusal';
+        is oid_of( $git, 6 ), $oid, 'the ref is where it was';
+
+        my $own = run_karr( $repo, qw( delete 6 --yes --claim someone ) );
+        is $own->{exit}, 0, 'the holder deletes it' or diag $own->{stderr};
+        is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+    };
+}
+
+# The release is left out only where it cannot work: a card that reads is
+# refused in the words it always was.
+subtest 'the refusal for a card that can be read still offers the release' => sub {
+    my ( $repo, $git ) = scene();
+    $git->save_task_ref( App::karr::Task->new( id => 5, title => 'Five', status => 'todo',
+        claimed_by => 'someone', claimed_at => stamp() ) );
+
+    my $r = run_karr( $repo, qw( delete 5 --yes ) );
+    is $r->{exit}, 1, 'exit 1' or diag $r->{stderr};
+    is $r->{stderr},
+        "Task 5 is claimed by someone:\n  karr edit 5 --release\n"
+        . "  karr delete 5 --yes --claim someone\n1 of 1 ids failed\n",
+        'the release first, then the command that would have worked';
+    is_deeply task_ids($git), [ 1 .. 5 ], 'the ref stands';
+};
+
+# A claimed_by that is no plain value names no holder anybody could pass as
+# --claim, and no command can release a card it cannot read: it is no claim
+# that can be read, and the card is deleted like an unclaimed one.
+for my $case (
+    [ 'a list, with a stamp',      'claimed_by: [a, b]',  'claimed_at: ' . stamp() ],
+    [ 'a list, with no stamp',     'claimed_by: [a, b]' ],
+    [ 'a mapping, with a stamp',   'claimed_by: {a: 1}',  'claimed_at: ' . stamp() ],
+    [ 'a mapping, with no stamp',  'claimed_by: {a: 1}' ],
+    )
+{
+    my ( $name, @lines ) = @$case;
+    subtest "a claimed_by that is $name, is no claim: delete removes the card" => sub {
+        my ( $repo, $git ) = scene( 6 => invalid_card( 'status: todo', @lines ) );
+
+        my $r = run_karr( $repo, qw( delete 6 --yes ) );
+        is $r->{exit}, 0, 'exit 0' or diag $r->{stderr};
+        is $r->{stdout}, "Deleted task 6: (unreadable card)\n", 'the usual outcome line';
+        is $r->{stderr}, '', 'nothing on STDERR';
+        is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+    };
+}
+
+# The fields beside the holder are read only where they are plain values. A
+# status that is none is no terminal status, a stamp that is none measures
+# nothing, and the claim of a holder that can be read holds in both cases --
+# in one line, like every other refusal.
+for my $case (
+    [ 'a status that is a list',          [ 'status: [x]',    'claimed_by: someone', 'claimed_at: ' . stamp() ] ],
+    [ 'a status that is a mapping',       [ 'status: {a: 1}', 'claimed_by: someone', 'claimed_at: ' . stamp() ] ],
+    [ 'a status the board does not know', [ 'status: nowhere', 'claimed_by: someone', 'claimed_at: ' . stamp() ] ],
+    [ 'a claimed_at that is a list',      [ 'status: todo',   'claimed_by: someone', 'claimed_at: [1]' ] ],
+    [ 'a claimed_at that is a mapping',   [ 'status: todo',   'claimed_by: someone', 'claimed_at: {a: 1}' ] ],
+    )
+{
+    my ( $name, $lines ) = @$case;
+    subtest "a claim beside $name is held" => sub {
+        my ( $repo, $git ) = scene( 6 => invalid_card(@$lines) );
+        my $oid = oid_of( $git, 6 );
+
+        my $r = run_karr( $repo, qw( delete 6 --yes --claim other-agent ) );
+        is $r->{exit}, 1, 'exit 1 under another name' or diag $r->{stderr};
+        is $r->{stderr}, refusal(qw( delete 6 --yes )), 'the refusal, and nothing else';
+        is $r->{stdout}, '', 'nothing on STDOUT';
+        is oid_of( $git, 6 ), $oid, 'the ref is where it was';
+
+        my $own = run_karr( $repo, qw( delete 6 --yes --claim someone ) );
+        is $own->{exit}, 0, 'the holder deletes it' or diag $own->{stderr};
+        is $own->{stderr}, '', '... with nothing on STDERR';
+        is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+    };
+}
+
+subtest 'a claim on a finished card that cannot be read guards nothing' => sub {
+    my ( $repo, $git ) = scene( 6 => claimed_card( status => 'done' ) );
+
+    my $r = run_karr( $repo, qw( delete 6 --yes ) );
+    is $r->{exit}, 0, 'exit 0, as on any card in a terminal status' or diag $r->{stderr};
+    is $r->{stderr}, '', 'nothing on STDERR';
+    is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+};
+
+for my $case (
+    [ 'no claimed_by',       invalid_card('status: todo') ],
+    [ 'an empty claimed_by', invalid_card( 'status: todo', 'claimed_by: ""', 'claimed_at: ' . stamp() ) ],
+    )
+{
+    my ( $name, $payload ) = @$case;
+    subtest "a frontmatter that reads, with $name: delete removes the card" => sub {
+        my ( $repo, $git ) = scene( 6 => $payload );
+
+        my $r = run_karr( $repo, qw( delete 6 --yes ) );
+        is $r->{exit}, 0, 'exit 0' or diag $r->{stderr};
+        is $r->{stdout}, "Deleted task 6: (unreadable card)\n", 'the usual outcome line';
+        is $r->{stderr}, '', 'nothing on STDERR';
+        is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+    };
+}
+
+# No claim is guessed out of text that is no frontmatter mapping.
+for my $case (
+    [ 'YAML that does not parse', $BROKEN_YAML ],
+    [ 'no frontmatter block',     "claimed_by: someone\nclaimed_at: " . stamp() . "\n" ],
+    [ 'a frontmatter that is a list',
+      "---\n- claimed_by: someone\n- claimed_at: " . stamp() . "\n---\n" ],
+    [ 'a frontmatter that is one value', "---\nclaimed_by someone\n---\n" ],
+    )
+{
+    my ( $name, $payload ) = @$case;
+    subtest "$name naming a claim in its text: delete removes the card" => sub {
+        my ( $repo, $git ) = scene( 6 => $payload );
+        like $payload, qr/claimed_by/, 'the raw text says claimed_by';
+
+        my $r = run_karr( $repo, qw( delete 6 --yes ) );
+        is $r->{exit}, 0, 'exit 0' or diag $r->{stderr};
+        is $r->{stdout}, "Deleted task 6: (unreadable card)\n", 'the usual outcome line';
+        is $r->{stderr}, '', 'nothing on STDERR';
+        is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+    };
+}
+
+# The check that counts is the one under the guard: it is applied to the
+# revision whose object id the delete then names, so a claim that lands after
+# the command's first look at the card is not deleted with it.
+subtest 'the guarded delete applies the claim rule itself' => sub {
+    my ( $repo, $git ) = scene( 6 => claimed_card() );
+    my $fresh = App::karr::Git->new( dir => $repo );
+    my $store = App::karr::BoardStore->new( git => $fresh );
+    my $cmd   = App::karr::Cmd::Delete->new( store => $store, yes => 1 );
+
+    my $died = do { local $@; eval { $cmd->delete_task_guarded( 6, undef ); 1 } ? '' : "$@" };
+    like $died, qr/\ATask 6 is claimed by someone\b/, 'refused with no claimant'
+        or diag "got: $died";
+    unlike $died, qr/--release/, '... offering no release of a card edit cannot read';
+    $died = do { local $@;
+        eval { $cmd->delete_task_guarded( 6, 'other-agent' ); 1 } ? '' : "$@" };
+    like $died, qr/\ATask 6 is claimed by someone\b/, 'refused under another name';
+    is_deeply task_ids($git), [ 1 .. 6 ], 'the ref stands';
+
+    my @gone = $cmd->delete_task_guarded( 6, 'someone' );
+    is_deeply \@gone, [undef], 'the holder deletes it, and no task is handed back';
+    is_deeply task_ids($git), [ 1 .. 5 ], 'ref 6 is gone';
+};
+
+subtest 'Task: the claim fields of a document that is no task' => sub {
+    my $at      = stamp();
+    my $payload = claimed_card( claimed_at => $at, status => 'review' );
+    ok !eval { App::karr::Task->from_string( $payload, ref_id => 6 ); 1 },
+        'the document is no task';
+
+    my $claim = App::karr::Task->for_claim_check( $payload, ref_id => 6 );
+    ok $claim, 'its frontmatter reads' or return;
+    is $claim->id,         6,         'the id is the ref id';
+    is $claim->claimed_by, 'someone', 'the holder is the one the frontmatter names';
+    is $claim->claimed_at, $at,       '... with its stamp';
+    is $claim->status,     'review',  '... and the status the card is in';
+    is_deeply $claim->tags, [], 'the field that made it no task is not taken over';
+
+    my $free = App::karr::Task->for_claim_check( invalid_card('claimed_by: ""'), ref_id => 6 );
+    ok $free && !$free->has_claimed_by, 'an empty claimed_by is no claim, as on every card';
+
+    my $list = App::karr::Task->for_claim_check(
+        invalid_card( 'status: [done]', 'claimed_by: [a, b]', 'claimed_at: [1]' ), ref_id => 6 );
+    ok $list, 'a frontmatter whose claim fields are lists still reads' or return;
+    ok !$list->has_claimed_by, '... a claimed_by that is a list is no claim';
+    ok !$list->has_claimed_at, '... a claimed_at that is a list is no stamp';
+    is $list->status, 'backlog', '... and a status that is a list is the class default';
+
+    # Whatever goes wrong on the way is "no claim to read", never an exception:
+    # this runs inside the command that removes the broken card.
+    {
+        no warnings 'redefine';
+        local *App::karr::Task::new = sub { die "the constructor refuses\n" };
+        my @got = eval { App::karr::Task->for_claim_check( $payload, ref_id => 6 ) };
+        is $@, '', 'a constructor that throws does not get out';
+        is_deeply \@got, [], '... and leaves no claim to read';
+    }
+
+    for my $case ( [ 'broken YAML', $BROKEN_YAML ], [ 'no frontmatter', $NO_FRONTMATTER ],
+        [ 'a list', "---\n- claimed_by: someone\n---\n" ] )
+    {
+        is_deeply [ App::karr::Task->for_claim_check( $case->[1], ref_id => 6 ) ], [],
+            "$case->[0]: nothing to read, and nothing is returned";
+    }
 };
 
 # ---- healthy cards beside it ------------------------------------------------

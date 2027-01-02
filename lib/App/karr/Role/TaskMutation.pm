@@ -321,11 +321,19 @@ and never from inside the callback.
 #
 # A card that cannot be read is deleted all the same (k465): parsing it first
 # made the one command that could take a broken payload off the board fail on
-# it like every other, and left `git update-ref -d` as the only way out. The
-# claim rule is a rule about a task, and such a payload is none: there is no
-# holder and no stamp to read, so nothing for check_claim to be applied to.
-# The object id still guards the delete -- a revision that came in meanwhile
-# is read again, and claim-checked if it is a task.
+# it like every other, and left `git update-ref -d` as the only way out.
+#
+# The claim rule goes with it as far as there is a claim to read. "Cannot be
+# read" is "does not construct as a task", which a frontmatter saying `tags:
+# urgent` does not either -- and it says who holds the card all the same. So
+# check_claim is handed the claim fields of a frontmatter that reads
+# (App::karr::Task/for_claim_check), under the guard like the task itself, and
+# answers what it answers for every card -- told that the card cannot be read,
+# so that its refusal does not offer a release no command can perform on such
+# a card. Only a payload with no frontmatter mapping in it goes unchecked:
+# there is no holder and no stamp to read, and none is guessed out of the raw
+# text. The object id guards the delete either way -- a revision that came in
+# meanwhile is read again and checked again.
 sub delete_task_guarded {
     my ($self, $id, $claimant) = @_;
     my $git = $self->git;
@@ -335,8 +343,9 @@ sub delete_task_guarded {
         my ( $oid, $content ) = $git->read_ref_with_oid($ref);
         die $self->task_not_found($id) unless defined $oid && length $content;
 
-        my ($found) = $git->task_or_unreadable( $id, $content );
+        my ( $found, undef, $claim ) = $git->task_or_unreadable( $id, $content );
         $self->check_claim( $found, $claimant ) if $found;
+        $self->check_claim( $claim, $claimant, unreadable => 1 ) if $claim;
 
         return () unless $git->delete_ref_cas( $ref, $oid );
         # One element even when it is undef: the empty list is what
@@ -362,8 +371,10 @@ meanwhile is reported as not found. Returns the deleted task.
     $self->delete_task_guarded( $id, undef );
 
 A ref whose content is no task (L<App::karr::Git/task_or_unreadable>) is
-deleted under the same guard, without the claim rule -- there is no claim to
-read on it -- and C<undef> is returned (k465).
+deleted under the same guard, and C<undef> is returned (k465). Where its
+frontmatter can be read the claim rule is applied to the claim that stands
+there, exactly as to a task's; where it cannot, there is no claim to read and
+the ref is deleted without the rule.
 
 =cut
 
@@ -381,12 +392,12 @@ sub find_task_or_unreadable {
 
 =method find_task_or_unreadable
 
-    my ( $task, $unreadable ) = $self->find_task_or_unreadable($id);
+    my ( $task, $unreadable, $claim ) = $self->find_task_or_unreadable($id);
 
 L<App::karr::Role::BoardAccess/find_task> for L<App::karr::Cmd::Delete>: the
-task; or C<undef> and the one line saying why the content of its ref is no
-task (L<App::karr::Git/task_or_unreadable>), where C<find_task> dies with that
-line; or the empty list when the id names no card.
+task; or C<undef>, the one line saying why the content of its ref is no task,
+and what of its claim can be read (L<App::karr::Git/task_or_unreadable>), where
+C<find_task> dies with that line; or the empty list when the id names no card.
 
 =cut
 

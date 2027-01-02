@@ -37,7 +37,7 @@
       ref and named on STDERR.
 
     - A card that cannot be read is named in one line with its id and ref,
-      and `karr delete` removes it.
+      and `karr delete` removes it; a claim its frontmatter still shows guards it.
 
     - karr-foundation reports a command it cannot start and counts it as a
       failed run.

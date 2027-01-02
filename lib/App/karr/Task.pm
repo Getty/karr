@@ -877,6 +877,67 @@ id, which is what a caller with a bare document and no ref wants.
 
 =cut
 
+# What the claim rule can be asked about when the document is no task. "Does
+# not construct" is wider than "says nothing": a frontmatter that parses and
+# carries `tags: urgent` is no card, and names who holds it all the same, so
+# `karr delete` removing it unasked went past the one rule a claim stands for
+# (k465). The object carries the three fields
+# App::karr::Role::ClaimTimeout/check_claim reads and goes through the same
+# constructor -- an empty claimed_by is cleared by BUILD here as on every card
+# -- so there is one claim rule and this is only what it is handed. Nothing
+# else is taken over: the field that made the document no task stays out,
+# which is why this one constructs.
+#
+# Each of the three is taken only where it is a plain value. A claimed_by that
+# is a list or a mapping names no holder anybody could pass as --claim, and no
+# command can release a card it cannot read, so with no stamp beside it the
+# card could never be deleted again: it is no claim that can be read. A status
+# that is no plain value is the class default, which is no terminal status,
+# and a claimed_at that is none is no stamp -- a holder that can be read keeps
+# the card in both cases.
+#
+# Same split and same repair as from_string. A document with no frontmatter
+# block, YAML that does not parse or a frontmatter that is no mapping gives
+# nothing: the raw text is not searched for a claim. Nothing is thrown either,
+# whatever the frontmatter holds: this runs on the way to deleting a card
+# precisely because it is broken.
+sub for_claim_check {
+  my ($class, $content, %opt) = @_;
+  local $@;
+  return eval {
+    my ($fm) = $class->_parse_content($content);
+    return unless ref $fm eq 'HASH';
+    $fm = repair_mojibake($fm) if $opt{repair_frontmatter};
+    $class->new(
+      id    => $class->_json_integer( $opt{ref_id} ),
+      title => '',
+      map { defined $fm->{$_} && !ref $fm->{$_} ? ( $_ => $fm->{$_} ) : () }
+        qw( status claimed_by claimed_at ),
+    );
+  } || ();
+}
+
+=method for_claim_check
+
+  my $claim = App::karr::Task->for_claim_check($markdown_content, ref_id => 7);
+
+For a document L</from_string> refuses: an object carrying C<ref_id> as its
+L</id> and the C<status>, C<claimed_by> and C<claimed_at> of the frontmatter,
+so that L<App::karr::Role::ClaimTimeout/check_claim> applies to a card that
+cannot be read what it applies to every other (k465). Each of the three is
+taken only where it is a plain value: a C<claimed_by> that is a list or a
+mapping is no claim, a C<status> that is one is the class default, a
+C<claimed_at> that is one is no stamp. Returns nothing where there is no
+frontmatter mapping to read -- no frontmatter block, YAML that does not parse,
+a frontmatter that is a list or a single value -- and never dies.
+C<repair_frontmatter> is L</from_string>'s.
+
+The object is for that check and nothing else: its title is empty, every other
+field is the class default, and it must not be written or shown.
+L<App::karr::Git/task_or_unreadable> is the caller.
+
+=cut
+
 sub from_file {
   my ($class, $file) = @_;
   $file = path($file);

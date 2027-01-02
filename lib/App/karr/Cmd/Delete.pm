@@ -78,11 +78,19 @@ A card whose ref holds no task -- frontmatter that is not valid YAML, no
 frontmatter block, no title -- stops every command that has to read it, with
 one line naming the task and its ref. C<karr delete> is the command that takes
 it off the board: it removes the ref without reading the card, under the same
-confirmation and the same guard against a ref that changed meanwhile. There is
-no claim to read on such a card, so the claim rule does not apply to it, and
-the warnings of the two sections below, which are read off cards, are not
-printed. The lines that name the card say C<(unreadable card)> where its title
-would stand, and C<--json> carries C<title> as C<null>.
+confirmation and the same guard against a ref that changed meanwhile. The
+warnings of the two sections below, which are read off cards, are not printed.
+The lines that name the card say C<(unreadable card)> where its title would
+stand, and C<--json> carries C<title> as C<null>.
+
+The claim rule of L</CLAIMS> applies wherever the frontmatter of such a card
+can be read: a C<claimed_by> naming a holder there guards the card exactly as
+on any other. A ref with no readable frontmatter -- none at all, YAML that does
+not parse, a frontmatter that is no mapping -- is removed without it, and so is
+one whose C<claimed_by> is a list or a mapping, which names nobody. C<karr edit
+ID --release> has to read the card and cannot, so the refusal does not offer
+it: on a claimed card of this kind the ways through are the holder's name and
+C<claim_timeout>.
 
 =head1 DEPENDENTS
 
@@ -192,7 +200,7 @@ sub execute {
 
     # Not find_task, which dies on a ref whose content is no task: this is the
     # command that takes such a card off the board (k465).
-    my ( $task, $unreadable ) = $self->find_task_or_unreadable($id);
+    my ( $task, $unreadable, $claim ) = $self->find_task_or_unreadable($id);
     # The unguarded pre-read fires before delete_task_guarded below, so this is
     # the not-found a caller normally meets; the guard raises the same line only
     # on the race where the card vanishes in the window. One spelling for both,
@@ -201,12 +209,14 @@ sub execute {
 
     # A card that cannot be read is deleted without having been read (k465):
     # guarded by the object id of its ref like any other, and by the
-    # confirmation. Everything below that reads the card has nothing to read --
-    # no claim to check, no tags naming another board -- and the dependents
-    # warning goes with them: it is a walk over the whole board, which fails on
-    # this very card, and what it offers instead is `karr archive`, which has
-    # to read the card too. Such a card has no title either, so the lines that
-    # name it say what it is in the title's place, and --json carries null.
+    # confirmation. What below reads the card has nothing to read -- no tags
+    # naming another board -- and the dependents warning goes with it: it is a
+    # walk over the whole board, which fails on this very card, and what it
+    # offers instead is `karr archive`, which has to read the card too. The
+    # claim is the exception: $claim is what a frontmatter that reads says
+    # about it, and the claim check below is asked about that. Such a card has
+    # no title either, so the lines that name it say what it is in the title's
+    # place, and --json carries null.
     # Its id is the one the ref was found under; a number for --json where it
     # is a plain one, and never a respelling that would name another ref.
     my $tid   = $task ? $task->id
@@ -223,7 +233,10 @@ sub execute {
     # --claim falls back to KARR_CLAIM (k373), as in every other command that
     # checks a claim: the check identifies the caller, and the environment is
     # who the caller is (ADR 0005).
+    # A card that cannot be read is held by whoever its frontmatter names,
+    # where that can be read; with nothing to read there is nothing to check.
     $self->check_claim($task, $self->resolved_claim) if $task;
+    $self->check_claim($claim, $self->resolved_claim, unreadable => 1) if $claim;
 
     # Before the confirmation, never after it. The point of the warning is that
     # it can still change the answer, and the operator who reads it and types

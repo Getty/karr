@@ -5632,7 +5632,17 @@ sub task_or_unreadable {
     };
     $why = $@ unless $task;
   }
-  return ( undef, $self->_unreadable_task_message( $id, $why ) ) unless $task;
+  # The third value is what the claim rule can still be asked about: the claim
+  # fields of a frontmatter that reads although the card does not.
+  return (
+    undef,
+    $self->_unreadable_task_message( $id, $why ),
+    App::karr::Task->for_claim_check(
+      $content,
+      ref_id             => $id,
+      repair_frontmatter => $legacy,
+    ),
+  ) unless $task;
   if ( $task->has_frontmatter_id && !$self->{_id_mismatch_named}{$id}++ ) {
     my $says = $task->frontmatter_id;
     warn "karr: refs/karr/tasks/$id/data carries "
@@ -5644,7 +5654,7 @@ sub task_or_unreadable {
 
 =method task_or_unreadable
 
-    my ( $task, $unreadable ) = $git->task_or_unreadable( $id, $content );
+    my ( $task, $unreadable, $claim ) = $git->task_or_unreadable( $id, $content );
 
 L</task_from_ref> without the exception: the task, or C<undef> and the reason
 C<$content> is no task (k465). The reason is one line ending in a newline --
@@ -5652,6 +5662,10 @@ C<Task 6 cannot be read (refs/karr/tasks/6/data): ...> -- naming the task id,
 the ref and the parser's complaint reduced to a single line, with no call site
 and no multi-line YAML report; L</task_from_ref> dies with exactly that, so
 every command that has to read the card prints it as it stands and exits C<1>.
+
+Beside the reason comes C<$claim>, L<App::karr::Task/for_claim_check> of the
+content: what the claim rule is applied to where the frontmatter reads although
+the card does not, and C<undef> where there is no frontmatter mapping to read.
 
 =cut
 

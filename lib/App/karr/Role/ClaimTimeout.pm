@@ -383,8 +383,16 @@ has _expired_claims => (
 # takeover is not the same event as the holder outliving its own timeout: the
 # claimant-matches case returns above without reaching this, so a long-running
 # agent never gets warned about itself.
+#
+# One of the two doors is left out for a card that cannot be read (k465): `karr
+# delete` applies the rule to the claim fields of a frontmatter that reads
+# although the card does not, and `karr edit ID --release` has to read the card
+# like every other command. A suggestion that cannot work is worse than none
+# (k263), so the refusal then names the holder and the caller's own command
+# line with --claim HOLDER, which does work. The refusal for a card that reads
+# is what it was, to the byte.
 sub check_claim {
-    my ($self, $task, $claimant) = @_;
+    my ($self, $task, $claimant, %opt) = @_;
     delete $self->_expired_claims->{ $task->id };
     return 1 unless $task->has_claimed_by && length $task->claimed_by;
     return 1 if defined $claimant && length $claimant && $task->claimed_by eq $claimant;
@@ -397,11 +405,13 @@ sub check_claim {
     }
     return 1 if $self->store->is_terminal_status( $task->status );
     my $holder = $task->claimed_by;
-    my $msg = sprintf( "Task %d is claimed by %s:\n", $task->id, $holder )
-        . App::karr::Error::command_hint( 'edit', $task->id, '--release' ) . "\n";
     my @hint = $self->_claim_refusal_hint($task);
-    $msg .= App::karr::Error::command_hint(@hint) . "\n" if @hint;
-    die $msg;
+    my @ways = map { App::karr::Error::command_hint(@$_) . "\n" }
+        ( $opt{unreadable} ? () : [ 'edit', $task->id, '--release' ] ),
+        ( @hint ? \@hint : () );
+    # The colon introduces the lines under it, and goes with them.
+    die sprintf( "Task %d is claimed by %s%s\n", $task->id, $holder, @ways ? ':' : '' )
+        . join( '', @ways );
 }
 
 # The caller's own command line with --claim HOLDER added, or nothing. The
@@ -443,6 +453,7 @@ sub _claim_refusal_hint {
 =method check_claim
 
     $self->check_claim( $task, $self->claim );   # $self->claim may be undef
+    $self->check_claim( $claim, $self->claim, unreadable => 1 );
 
 In a command class that composes this role, decides whether C<$task>'s
 existing claim blocks the caller and either returns true or dies with a
@@ -486,6 +497,13 @@ held by somebody else, and succeeds only when the claim has expired -- and
 then reports the takeover (L</expired_claim_report>). Both are deliberate and
 match kanban-md: release is the escape hatch, and a live claim is not
 stealable by name.
+
+C<< unreadable => 1 >> says that C<$task> is not the card but the claim fields
+of one that cannot be read (L<App::karr::Task/for_claim_check>), which is how
+L<App::karr::Role::TaskMutation/delete_task_guarded> asks. The rule is the
+same; the refusal leaves out C<< karr edit ID --release >>, which cannot read
+such a card, and keeps the caller's own command line with C<--claim HOLDER>
+(k465).
 
 Call it against the same task revision the caller then writes -- see
 L<App::karr::Role::TaskMutation/update_task_guarded> -- since a check made
