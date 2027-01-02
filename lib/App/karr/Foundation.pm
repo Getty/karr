@@ -231,6 +231,7 @@ has _runner => (
   handles => [qw(
     _run_command _stop_agent _error_patterns _match_error
     _run_result _result_error _result_summary _result_line
+    _hold_stop_signals _release_stop_signals
   )],
 );
 
@@ -1741,8 +1742,8 @@ sub _run_concurrent {
              && ( $busy{$name} // 0 ) >= $per->{$name};
         my ( $item ) = splice @queue, $i, 1;
         $started = 1;
-        my $pid = $self->_spawn_repo( $item ) or last;
-        $live->{$pid} = $item;
+        # _spawn_repo has entered the child in $live by the time it returns.
+        $self->_spawn_repo( $item ) or last;
         $busy{$name}++ if defined $name;
         last;
       }
@@ -1770,8 +1771,8 @@ sub _run_concurrent {
   return;
 }
 
-# Fork one child for one board. Returns the child's pid in the parent and never
-# returns in the child.
+# Fork one child for one board. Returns the child's pid in the parent, with the
+# child entered in _live_children, and never returns in the child.
 sub _spawn_repo {
   my ( $self, $item ) = @_;
   my $repo = $item->{repo};
@@ -1781,22 +1782,40 @@ sub _spawn_repo {
   STDOUT->flush;
   STDERR->flush;
 
+  # The stop signals are held back across the fork, as the runner holds them
+  # around the command's (k484). A signal that arrived right here met the
+  # wrong bookkeeping on either side: the child still had the list of its
+  # siblings and sent each of them a SIGTERM, and the parent, which had not
+  # entered the child yet, exited without it and left a board's whole drain
+  # running under init. Held back, the signal waits until each side's
+  # bookkeeping is its own.
+  my $held = $self->_hold_stop_signals;
+
   my $pid = fork;
   unless ( defined $pid ) {
-    warn "karr-foundation: fork failed for $repo: $!\n";
+    my $why = "$!";
+    $self->_release_stop_signals( $held );
+    warn "karr-foundation: fork failed for $repo: $why\n";
     return undef;
   }
-  return $pid if $pid;
+  if ( $pid ) {
+    $self->_live_children->{$pid} = $item;
+    $self->_release_stop_signals( $held );
+    return $pid;
+  }
 
   # ----- child: it owns exactly this one board -----
   #
   # The parent's bookkeeping is the parent's. A child that kept the inherited
   # sibling list would kill its siblings' agents out of the SIGTERM handler it
   # also inherited, and a child that kept the inherited lock fds would release
-  # locks it never took.
+  # locks it never took. The handler itself stays: emptied of the parent's
+  # bookkeeping it is this child's own, and from here on a stop signal ends
+  # this board's run and no other.
   %{ $self->_live_children } = ();
   %{ $self->_lock_fhs }      = ();
   $self->_live_agent( undef );
+  $self->_release_stop_signals( $held );
 
   my $ok = try {
     $self->_process_repo( $repo, refreshed => $item->{refreshed} );

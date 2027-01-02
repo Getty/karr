@@ -36,8 +36,8 @@
     - karr-foundation reports a command it cannot start and counts it as a
       failed run.
 
-    - karr-foundation chain and the coordination agent's run stop their
-      command on SIGTERM, SIGINT and SIGHUP.
+    - karr-foundation stops its command on SIGTERM, SIGINT and SIGHUP also in
+      chain, in the coordination agent's run and while a command is starting.
 
     - Fixed tests that failed on Windows, macOS, BSD, Solaris, slow hosts and
       git 2.51 or newer, or read the caller's environment and git config.

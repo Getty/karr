@@ -9,7 +9,7 @@ use App::karr::AgentName qw( agent_name );
 use Encode ();
 use IO::Select;
 use IO::Handle ();
-use POSIX qw( ENOENT SIGTERM SIGKILL SIGALRM WNOHANG setpgid );
+use POSIX qw( ENOENT SIGTERM SIGINT SIGHUP SIGKILL SIGALRM WNOHANG setpgid );
 use Scalar::Util qw( looks_like_number );
 
 =head1 DESCRIPTION
@@ -233,8 +233,22 @@ sub _run_command {
   # for it.
   pipe( my $start_r, my $start_w ) or user_error("pipe failed: $!");
 
+  # The stop signals are held back across the fork (k484). The foundation's
+  # SIGTERM/SIGINT/SIGHUP handler is in force here, and a signal that arrives
+  # right at the fork would meet the wrong process on either side of it: the
+  # child is a copy of the foundation and would run its shutdown as a second
+  # foundation, and the parent would run it before it has noted the child
+  # below -- and exit with the command about to start under init. Held back,
+  # the signal waits: for the child until it has put the handlers away, for the
+  # parent until _live_agent names the child.
+  my $held = $self->_hold_stop_signals;
+
   my $pid = fork;
-  user_error("fork failed: $!") unless defined $pid;
+  unless ( defined $pid ) {
+    my $why = "$!";
+    $self->_release_stop_signals($held);
+    user_error("fork failed: $why");
+  }
 
   if ( $pid == 0 ) {
     # child. It leaves this block through exec or through _exit and no other
@@ -254,8 +268,18 @@ sub _run_command {
     eval {
       close $reader;
       close $start_r;
+      # The foundation's stop handlers go before the signals come back (k484):
+      # a stop signal sent to this process ends it by its default action, here
+      # or in the command, and never runs the foundation's shutdown in a copy.
+      # This is what the exec does to a handler anyway, done before the signal
+      # can arrive; a signal the foundation was started ignoring stays ignored,
+      # as an exec leaves it.
+      if ( $held ) {
+        $SIG{$_} = 'DEFAULT' for grep { ( $SIG{$_} // '' ) ne 'IGNORE' } qw( TERM INT HUP );
+      }
       my $why;
-      if    ( !chdir "$repo" )                 { $why = "chdir $repo: $!" }
+      if    ( !$self->_release_stop_signals($held) ) { $why = "sigprocmask: $!" }
+      elsif ( !chdir "$repo" )                 { $why = "chdir $repo: $!" }
       elsif ( !open( STDOUT, '>&', $writer ) ) { $why = "dup stdout: $!" }
       elsif ( !open( STDERR, '>&STDOUT' ) )    { $why = "dup stderr: $!" }
       else {
@@ -304,6 +328,10 @@ sub _run_command {
   $self->foundation->_live_agent(
     { repo => $repo, pid => $pid, pgid => $pid, lockfile => $self->foundation->_state->_lock_file( $repo ) }
   );
+
+  # Only now may a stop signal arrive (k484): the handler finds the child above
+  # and takes it down, whether it has reached its exec or not.
+  $self->_release_stop_signals($held);
 
   my $started   = time;
   my $output    = '';
@@ -499,6 +527,33 @@ sub _run_command {
   my $elapsed = time - $started;
   $self->foundation->_append_log( $repo, "END elapsed=${elapsed}s exit=$exit_code" );
   return ( $exit_code, $output );
+}
+
+# Hold SIGTERM, SIGINT and SIGHUP back in this process, for the few statements
+# around a fork in which neither side is ready for one (k484): a signal sent
+# meanwhile stays pending and is delivered when _release_stop_signals puts the
+# old mask back. Returns that mask, or nothing where there is none to restore:
+# MSWin32 has no sigprocmask, and the fork there goes on as it always did --
+# which is also why sigprocmask and its constants are called by their full
+# names and not imported. Foundation's _spawn_repo forks under the same two
+# calls.
+sub _hold_stop_signals {
+  my ( $self ) = @_;
+  return if $^O eq 'MSWin32';
+  my $old  = POSIX::SigSet->new;
+  my $stop = POSIX::SigSet->new( SIGTERM, SIGINT, SIGHUP );
+  return unless POSIX::sigprocmask( POSIX::SIG_BLOCK(), $stop, $old );
+  return $old;
+}
+
+# Put back the signal mask _hold_stop_signals returned. The old mask and not
+# an unblock of the three: a foundation started with one of them blocked hands
+# that on to its command, as it did before. True on success, and where nothing
+# was held.
+sub _release_stop_signals {
+  my ( $self, $old ) = @_;
+  return 1 unless $old;
+  return POSIX::sigprocmask( POSIX::SIG_SETMASK(), $old );
 }
 
 # Stop an agent this process forked: SIGTERM to its process group, up to two
