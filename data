@@ -1,0 +1,20 @@
+---
+class: standard
+created: 2027-01-02T11:24:12Z
+id: 508
+priority: low
+status: todo
+tags:
+- foundation
+- stability
+title: karr-foundation reads a corrupt agents.state as empty without a word
+updated: 2027-01-02T11:24:12Z
+---
+
+Seen while building k446 (stability round 2027-01-02): read from the code by the foundation worker.
+
+k446 made an unreadable or non-object .karr.state named once on STDERR and treated as empty. The reader of the per-user agents.state (_read_state in lib/App/karr/Foundation/Agents.pm) still reads a corrupt or non-object file as empty silently (it does not die). The availability record of every agent is lost that way: an agent in an outage is tried again at once.
+
+Also open from k446: a state file that is an object but holds a wrongly typed value (attempts as an array) is not checked.
+
+Done when: a corrupt or non-object agents.state is named once per process on STDERR in the form k446 uses and treated as empty; a test pins it. The wrongly typed value: show what happens today; a die becomes the same one-line naming, anything else is noted and left.
