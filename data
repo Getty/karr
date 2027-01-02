@@ -1,0 +1,19 @@
+---
+class: standard
+created: 2027-01-02T15:29:45Z
+id: 534
+priority: low
+status: todo
+tags:
+- import
+- materialize
+title: 'materialize writes a mismatching frontmatter id into the view and import goes
+  by it: an unedited round trip may move the card'
+updated: 2027-01-02T15:29:45Z
+---
+
+Read from the code by the doc writer, not run: a card whose frontmatter names another id than its ref, or none (k464: the ref is the identity, and to_markdown keeps what the frontmatter says), is written into the file view by karr materialize with that frontmatter id. karr import goes by the id a view file names (BoardStore::serialize_from takes $task->id of the file). A round trip materialize -> import could therefore move such a card to the other id, refuse the view as "Duplicate task id", or reject a file with no id -- although nothing in the view was edited.
+
+First step: measure it (scratch board, card at ref 7 saying id: 2, one saying no id; materialize, import --yes, compare refs). If it is measured: red test, then the one right behaviour is that an unedited round trip changes nothing; which side carries the ref's id (file name or a corrected frontmatter) is to be looked at before building -- if two defensible ways remain, block with the question.
+
+Found during the documentation round for k464/k499; the docs say "does not move the card" only for the card on the board.
