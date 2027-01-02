@@ -1,0 +1,27 @@
+---
+class: standard
+completed: 2027-01-02T12:07:30Z
+created: 2027-01-02T08:28:12Z
+id: 486
+priority: medium
+started: 2027-01-02T12:07:30Z
+status: done
+tags:
+- push
+- stability
+title: A deletion the remote already has is read as a lost race after a lost push
+  reply
+updated: 2027-01-02T12:07:30Z
+---
+
+Found while fixing k416 (stability round 2027-01-02); the lease decision is measured on both routes (t/416 pins it), the command-level outcome is derived.
+
+k416 made a ref the remote already holds at the value being sent count as landed. The same case for a deletion is still stale on both routes: the ref this push deletes is already gone on the remote. --force-with-lease has no up-to-date case for a deletion, and the CLI cannot tell "gone" from "a third value" from its refusal alone; the native lease was left in parity.
+
+So a "karr delete" (or any push carrying a deletion) that landed and lost its reply is taken back and run again on the next attempt, and the rerun does not find the card.
+
+Done when: on both routes a deletion whose ref is already gone on the remote counts as landed, "karr delete" after a lost reply ends with the card deleted and exit 0, a ref at a third value stays stale, and a regression test pins the three.
+
+2027-01-02 12:05 Done, commit-ready (not committed): lib/App/karr/Git.pm, t/416-native-landed-retry.t (the subtest pinning 'a deletion stays stale' is replaced, deliberately). Native: the lease counts src == sent also when both are absent. CLI: git says 'stale info' for gone and third value alike, so only for refused deletions one more dry run (--no-verify, to the push URL) creates the ref on an empty lease: '*' = gone. Red before: 10 of 26 subtests; karr delete exited 1 on both routes. Green: 24 files, 547 tests, PASS. Not reached by a test: a gone deletion inside the 'atomic transaction failed' answer (_stale_leases path). k421: its post-receive timeout repro now ends 'Deleted task 1', exit 0 (ad-hoc scratch run); no test pins the timeout shape. Changes, widen the entry: 'A card, claim or deletion that reached the remote counts as published when the reply was lost, also when karr pushes without the git CLI.'
+
+2027-01-02 12:07 Committed as 2866109 on worktree-stabilitaet-2027-01-02.
