@@ -1,0 +1,28 @@
+---
+class: standard
+completed: 2027-01-02T11:43:04Z
+created: 2027-01-02T07:33:12Z
+id: 449
+priority: low
+started: 2027-01-02T11:43:04Z
+status: done
+tags:
+- foundation
+- chain
+- stability
+title: 'karr-foundation: a chain step prints success although its state update was
+  declined'
+updated: 2027-01-02T11:43:04Z
+---
+
+Found in the stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+_finish prints the success line even when its compare-and-swap update of the step was declined (lib/App/karr/Foundation/Executor.pm:980-999).
+
+Done when: a declined update is reported instead of the success line; a test with a writer injected before the update pins it.
+
+Fix in Foundation/Executor.pm _finish; test t/449-foundation-chain-finish-declined.t. A declined update prints 'step N (kind) in REPO: result not recorded, the step changed under this run (STATE -- DETAIL); the next tick goes by the step as it now stands' instead of 'STATE -- DETAIL'. Follow-up unchanged: the result is not on the step; the run log still gets state STATE, the tick summary still counts it, a failed step still records the planner; a step the other writer set back to pending is run again by the next tick (shell command ran twice in the test). Red: 2 of 3 subtests; green 3 of 3; 7 files, 159 tests PASS. Open: tally? rerun? Drift: _requeue prints 'requeued' on a declined update too. Not committed.
+Proposed subject: karr-foundation: a chain step says when its result was not recorded (k449)
+Changes: - karr-foundation says that a chain step's result was not recorded when the step changed while it ran.
+
+2027-01-02 11:42 Committed as 4609786 on worktree-stabilitaet-2027-01-02.
