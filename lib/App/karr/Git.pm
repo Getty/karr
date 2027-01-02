@@ -5482,10 +5482,7 @@ sub load_task_ref_with_oid {
   my ($self, $id) = @_;
   my ($oid, $content) = $self->read_ref_with_oid("refs/karr/tasks/$id/data");
   return (undef, undef) unless defined $oid && length $content;
-  return ($oid, App::karr::Task->from_string(
-    $content,
-    repair_frontmatter => $self->board_is_legacy_encoded,
-  ));
+  return ($oid, $self->task_from_ref($id, $content));
 }
 
 =method load_task_ref_with_oid
@@ -5500,9 +5497,52 @@ doesn't exist -- note this differs from L</read_ref_with_oid>, which answers
 a missing ref with C<(undef, '')>, because that one's second slot is text and
 this one's is an object. Test the OID, not the second slot: it is C<undef>
 for an absent thing in both, so a caller carrying a habit from one to the
-other still asks the right question. Legacy boards
+other still asks the right question. The content is parsed by
+L</task_from_ref>.
+
+=cut
+
+# The one place the content of a task ref becomes a task: the loader above and
+# the guarded paths in App::karr::Role::TaskMutation, which read the ref
+# themselves to keep its OID.
+#
+# The ref is the card's identity (k464). A card at refs/karr/tasks/7/data is
+# card 7 whatever `id:` its frontmatter carries -- restore installs payloads
+# verbatim, and plumbing or another client can write anything. Taking the id
+# from the frontmatter made `delete 7` remove card 2, `list` show two cards 2,
+# and every guarded write to card 7 aim at ref 2 with ref 7's OID until
+# retry_contended gave up.
+#
+# The disagreement is said once per card and command, never silently lived
+# with: there is no field in any payload that could carry it, so STDERR is the
+# only channel, --json and --quiet included.
+sub task_from_ref {
+  my ($self, $id, $content) = @_;
+  my $task = App::karr::Task->from_string(
+    $content,
+    ref_id             => $id,
+    repair_frontmatter => $self->board_is_legacy_encoded,
+  );
+  if ( $task->has_frontmatter_id && !$self->{_id_mismatch_named}{$id}++ ) {
+    my $says = $task->frontmatter_id;
+    warn "karr: refs/karr/tasks/$id/data carries "
+       . ( defined $says && !ref $says ? "id $says" : 'no usable id' )
+       . " in its frontmatter; it is card $id, as its ref says.\n";
+  }
+  return $task;
+}
+
+=method task_from_ref
+
+    my $task = $git->task_from_ref( $id, $content );
+
+Parses C<$content>, as read from C<refs/karr/tasks/E<lt>idE<gt>/data>, into an
+L<App::karr::Task> whose id is C<$id>: the ref a card is read from is its
+identity, whatever C<id> its frontmatter carries (k464). A frontmatter that
+names another id is reported in one line on STDERR, once per card for this
+object, and stays available as L<App::karr::Task/frontmatter_id>. Legacy boards
 (L</board_is_legacy_encoded>) have their frontmatter repaired as part of the
-parse.
+parse. Dies as L<App::karr::Task/from_string> does on content that is no task.
 
 =cut
 

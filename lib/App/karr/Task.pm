@@ -60,6 +60,7 @@ has started      => ( is => 'rw', predicate => 1, clearer => 1 );
 has completed    => ( is => 'rw', predicate => 1, clearer => 1 );
 has extra        => ( is => 'rw', default => sub { {} } );
 has file_path    => ( is => 'rw', predicate => 1 );
+has frontmatter_id => ( is => 'ro', predicate => 1 );
 
 =attr id
 
@@ -67,9 +68,10 @@ The task's numeric identifier, immutable once set (C<< is => 'ro' >>). For a
 task created through C<karr create> this comes from
 L<App::karr::BoardStore/allocate_next_id>, which hands out the next free
 integer atomically; L</from_file> and L</from_string> instead take whatever
-C<id> the parsed frontmatter carries. Feeds both L</filename> (zero-padded to
-three digits) and the ref path C<refs/karr/tasks/ID/data> that
-L<App::karr::Git> writes to.
+C<id> the parsed frontmatter carries -- unless L</from_string> is told the ref
+the document was read from, whose id then wins (see L</frontmatter_id>). Feeds
+both L</filename> (zero-padded to three digits) and the ref path
+C<refs/karr/tasks/ID/data> that L<App::karr::Git> writes to.
 
 =attr title
 
@@ -268,6 +270,16 @@ only in C<refs/karr/*> and was never materialized to a file has no
 C<file_path>, and L</save> called with no C<$dir> dies rather than guessing
 one, directing the caller to L<App::karr::BoardStore/save_task> instead
 (ticket #77).
+
+=attr frontmatter_id
+
+Set only on a card whose frontmatter names another id than the ref it was read
+from (L</from_string> with C<ref_id>), and then holds what the frontmatter
+said; C<has_frontmatter_id> is the question "does this card's payload disagree
+with its ref". L</id> is the ref's id on such a card, so every command
+addresses the ref it was asked for (k464). L</to_markdown> writes this value
+back as the payload's C<id>, so a write does not change it; L</to_frontmatter>
+and L</to_json_hash> carry L</id> and no key for this one.
 
 =cut
 
@@ -706,11 +718,15 @@ sub _json_integer {
 
 sub to_markdown {
   my ($self) = @_;
+  my $fm = $self->to_frontmatter;
+  # The id a card was found under comes from its ref (k464). What the payload
+  # says its id is goes back as it was read: nothing here decides to rewrite it.
+  $fm->{id} = $self->frontmatter_id if $self->has_frontmatter_id;
   my $yaml = do {
     # JSON::PP is YAML::XS's mode name for "dump JSON::PP::Boolean as a real
     # YAML boolean": the blocked flag to_frontmatter hands over is one.
     local $YAML::XS::Boolean = 'JSON::PP';
-    yaml_dump( $self->to_frontmatter );
+    yaml_dump($fm);
   };
   $yaml =~ s/\A---\n//;
   my $md = "---\n${yaml}---\n";
@@ -733,7 +749,8 @@ Renders the task as the Markdown-plus-YAML-frontmatter document stored in
 C<refs/karr/tasks/*/data> and written by L</save>: L</to_frontmatter> dumped
 as YAML between C<---> delimiters, followed by the body. The body is
 terminated with a single trailing newline, added only when it does not
-already end in one, to match kanban-md's own writer byte-for-byte.
+already end in one, to match kanban-md's own writer byte-for-byte. On a card
+with a L</frontmatter_id> the document's C<id> is that value, not L</id>.
 
 =cut
 
@@ -806,13 +823,23 @@ sub _split_frontmatter {
 sub from_string {
   my ($class, $content, %opt) = @_;
   my ($fm, $body) = $class->_parse_content($content);
-  # repair_frontmatter is set by App::karr::Git::load_task_ref for a board
+  # repair_frontmatter is set by App::karr::Git::task_from_ref for a board
   # written before refs/karr/meta/encoding existed. Only the frontmatter is
   # repaired: it went through YAML::XS::Dump, which encoded the already-encoded
   # octets a second time. The body was concatenated onto the document verbatim
   # and is single-encoded, so touching it would corrupt it (ticket #53).
   $fm = repair_mojibake($fm) if $opt{repair_frontmatter};
   my ( $args, $extra ) = $class->_split_frontmatter($fm);
+  # The ref a card was read from is its identity (k464). A frontmatter that
+  # names another id used to win, so `delete 7` on a card at ref 7 saying
+  # `id: 2` removed card 2, and a write to it went to ref 2. The frontmatter's
+  # own value is kept beside the id for to_markdown. A document with no id key
+  # at all is left to fail in the constructor as before.
+  if ( defined $opt{ref_id} && exists $args->{id}
+    && !( defined $args->{id} && $args->{id} eq $opt{ref_id} ) ) {
+    $args->{frontmatter_id} = $args->{id};
+    $args->{id}             = $opt{ref_id};
+  }
   return $class->new(%$args, extra => $extra, body => $body);
 }
 
@@ -820,6 +847,7 @@ sub from_string {
 
   my $task = App::karr::Task->from_string($markdown_content);
   my $task = App::karr::Task->from_string($markdown_content, repair_frontmatter => 1);
+  my $task = App::karr::Task->from_string($markdown_content, ref_id => 7);
 
 Parses a Markdown-plus-YAML-frontmatter document (the same shape
 L</to_markdown> writes) into a new task object. Dies with C<Invalid task
@@ -830,8 +858,15 @@ C<repair_frontmatter> is for a board written before C<refs/karr/meta/encoding>
 existed: only the frontmatter -- not the body -- went through L<YAML::XS>
 twice and needs L<App::karr::Encoding/repair_mojibake> run over it once to
 undo the double encoding. Set by
-L<App::karr::Git/load_task_ref_with_oid> from the board's own
+L<App::karr::Git/task_from_ref> from the board's own
 encoding-version check; nothing else should need to pass it (ticket #53).
+
+C<ref_id> is the id of the ref the document was read from
+(C<refs/karr/tasks/ID/data>), and it is the task's L</id> whatever the
+frontmatter says: when the frontmatter names another one, that value goes to
+L</frontmatter_id> instead (k464). L<App::karr::Git/task_from_ref> passes it
+for every card read from the board; without it the frontmatter's C<id> is the
+id, which is what a caller with a bare document and no ref wants.
 
 =cut
 

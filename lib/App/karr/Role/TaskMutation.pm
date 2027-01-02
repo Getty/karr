@@ -253,8 +253,7 @@ sub update_task_guarded {
         my ( $oid, $content ) = $git->read_ref_with_oid($ref);
         die $self->task_not_found($id) unless defined $oid && length $content;
 
-        my $task = App::karr::Task->from_string( $content,
-            repair_frontmatter => $git->board_is_legacy_encoded );
+        my $task = $git->task_from_ref( $id, $content );
 
         my $verdict = $mutate->($task);
 
@@ -328,8 +327,7 @@ sub delete_task_guarded {
         my ( $oid, $content ) = $git->read_ref_with_oid($ref);
         die $self->task_not_found($id) unless defined $oid && length $content;
 
-        my $found = App::karr::Task->from_string( $content,
-            repair_frontmatter => $git->board_is_legacy_encoded );
+        my $found = $git->task_from_ref( $id, $content );
         $self->check_claim( $found, $claimant );
 
         return () unless $git->delete_ref_cas( $ref, $oid );
