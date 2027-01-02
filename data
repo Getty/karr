@@ -1,0 +1,41 @@
+---
+claimed_at: 2027-01-02T10:16:31Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T10:16:41Z
+created: 2027-01-02T07:24:52Z
+id: 420
+priority: high
+started: 2027-01-02T10:16:41Z
+status: done
+tags:
+- pull
+- data-loss
+- stability
+title: A board ref that exists but cannot be read counts as deleted by the remote
+updated: 2027-01-02T11:12:13Z
+---
+
+Found in the stability round 2027-01-02, derived from code only (lines at 8c17d39) -- the first step is the red test that confirms or refutes it.
+
+ref_oids drops refs it cannot resolve (lib/App/karr/Git.pm:5437-5441). _mirror_plan (4091-4126) reads a fetched ref that is missing from that list as "the remote deleted it" and deletes the local card without parking it.
+
+Scenario: a corrupt or zero-length loose ref file under refs/karr-local/fetched/ (or the mirror) after a crash or a full disk; the next pull deletes the local card, and the next push may carry the deletion to the remote.
+
+Done when: a test with a truncated ref file shows the pull ending in an error that names the ref, with the local card intact and nothing pushed. If the red test shows libgit2 already refuses earlier, the card closes with that test alone.
+
+2027-01-02 10:14 Measured first, on a scratch clone with a bare origin (libgit2 1.9.8, git 2.47.3; ref file zero-length, garbage, half an oid; native only and with the CLI fallback). libgit2 lists no ref it cannot read, so ref_oids never sees one -- its try/catch is not where the ref is dropped.
+- fetched ref: the fetch refuses to write over it on both routes (exit 1, 'Pull failed after 3 attempts', card intact, nothing pushed). The derived deletion does not happen end to end; _mirror_plan on its own did plan it (delete, no conflict, deletes=1).
+- mirror ref: pull exit 0. An unpushed local edit of the card was displaced to refs/karr-conflict/ and the remote's older version took its place; without an edit only a lasting 'changes still not on the remote' line.
+- board ref: pull exit 0, the card silently missing in this clone (read as a deletion made here). With news on the remote exit 1, on the CLI route blaming a lock. No deletion reached the origin in any case.
+Fix (lib/App/karr/Git.pm): _mirror_plan asks by name for every side that is missing; a ref that exists and cannot be read stops the pull before anything is decided -- 'karr: could not read REF (reason)', exit 1, nothing applied or pushed, with the file to delete and, for a live ref, the git update-ref that puts the last synced version back (neither git nor libgit2 deletes or overwrites a broken ref). Same plan for refs/karr-foundation/.
+Test: new t/420-unreadable-ref.t. Red at 0d822a1: 24 of 32 subtests fail; green with the fix 32/32. Related files green, no skips: t/13 t/56 t/73 t/76 t/78 t/86 t/87 t/99 t/173 t/322 t/367 t/385 t/390 t/408 t/410 t/416 t/417 (18 files with t/420, 394 tests).
+Not fixed here, for the dispatcher to file: (1) a damaged packed-refs file -- the first pull attempt fails, the retry says 'Pull succeeded.' on an empty ref listing (libgit2 keeps the file stamp after a failed parse), karr sync exits 0 having done nothing, karr list prints a stack trace, a writing command gives up after 5 s with a contention message; nothing is deleted or pushed. (2) reading commands and sync --push still take an unreadable board ref for absent (card missing from list, 'Task N not found'); the origin is not touched.
+
+Ready for review: lib/App/karr/Git.pm (a pull stops with 'karr: could not read REF' on a ref that exists and cannot be read) and the new t/420-unreadable-ref.t (untracked -- stage it). Targeted run: prove -l t/420-unreadable-ref.t, 32/32; red at 0d822a1 with 24 failing. Full suite not run. Two findings for separate cards are in the note above (damaged packed-refs; reading commands and sync --push).
+
+2027-01-02 10:16 Committed as 20d48a3 on branch worktree-stabilitaet-2027-01-02 (not yet on main). Not covered, filed separately: a damaged packed-refs file (k495); reading commands and sync --push still take an unreadable board ref for absent (k496).
+
+2027-01-02 11:11 Follow-up (reviewer finding): the refusal now names the ref file's real path. It said .git/REF, which does not exist in a linked worktree (.git is a file there), a bare repository or a --separate-git-dir clone. lib/App/karr/Git.pm: new _ref_file follows the git directory's commondir pointer; root-relative (.git/...) in an ordinary clone run from its root, absolute otherwise, also when run from a subdirectory. t/420 extended: red 8 of 42 before, 42/42 green after; t/410 t/417 t/385 t/390 t/322 green (6 files, 95 tests). Full suite not run. Commit-ready, not committed.
+
+2027-01-02 11:12 Follow-up committed as 510bffa on branch worktree-stabilitaet-2027-01-02 (not yet on main): the refusal names the ref file's real path, also in a linked worktree, a bare repository and a separate git dir.
