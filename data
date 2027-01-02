@@ -1,0 +1,41 @@
+---
+class: standard
+completed: 2027-01-02T13:49:33Z
+created: 2027-01-02T12:10:28Z
+id: 515
+priority: high
+started: 2027-01-02T13:49:33Z
+status: done
+tags:
+- sync
+- push
+- race
+- stability
+title: A card created while another karr command runs in the same clone is lost, with
+  'Created task N' and exit 0
+updated: 2027-01-02T13:49:33Z
+---
+
+Happened on this board on 2027-01-02 (stability round), not yet reproduced in a scratch clone.
+
+What was seen: "karr create ... --status todo" printed "Created task 514: ..." and exited 0. Minutes later "karr show 514" says "Task 514 not found on this board", in the clone that created it and in every other one. refs/karr/tasks/514/data exists neither in the clone nor on the remote (git ls-remote). refs/karr/meta/next-id says 515, so the id was allocated. The activity log has the entry: "2027-01-02T11:56:54Z Torsten Raudssus create task#514 todo". In the same second the log has "2027-01-02T11:56:54Z stabilitaet-2027-01-02 move #486 in-progress": a second karr command, run by another agent in the same clone (a worktree shares refs/karr/* with its repository). No refs/karr-conflict/ entry for the card.
+
+So a card was created, logged, reported as created and is gone on both sides, without any message. k497 saw the harmless end of the same thing (exit 1 on the own log ref, a false "saved in this clone, not on the remote"); this is the harmful end.
+
+Hypothesis, to be proved or refuted by a reproduction: command B fetched before command A pushed the new card. A then pushed the card and moved the mirror (refs/karr-remote/). B reconciles with its older view of the remote: the card is in the mirror and in the clone but not in what B fetched, which reads as "deleted on the remote", so B deletes it in the clone -- and its own push then carries that deletion to the remote, with a lease that matches the mirror.
+
+Done when: a test runs two writing commands against one clone with the interleaving above (a hook or an injected pause between fetch and reconcile) and shows the loss; after the fix the created card is in the clone and on the remote whatever the interleaving, or the command that could not keep it says so and exits non-zero; the same is shown for an edit and a delete made by the other command (a change must not be undone silently either). If the fix needs a lock around pull-write-push in one clone, or any other change a user sees, stop and ask it as a one-word question with a recommendation.
+
+2027-01-02 13:26 Phase 1 (reproduce, no fix). The hypothesis "B reconciles with a fetch older than the push of A" is refuted as the cause of the lost card and confirmed as a separate defect.
+
+Cause of the loss: a failed --atomic push that lists refs as accepted. karr mirrors them (Git.pm, the k367 rule in _push_guarded_cli, then _mirror_sent), the contention retry no longer sends the card because it equals the mirror, the command reports success, and the next pull deletes the card as "removed on the remote" with no tombstone, parked ref or message. The timestamps of the incident fit this step by step (mirror entry 3.2 s after the card was written, no fetch ever saw it; board and mirror entry removed in the same instant by the pull of the next command). The literal answer of the remote was not kept (the command ended in a pipe to tail), so that step is emulated. With the emulated answer HEAD and 0.700 both end in the exact end state of the incident.
+
+Separate defect, stepped on HEAD: two commands in one clone with different log refs. B fetches, A pulls, writes and pushes, B reconciles. The create, edit or delete of A is silently taken back in the clone until the next sync; the remote is fine. With the same log ref B is refused loudly (k497 shape). Two clones: nothing lost. No lock spans fetch, reconcile, write and push.
+
+Red test, untracked: t/515-two-commands-one-clone.t with t/lib/StepGate.pm and t/lib/AcceptedNotKept.pm; 4 of 5 subtests red, the two-clone control green.
+
+Fix for this card: do not mirror accepted lines of a failed atomic push. The shared-clone window and two stress findings get cards of their own.
+
+Phase 2, built, uncommitted, for review. After a failed --atomic push only refs git found up to date (=) count as landed; what its porcelain lists as written reaches neither the mirror nor push_updated (Git.pm, _push_guarded_cli). The contention retry then carries the card again. The non-atomic route keeps the k367 rule, pinned by t/367 "a card refused by the update hook, next-id landed". The native route never asks for an atomic push and cannot have the assumption; the lease and gone-deletion questions (k416, k417, k486) read a dry run, not accepted lines. Tests: t/515-failed-atomic-push-not-mirrored.t (emulated incident with t/lib/AcceptedNotKept.pm; a ref that did land is up to date on the retry; push_updated) was red against d2074de in 2 of 3 subtests, 10 assertions, and is green now. t/520-two-commands-one-clone.t holds the three shared-clone scenes as TODO for k520 plus the green two-clone control, stepped with t/lib/StepGate.pm over pipes, no clock, skipped without fork. Targeted run: 21 files, 479 tests, PASS. Full suite not run. The real answer of the remote is still deduced; a probe recipe for a throwaway repository is with the coordinator. Not tested: a remote with several push URLs. The shared-clone window is k520 (blocked), the stress findings are k521 and k522.
+
+2027-01-02 13:49 Committed as 1be305b on worktree-stabilitaet-2027-01-02 (index of the commit: 6 files, 83 tests, PASS, no TODO passed). Full suite pending at the hub reviewer on the candidate. The shared-clone window stays open as k520 (blocked); k521 and k522 hang on it.
