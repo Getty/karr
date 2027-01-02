@@ -1,0 +1,29 @@
+---
+class: standard
+completed: 2027-01-02T11:42:32Z
+created: 2027-01-02T07:32:40Z
+id: 445
+priority: medium
+started: 2027-01-02T11:42:32Z
+status: done
+tags:
+- foundation
+- push
+- stability
+title: 'karr-foundation: auto-block reports success when its push failed'
+updated: 2027-01-02T11:42:32Z
+---
+
+Found in the stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+In the auto-block path a push failure other than "denied" falls through to the AUTOBLOCK log line and returns 1 (lib/App/karr/Foundation.pm:3004-3024). There is no pull before the write and no activity-log entry for the block.
+
+Scenario: the remote is unreachable or the push is rejected; the log says the card was auto-blocked, other machines keep picking it.
+
+Done when: an auto-block whose push did not land is reported as such (log line and terminal) and is not counted as done; a test with a refusing remote pins it.
+
+Fix in Foundation.pm _autoblock_task; test t/445-foundation-autoblock-unpushed.t. A failed push that is not 'denied' now logs 'AUTOBLOCK-UNPUSHED task#N: push failed (CLASS), blocked in this clone only -- REASON', warns 'karr-foundation: the auto-block of task#N in REPO was not pushed.' plus the saved-in-this-clone line, and returns 0. A push that fails as a whole but landed this card stays AUTOBLOCK. Card handling unchanged: the block stays local, the attempt counter is reset (the only caller ignores the return value), the next tick does not retry; it goes out with the clone's next successful push. Red: 4 of 5 subtests (logged AUTOBLOCK, silent, returned 1); green 6 of 6; 10 files, 176 tests PASS. Open: retry? Not committed.
+Proposed subject: karr-foundation: an auto-block whose push failed is reported as not pushed (k445)
+Changes: - karr-foundation reports an auto-block that did not reach the remote as not pushed, in the board log and on STDERR.
+
+2027-01-02 11:42 Committed as d908abe on worktree-stabilitaet-2027-01-02.
