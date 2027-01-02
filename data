@@ -1,0 +1,25 @@
+---
+block_reason: 'Decision for the maintainer. Should restore keep the higher next-id
+  so that no id is issued twice? Recommended: yes. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:29:08Z
+id: 436
+priority: low
+status: backlog
+tags:
+- restore
+- decision
+title: 'Decide: should restore keep the higher of the standing and the snapshot''s
+  next-id?'
+updated: 2027-01-02T07:29:16Z
+---
+
+Stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+replace_board_refs writes the snapshot's counter verbatim (lib/App/karr/Git.pm:5659-5738). Every other path only raises it (lib/App/karr/BoardStore.pm:354-365, 849-855; Git.pm:4303-4328, 5572-5583).
+
+Scenario: backup at k40, cards k41-k45 created and referenced in commits, then restore. The next create is k41 again; old commit messages and log entries now name a different card.
+
+Option A (recommended): restore keeps max(standing counter, snapshot counter), so an id is never issued twice on one board.
+Option B: restore stays a verbatim snapshot, counter included.
