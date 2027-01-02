@@ -14,7 +14,8 @@ require_git_c();
 use File::Temp qw( tempdir );
 use Path::Tiny qw( path );
 use TestClosures qw( closures_kill_perl );
-use TestDenied qw( new_scene run refs_dump karr_config race_in_next_push raced );
+use TestDenied qw( new_scene run refs_dump karr_config race_in_next_push raced
+    pushes reset_log );
 use App::karr::Git;
 
 # Ticket k417: an --atomic push the remote fails as a whole lists every ref as
@@ -89,6 +90,32 @@ sub lock_fails_the_transaction {
     return 2 == ( () = $out =~ /^!.*\(atomic transaction failed\)$/mg ) ? 1 : 0;
 }
 
+# A pre-push hook in the clone that appends a line per invocation to a file
+# beside the scene's repositories and then exits with $exit (k491). Returns
+# the file.
+sub pre_push_hook {
+    my ( $s, $exit ) = @_;
+    my $runs = path("$s->{work}/pre-push.runs");
+    my $hook = path("$s->{clone}/.git/hooks/pre-push");
+    $hook->parent->mkpath;
+    $hook->spew_raw(<<"HOOK");
+#!/bin/sh
+echo run >> '$runs'
+echo 'pre-push hook says no' >&2
+exit $exit
+HOOK
+    chmod 0755, "$hook";
+    return $runs;
+}
+
+sub hook_runs { return $_[0]->exists ? scalar( () = $_[0]->lines_raw ) : 0 }
+
+# The git pushes in the scene's trace that were dry runs.
+sub dry_runs {
+    my ($s) = @_;
+    return scalar grep { /\btrace: built-in: git '?push'? '?--dry-run/ } $s->{log}->lines_raw;
+}
+
 # The end of every lock scene: with the lock gone, one sync publishes what the
 # failed push kept in the clone.
 sub settles {
@@ -148,6 +175,24 @@ SKIP: {
         is refs_dump( $s->{origin}, 'refs/karr' ), $before, 'the origin is as it was';
         settles( $s, $lock );
         is status( $s->{origin}, 1 ), 'todo', 'the move is published';
+    };
+
+    # The lease question after the failed push is karr's own, not a push the
+    # user asked for: the clone's pre-push hook stays out of it (k491).
+    subtest 'CLI route, the lease dry run does not run the pre-push hook' => sub {
+        my $s    = new_scene( seed => 1 );
+        my $runs = pre_push_hook( $s, 0 );
+        my $lock = leave_lock( $s, $COUNTER );
+        reset_log($s);
+
+        my $r = run( $s, 'create', 'probe' );
+        diag "stderr: $r->{stderr}" if $ENV{KARR_TEST_DIAG};
+
+        is $r->{exit}, 1, 'exit 1';
+        is dry_runs($s), 3, 'the remote was asked about the leases after each attempt (precondition)';
+        is pushes($s) - dry_runs($s), 3, 'three real push attempts (precondition)';
+        is hook_runs($runs), 3, 'the pre-push hook ran once per push attempt';
+        $lock->remove;
     };
 
     subtest 'CLI route, App::karr::Git->push: neither stale nor a per-ref rejection' => sub {
@@ -240,6 +285,25 @@ subtest 'CLI route, a card edited on the remote during the push: stale, move is 
         'and names no ref the remote still holds as this clone expected it';
     is_deeply titles( $s->{clone} ), { 1 => 'from-b' }, "this clone holds clone b's version";
     is status( $s->{clone}, 1 ), 'backlog', 'and the move was taken back';
+};
+
+# The real push still runs the clone's pre-push hook, and a hook that refuses
+# still stops it.
+subtest 'CLI route, a failing pre-push hook fails the push' => sub {
+    my $s      = new_scene( seed => 1 );
+    my $before = refs_dump( $s->{origin}, 'refs/karr' );
+    my $runs   = pre_push_hook( $s, 1 );
+    reset_log($s);
+
+    my $r = run( $s, 'create', 'probe' );
+    diag "stderr: $r->{stderr}" if $ENV{KARR_TEST_DIAG};
+
+    is $r->{exit}, 1, 'exit 1';
+    like $r->{stderr}, qr/pre-push hook says no/, 'the hook' . "'" . 's own line is shown';
+    is dry_runs($s), 0, 'no lease question for a push that never reached the remote';
+    ok pushes($s), 'a push was tried';
+    is hook_runs($runs), pushes($s), 'the hook ran for every push';
+    is refs_dump( $s->{origin}, 'refs/karr' ), $before, 'the origin is as it was';
 };
 
 done_testing;

@@ -3632,14 +3632,19 @@ sub _push_guarded_cli {
 #
 # Asked with a dry run of the same push, without --atomic: git connects the way
 # the push did, checks every lease against the refs the remote advertises and
-# sends nothing -- no pack, no update, no hook runs. "stale info" is its word
-# for a lease the advertisement does not meet, per ref, as for the push itself;
-# a ref the remote holds at the value being sent is up to date there, whatever
-# was expected (k416). It is a comparison of object ids by git, not a reading
-# of what the remote printed when the transaction failed.
+# sends nothing -- no pack, no update, no hook of the remote runs. The local
+# pre-push hook would run, for a dry run as for a push, so it is turned off
+# with --no-verify: this is a question of karr's own, not a push the user asked
+# for, and neither the hook's side effects nor its refusal belong to it (k491).
+# "stale info" is git's word for a lease the advertisement does not meet, per
+# ref, as for the push itself; a ref the remote holds at the value being sent
+# is up to date there, whatever was expected (k416). It is a comparison of
+# object ids by git, not a reading of what the remote printed when the
+# transaction failed.
 sub _stale_leases {
     my ( $self, @leased ) = @_;
-    my $run = $self->_run_git( 'push', '--dry-run', '--porcelain', @leased );
+    my $run = $self->_run_git(
+        'push', '--dry-run', '--no-verify', '--porcelain', @leased );
     return undef if $run->{failure} ne '' || $run->{status} & 127;
     my @stale = map { $_->{ref} }
         grep { ( $_->{reason} // '' ) =~ /stale info/i }
