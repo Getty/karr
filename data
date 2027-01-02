@@ -1,0 +1,19 @@
+---
+class: standard
+created: 2027-01-02T07:26:33Z
+id: 429
+priority: low
+status: todo
+tags:
+- messages
+- stability
+title: 'The CLI push labels an older error as ''(native: ...)'' although the CLI ran
+  first'
+updated: 2027-01-02T07:26:33Z
+---
+
+Found in the stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+_push_guarded_cli appends whatever _last_error held before as "(native: ...)" (lib/App/karr/Git.pm:3493-3498), but on the guarded push the CLI runs first (3427-3438), so the text in the parentheses is a leftover from an earlier operation, not a native attempt of this push.
+
+Done when: a guarded CLI push failure carries no "(native: ...)" part unless a native attempt of the same push produced it; a test pins it.
