@@ -1,0 +1,49 @@
+---
+class: standard
+completed: 2027-01-02T15:08:50Z
+created: 2027-01-02T14:07:13Z
+id: 526
+priority: high
+started: 2027-01-02T15:08:50Z
+status: done
+tags:
+- sync
+- data-loss
+- stability-0.701
+title: A ref one push URL refuses and another reports up to date is mirrored, and
+  the next pull deletes the card
+updated: 2027-01-02T15:08:50Z
+---
+
+Found by the reviewer of ab21730 (k515), re-enacted there; not fixed by k515 and not made worse by it (d2074de loses the card in the same situation, one sync earlier).
+
+Situation: a remote with two push URLs. The first (also the fetch URL) refuses the push, the second takes it.
+
+1. `karr create` reports the failure correctly; the card stays in the clone.
+2. `karr sync`: the second URL answers "up to date" ('=') for the card, the first still refuses ('!'). The '=' line counts as landed (lib/App/karr/Git.pm, _push_guarded_cli, the @landed rule behind _push_porcelain_accepted) and the card is written to the mirror refs/karr-remote/.
+3. The pull of the next `karr sync` fetches from the first URL, does not find the card there, and deletes it in the clone as "removed on the remote": no message, no conflict ref, no tombstone.
+
+Wanted: a ref for which any URL of the push reports a '!' line is not landed -- not mirrored, not in push_updated, sent again with the next attempt. Tried by the reviewer on a copy: the card then survives both syncs.
+
+Done when:
+- a red test first: a throwaway remote with two push URLs (first one refusing, e.g. by a pre-receive hook or a read-only bare repo; second one accepting), create + sync + sync, and the card is still on the board of the clone, still unmirrored, and the second sync says it is not published;
+- the one-URL cases of t/367 (non-atomic partial landing) and t/515 (failed atomic push) keep their claims;
+- the native route is looked at for the same hole (does it push to one URL only? say what was measured).
+
+Data loss without a trace: on the 0.701 list.
+
+Measured with git 2.47.3 (scratch bare repos, the refusing URL by a pre-receive hook exiting 1): a push to a remote with several push URLs answers with one porcelain block per URL ("To <url>" ... "Done", in config order, one line per ref), with and without --atomic; git ends the push at the first URL it cannot talk to, so that one and all behind it have no block. karr read the lines without regard to the URL.
+
+At a24ac72: atomic, first (fetch) URL refuses -> create exit 1 and card kept, sync 1 counts the second URL's '=' and mirrors card, next-id and log, sync 2's pull deletes the card silently. Ref by ref: already the create mirrors the second URL's '*' and the first sync deletes the card. Push URLs [taking, unreachable]: "Push succeeded. Created task 2", exit 0, the next pull deletes the card. A deletion gone on one URL while the next URL dies and the fetch URL still has the card: the mirror dropped the ref, the next pull brought the deleted card back.
+
+Rule now: on a failed guarded CLI push a ref has landed only if every push URL has a line for it and none is '!'; otherwise it is not mirrored, not push_updated, and goes out again. The URL count comes from git config (remote.NAME.pushurl, else .url), asked only when a failed push names a ref as taken at all; if git does not answer, nothing counts as landed. The same rule in the gone-deletion question (_gone_deletions) and in the "rejected N of M" count (refs, not lines). One push URL: unchanged. A successful push: unchanged. No message text changed. Native route: libgit2 knows one push URL, the last; no two answers there.
+
+Test: new t/526-two-push-urls.t; red at a24ac72 with 7 of 8 subtests, 63 of 156 assertions (the green one is the atomic mirror-image case, a guard). Targeted: t/526 515 367 416 417 78 73 333 422 408 348 390 487 76 385 56 420 506 337 330 336 208 -- Files=22, Tests=503, PASS. t/526 skips itself whole where a pre-receive hook in the temp directory does not refuse. No replaced claims. Full suite not run (reviewer).
+
+Worker's choices: URL count from git config rather than from the exit code or the number of blocks (a per-URL pre-push hook also drops a block); unknown count means nothing landed (converges: the ref goes out again and is up to date); _gone_deletions and the count fixed in the same change.
+
+Not tested: real ssh/https push URLs; the native route with two non-local push URLs; several url entries without pushurl (count checked by hand); more than two URLs; git older than 2.47.
+
+Drift, not fixed, own card follows (several push URLs as such): a second push URL that refused stays behind for good (one mirror per remote, the pull moves it to the fetch URL's state); a denial with two URLs names the wrong URL and says nothing was changed while the other URL took the change; both URLs refusing lists each ref twice; unguarded pushes go native first and reach one URL only; with several url entries libgit2 fetches from the last, git from the first.
+
+2027-01-02 15:08 Committed as 9ddf78b on worktree-stabilitaet-2027-01-02 (index check: 8 files, 105 tests, PASS). What is left about several push URLs: k530 (blocked, decision).
