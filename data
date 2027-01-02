@@ -1,0 +1,29 @@
+---
+block_reason: 'Question: a chain shell step whose command cannot start -- fail and
+  call the planner (today), or requeue like a ticket step? One word: fail or requeue.
+  Recommendation: fail (a shell step has no cooldown, so a requeue would retry on
+  every tick; the detail now says why).'
+blocked: true
+class: standard
+created: 2027-01-02T11:06:20Z
+id: 504
+priority: low
+status: todo
+tags:
+- foundation
+- chain
+- stability
+title: 'Decide: should a chain shell step whose command cannot start be requeued like
+  a ticket step?'
+updated: 2027-01-02T11:06:35Z
+---
+
+From k443 (stability round 2027-01-02).
+
+When the agent command of a chain ticket step cannot start, the step is requeued: it is a common error, the step goes back to pending. When the command of a chain shell step cannot start (repository gone, no /bin/sh, the runner cannot open its log), the step fails and the planner is called -- for a local problem that says nothing about the plan. Since k443 the step detail carries the reason, and the runner tells "could not start" apart from "ran and exited 127", so either behaviour can be built.
+
+Two defensible readings:
+- fail (today): the step fails with the reason in its detail, the planner decides.
+- requeue: the step goes back to pending like a ticket step; without a cooldown for shell steps it is tried again on every tick for as long as the cause lasts.
+
+Done when: the chosen behaviour is pinned in t/443.
