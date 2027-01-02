@@ -130,6 +130,9 @@ sub _start_held_at {
 # Lets the held command go on and waits for its end.
 sub _finish {
     my ($held) = @_;
+    # A command that ended on its own left no reader behind: without this the
+    # write would end the test by SIGPIPE, and what it has to say would be lost.
+    local $SIG{PIPE} = 'IGNORE';
     print { $held->{go} } "go\n";
     close $held->{go};
     waitpid $held->{pid}, 0;
