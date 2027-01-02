@@ -1,0 +1,24 @@
+---
+class: standard
+created: 2027-01-02T14:29:59Z
+id: 528
+priority: low
+status: todo
+tags:
+- import
+- encoding
+- stability
+title: karr import prints a raw Path::Tiny warning for a view file that is not valid
+  UTF-8, and imports it
+updated: 2027-01-02T14:29:59Z
+---
+
+Found while building k502 (measured once, on a view file with a byte order mark and an ill-formed UTF-8 byte; not looked at further).
+
+`karr import DIR --yes` on a view file that is no valid UTF-8 prints Path::Tiny's own warning with a source location on STDERR ("Can't decode ill-formed UTF-8 octet sequence <E9> ... Tiny.pm line NNNN") and still imports the card.
+
+To settle first, by test: what the imported card then holds (replacement characters? the raw bytes?), whether the same happens without the mark, and what the ref read does with the same octets (App::karr::Encoding hands a blob that is no valid UTF-8 through as bytes and says so once -- the two roads should say the same thing).
+
+Wanted: no source location from a module on STDERR; the file is named in karr's own one line. Whether such a file is imported at all or refused by name like every other file that cannot be read is part of what the test has to show -- if both are defensible, block this card with the question instead of choosing.
+
+Not on the 0.701 list.
