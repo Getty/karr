@@ -1,0 +1,29 @@
+---
+block_reason: 'Decision for Getty: on a closed stdout, stop the run like SIGTERM (stop)
+  or finish it without terminal output (go on)? Recommendation: stop -- it is what
+  the pipe''s reader asked for, and it is the same path k440 builds for TERM/INT/HUP.'
+blocked: true
+class: standard
+created: 2027-01-02T08:12:36Z
+id: 485
+priority: high
+status: backlog
+tags:
+- foundation
+- signals
+- stability
+- decision
+title: 'karr-foundation: a closed stdout (SIGPIPE) ends the foundation and leaves
+  the agent running'
+updated: 2027-01-02T08:12:56Z
+---
+
+Split off from k440 (stability round 2027-01-02), reproduced at 8c17d39.
+
+Repro: "karr-foundation ... --verbose | ( sleep 2; head -1 )" -> the foundation ends with status 141 on its next write, its agent is alive and reparented to pid 1, the board lock is free. The next tick starts a second agent in the same tree.
+
+Two defensible behaviours, both leave no unsupervised agent:
+(a) stop: treat SIGPIPE like SIGTERM -- stop the agent group, write the state, exit.
+(b) go on: ignore SIGPIPE, finish the run without terminal output (the board log still gets everything).
+
+Done when: the chosen behaviour holds in the repro above and a test pins it.
