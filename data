@@ -1,0 +1,28 @@
+---
+claimed_at: 2027-01-02T11:05:20Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T11:05:30Z
+created: 2027-01-02T09:19:36Z
+id: 491
+priority: medium
+started: 2027-01-02T11:05:30Z
+status: done
+tags:
+- push
+- hooks
+- stability
+title: The lease dry run after a failed atomic push runs the local pre-push hook a
+  second time
+updated: 2027-01-02T11:05:30Z
+---
+
+Found by the hub review of k417 (stability round 2027-01-02), measured with git 2.47.3.
+
+After an --atomic guarded push the remote fails as a whole, _stale_leases in lib/App/karr/Git.pm asks which leases are stale with "git push --dry-run --porcelain --force-with-lease=...". The comment there says no hook runs. The remote's hooks do not, but the local pre-push hook does: it ran for the push itself and runs again for the dry run. A hook with side effects does them twice; a hook that refuses makes the dry run fail, which reads as "no answer".
+
+Done when: the dry run does not run the local pre-push hook (--no-verify), the comment says what is true, and a test with a counting pre-push hook pins one run per push attempt in the leftover-lock scene of t/417.
+
+2027-01-02 11:03 Done: the lease dry run in _stale_leases (lib/App/karr/Git.pm) passes --no-verify; comment corrected. t/417 has two new subtests. Red before the fix: pre-push hook ran 6 times for 3 push attempts of one 'karr create' (leftover-lock scene); green after: 3. A failing pre-push hook still fails the real push. prove -l t/416 417 418 410 367 385 390 322 56 13 208 330 333 336 337 408: 16 files, 449 tests, PASS. Not changed, same class of defect: probe_push_access in Git.pm also runs 'git push --dry-run' without --no-verify (karr sync in a read-only clone), so the local pre-push hook runs there too and its refusal becomes the probe's answer. No Changes line needed (unreleased behaviour). Commit subject: Lease dry run does not run the pre-push hook (k491)
+
+2027-01-02 11:05 Committed as 3c8a880 on branch worktree-stabilitaet-2027-01-02 (not yet on main). Same defect in another function, not fixed here: probe_push_access also runs git push --dry-run without --no-verify.
