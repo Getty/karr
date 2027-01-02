@@ -1,0 +1,36 @@
+---
+claimed_at: 2027-01-02T09:18:55Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T09:19:05Z
+created: 2027-01-02T07:41:27Z
+id: 470
+priority: medium
+started: 2027-01-02T09:19:05Z
+status: done
+tags:
+- tests
+- stability
+title: 'Tests inherit the caller''s environment: KARR_*, proxy and colour variables,
+  global git config'
+updated: 2027-01-02T09:19:05Z
+---
+
+Found in the stability round 2027-01-02, single files run with a changed environment (lines at 8c17d39).
+
+t/lib/TestEnv.pm:13 deletes KARR_CLAIM and nothing else.
+- KARR_ROLE=agent (karr-foundation exports it to agents, so an agent running the suite has it): t/90-activity-log-coverage.t fails, 13 of 39 in one subtest plus others.
+- http_proxy=http://127.0.0.1:9 with no_proxy unset: t/337 tests 43-44 fail (the 429 and rate-limit rows); t/345:34-36 and t/71:1066 use the same loopback stand-ins (derived).
+- HOME/.gitconfig with core.hooksPath (a failing pre-push), init.defaultBranch=trunk and commit.gpgsign: t/322 fails 7 of 10 in its first subtest and more after it. A global core.hooksPath also overrides the server-side hooks tests install in their bare origins (derived).
+- NO_COLOR exported: t/220-dashboard.t:735 onwards expects colour without clearing it (fails only where IO::Pty is installed; derived).
+- Not neutralised either: KARR_NO_CLI_FALLBACK, KARR_TRANSPORT_TIMEOUT, KARR_NO_AUTO_FETCH, KARR_TEST_SUBPROC, KARR_TEST_RACE, KARR_REPO, KARR_TASK, GIT_SSH_COMMAND, GIT_CONFIG_*, XDG_CONFIG_HOME.
+
+Done when: the test helpers give every test, in-process and in child processes, an environment with those variables cleared and a git that reads no global or system config (GIT_CONFIG_GLOBAL / GIT_CONFIG_NOSYSTEM or a scratch HOME); t/90 with KARR_ROLE=agent, t/337 with the proxy variable, t/322 with that .gitconfig and t/220 with NO_COLOR=1 pass, also with KARR_TEST_SUBPROC=1.
+
+2027-01-02 08:41 From k471: GIT_CONFIG (redirects git config writes to the file it names) and GIT_NAMESPACE are inherited too and belong in this card's list.
+
+2027-01-02 09:15 Done. t/lib/TestEnv.pm clears at load time KARR_ROLE/REPO/TASK/NO_CLI_FALLBACK/TRANSPORT_TIMEOUT/NO_AUTO_FETCH, proxy variables (any case), NO_COLOR, ANSI_COLORS_DISABLED, COLUMNS, GIT_SSH, GIT_SSH_COMMAND, GIT_CONFIG and GIT_CONFIG_*, GIT_NAMESPACE, XDG_CONFIG_HOME; KARR_TEST_* switches stay. Git config: GIT_CONFIG_NOSYSTEM=1 plus a scratch HOME (GIT_CONFIG_GLOBAL needs git 2.32, floor is 2.4); KARR_TEST_HOME keeps a nested helper load from replacing it. t/lib/TestSandbox.pm empties libgit2's system config search path, which ignores GIT_CONFIG_NOSYSTEM. Regression t/470-test-environment.t: 8 of 12 checks red per helper on HEAD, green now. Card scenes t/90, t/322, t/337, t/220 green, also with KARR_TEST_SUBPROC=1. Correction: t/220 already passed with NO_COLOR=1 on HEAD (it deletes the variable itself). No test relies on the developer's git identity (probed with user.useConfigOnly), so no identity defaults added. Also found, not changed: (a) t/416 third_value runs commit-tree under a scene HOME without identity and relies on git auto-detecting one; where it cannot, the empty oid goes into update-ref unchecked. (b) Test files that load no helper (e.g. t/33, t/352) still inherit the environment. (c) GIT_AUTHOR_*, GIT_COMMITTER_*, EMAIL, GIT_TRACE* are still inherited (not in this card's list). (d) Without global config, a checkout that needs safe.directory (foreign owner, e.g. CI containers) can no longer be opened by git in a test.
+
+t/ only: TestEnv.pm, TestSandbox.pm, new t/470-test-environment.t (needs git add). Full suite not run.
+
+2027-01-02 09:18 Committed as c2c3ff0 on branch worktree-stabilitaet-2027-01-02 (not yet on main). Seen, not changed: t/416 third_value relies on git guessing an identity; helper-less test files (t/33, t/352) still inherit the environment; GIT_AUTHOR_*, GIT_COMMITTER_*, EMAIL, GIT_TRACE* are still inherited.
