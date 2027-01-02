@@ -1815,6 +1815,10 @@ land some of its refs and lose the others. Sorted, and without the id counter,
 like L</stale_own_writes>. They are published, so L</take_back_journal> leaves
 them alone; whoever reports the failure has to name them.
 
+On a remote with several push URLs that includes, after a stale push, a ref
+the fetch URL wrote while another URL refused it: a pull reads the fetch URL,
+so the ref is published although the mirror does not hold it yet.
+
 =cut
 
 sub _is_log_ref { return index( $_[0], ACTIVITY_LOG_ROOT ) == 0 }
@@ -3529,7 +3533,17 @@ sub _push_namespace_guarded {
     # A take-back must not turn what is published into an edit in reverse: the
     # mirror says the remote has it, so the version before would read as this
     # clone's newer work and go out with the next push (k390, k408).
-    $self->_journal_landed( \%send, $landed );
+    #
+    # Published is more than mirrored where the remote has several push URLs:
+    # a ref the fetch URL took and another URL refused is not mirrored, and
+    # it is where the next pull reads it all the same (push_published, k532).
+    # That counts after a stale push, the one answer on which a command takes
+    # its writes back and may run again: taken for unpublished there, the
+    # card came back with the pull and was made a second time. Every other
+    # failure leaves the writes in the clone and reports them by the mirror.
+    my @published = @{ $self->{_push_stale} || [] }
+        ? @{ $self->{_push_published} || [] } : ();
+    $self->_journal_landed( \%send, [ @$landed, @published ] );
     return 0;
 }
 
@@ -3565,9 +3579,15 @@ sub _mirror_sent {
 # Those refs, the ones the remote reported as written, are left in
 # push_landed for the caller to mirror; it is empty after a push that landed
 # nothing or did not say.
+#
+# push_published holds what is not landed in that sense and is where a pull
+# finds it: the refs the fetch URL took while another push URL of the remote
+# refused them or gave no answer (_push_guarded_cli). Not for the mirror, only
+# for the journal: such a ref is no write of this command to take back.
 sub _push_guarded {
     my ( $self, $remote, $send, $expect ) = @_;
-    $self->{_push_landed} = [];
+    $self->{_push_landed}    = [];
+    $self->{_push_published} = [];
     unless ( $ENV{KARR_NO_CLI_FALLBACK} ) {
         my $done = $self->_push_guarded_cli( $remote, $send, $expect );
         return $done unless $done eq 'unavailable';
@@ -3689,6 +3709,16 @@ sub _push_guarded_cli {
     # all behind it have no block. Such a ref is not updated either, and goes
     # out again with the next push. With one push URL there is one block and
     # every line in it counts as before.
+    #
+    # That is the rule for the mirror. Whether a ref is published is another
+    # question where the URLs disagree (k532): the fetch URL wrote the card,
+    # the next one called it stale, and a command that took the card for
+    # unpublished withdrew it, pulled its own card back in as the remote's
+    # and, being a create, made it a second time under the next number -- or,
+    # being an edit, said nothing of it was published. So what the fetch URL's
+    # own block lists as taken is kept beside what landed (push_published),
+    # for the journal alone. Ref by ref only: a line of an --atomic push that
+    # failed is no evidence of a write, as above.
     my %sent   = map { $_ => 1 } @refs;
     my @landed = grep { $sent{$_} }
         @{ $self->_push_porcelain_landed( $remote, $run->{out} ) };
@@ -3696,6 +3726,9 @@ sub _push_guarded_cli {
         my %landed = map { $_ => 1 } @landed;
         $self->{_push_updated} =
             [ grep { $landed{$_} } @{ $self->{_push_updated} } ];
+        CORE::push @{ $self->{_push_published} },
+            grep { $sent{$_} && !$landed{$_} }
+            @{ $self->_push_porcelain_fetch_took( $remote, $run->{out} ) };
     }
     else {
         my %written = map { $_ => 1 } @{ $self->{_push_updated} };
@@ -4224,6 +4257,14 @@ ended before it, is not mirrored, is not L</push_updated>, and goes out again
 with the next push. The mirror is one per remote and a pull reads the fetch
 URL alone, so a card mirrored on the word of another URL would read as
 deleted on the remote at the next pull, and be deleted here.
+
+Published is another matter than mirrored there. A ref the fetch URL wrote
+and another URL called stale is where every pull reads it, so after such a
+push, one sent ref by ref, it is one of the L</landed_own_writes>: the
+command that wrote it does not take it back and does not run again, and the
+pull that follows moves the mirror. What only another URL wrote is not
+published. After a failure that is not stale nothing is taken back, and what
+is not mirrored is reported as not on the remote.
 
 git calls a deletion C<stale info> both when the remote has another value and
 when the ref is gone. Only then the remote is asked once more, with a dry run
@@ -5531,23 +5572,61 @@ sub _push_porcelain_landed {
     return _push_porcelain_accepted( $out, 0, $urls );
 }
 
+# The refs of a failed push that the fetch URL of $remote took, going by the
+# porcelain $out: those its own block of lines lists as taken and not as
+# refused. Empty with a single block, where the k526 rule has said it all,
+# and empty where the fetch URL is not exactly one of the blocks.
+#
+# The block is found by the text after "To", not by its place: a URL the
+# pre-push hook refused has no block at all, and the ones behind it move up.
+sub _push_porcelain_fetch_took {
+    my ( $self, $remote, $out ) = @_;
+    my ( @blocks, $block );
+    for my $line ( split /\n/, $out // '' ) {
+        if ( $line =~ /\ATo (.*)\z/ ) {
+            CORE::push @blocks, $block = { to => $1, took => {}, refused => {} };
+            next;
+        }
+        next unless $block && $line =~ /\A([ +\-*=!])\t([^\t]*)\t/;
+        my ( $flag, $refspec ) = ( $1, $2 );
+        my $ref = $refspec =~ /:([^:]*)\z/ ? $1 : $refspec;
+        $block->{ $flag eq '!' ? 'refused' : 'took' }{$ref} = 1;
+    }
+    return [] unless @blocks > 1 && grep { %{ $_->{took} } } @blocks;
+
+    my $run = $self->_run_git( 'remote', 'get-url', $remote );
+    return [] if $run->{failure} ne '' || $run->{status};
+    my ($url) = split /\n/, $run->{out};
+    return [] unless defined $url && length $url;
+    my $to   = _push_to_text($url);
+    my @mine = grep { $_->{to} eq $to } @blocks;
+    return [] unless @mine == 1;
+    return [ sort grep { !$mine[0]{refused}{$_} } keys %{ $mine[0]{took} } ];
+}
+
+# $url as a push names it after "To" (git's transport_anonymize_url): a URL
+# with a scheme without its userinfo, an scp-style address without its login,
+# a path as it is.
+sub _push_to_text {
+    my ($url) = @_;
+    return without_userinfo($url) if $url =~ m{\A[A-Za-z][A-Za-z0-9+.\-]*://};
+    return $url if $url !~ /:/ || $url =~ m{\A[^:]*/};
+    return $url =~ /\A[^\@]*\@(.*:.*)\z/s ? $1 : $url;
+}
+
 # How many URLs a push to $remote goes to: every remote.<name>.pushurl, or
-# every remote.<name>.url where there is none. Asked of git's own config,
-# which reads the files the push read; libgit2 knows one push URL per remote,
-# the last. 0 when git did not answer.
+# every remote.<name>.url where there is none. Asked of git, which reads the
+# files the push read and the values the way the push did: an empty one takes
+# back what was configured before it, and counted from the config as a URL of
+# its own it left a remote with one push URL looking like two or three (k532).
+# libgit2 knows one push URL per remote, the last. 0 when git did not answer,
+# which is also its answer for a remote it has no section for.
 sub _push_url_count {
     my ( $self, $remote ) = @_;
-    ( my $name = $remote ) =~ s/([\\.^\$*+?()\[\]{}|])/\\$1/g;
-    my $run = $self->_run_git( 'config', '-z', '--get-regexp',
-        '^remote\.' . $name . '\.(push)?url$' );
+    my $run = $self->_run_git( 'remote', 'get-url', '--push', '--all', $remote );
     return 0 if $run->{failure} ne '' || $run->{status};
-    my %count;
-    for my $entry ( split /\0/, $run->{out} ) {
-        # "<key>\n<value>", the key in lower case but for the remote's name.
-        my ($key) = split /\n/, $entry, 2;
-        $count{$1}++ if defined $key && $key =~ /\.((?:push)?url)\z/;
-    }
-    return $count{pushurl} || $count{url} || 0;
+    my @urls = split /\n/, $run->{out};
+    return scalar @urls;
 }
 
 # Wall-clock budget for one `git` CLI run, in seconds. 0 (or a non-numeric
