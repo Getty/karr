@@ -1,0 +1,26 @@
+---
+class: standard
+created: 2027-01-02T16:34:58Z
+id: 542
+priority: low
+status: todo
+tags:
+- sync
+- push
+- native
+title: 'Native route: a ref the remote''s report says nothing about is taken as written
+  and mirrored'
+updated: 2027-01-02T16:34:58Z
+---
+
+Side finding while measuring k535, synthetic: no real git receive-pack behaves this way, it reports every ref.
+
+A receive-pack wrapper that drops the refusal line of one ref ("ng <ref> hook declined") from the report, native route (libgit2): karr says "Updated task 1", exit 0, and mirrors the ref although the remote did not write it. The next karr sync resets the card in the clone without a word; the change is gone.
+
+So on the native route a ref with no status in the report is taken as written. The CLI route reads the same report as "[remote failure]" (k535).
+
+Wanted: a ref the report says nothing about is not counted as landed and not mirrored on the native route either; the push is unanswered for it.
+
+First to settle: whether libgit2 / Git::Native lets karr see that a ref had no status (then it is a fix here), or swallows it (then it goes to the coordinator for Git::Native, not built here).
+
+Done when: a red test with the wrapper (the measuring server of k535 can serve), then the fix or the report to the coordinator.
