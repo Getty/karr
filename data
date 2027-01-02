@@ -1,0 +1,22 @@
+---
+class: standard
+created: 2027-01-02T13:35:45Z
+id: 524
+priority: low
+status: todo
+tags:
+- tests
+- foundation
+- stability
+title: 'Tests: capture_stdout hides the push answer of the git CLI from karr in in-process
+  chain ticks'
+updated: 2027-01-02T13:35:45Z
+---
+
+Found while fixing k487 (stability round 2027-01-02).
+
+t/lib/TestCapture.pm capture_stdout localises STDOUT beside file descriptor 1. A git CLI child then writes its push porcelain to the terminal instead of to karr, and karr reads every CLI push as one that said nothing. t/390-foundation-guarded-push.t (run_chain) runs chain ticks that way, so what it asserts about a CLI push rests on a push answer karr never saw. t/487 captures on the descriptor instead.
+
+Also from the same round, for the same lane: the helpers start_daemon and lose_the_reply_for_a_card stand in t/416, t/517 and t/487 and belong in t/lib/.
+
+Done when: capture_stdout (or what t/390 uses) captures on the descriptor so a CLI child of karr keeps its pipe; t/390 is checked for assertions that change with it; the daemon helpers live in one place under t/lib/.
