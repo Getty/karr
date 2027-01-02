@@ -3942,11 +3942,15 @@ The remote content precedes the local suffix; the mirror tracks the remote
 version. A missing base, rewrite, invalid record or ambiguous equal first
 lines falls back to reporting the conflict and parking any local version. Returns C<1> when C<$remote>
 isn't configured (a no-op) or reconciliation completes, C<0> on a transport
-failure. Three situations C<die> rather than returning C<0>: a reconciliation
+failure. Four situations C<die> rather than returning C<0>: a reconciliation
 that would delete every remaining board ref (pass C<accept_wipe =E<gt> 1> --
 C<karr sync --prune> -- to allow it), a remote presenting a board with a
 different C<refs/karr/meta/board-id> (pass C<accept_foreign =E<gt> 1> --
-C<karr sync --accept-foreign-board> -- to allow it), and a ref the
+C<karr sync --accept-foreign-board> -- to allow it), a ref that exists in this
+clone and cannot be read -- a ref file left empty or cut short -- on the board,
+in the mirror or among the fetched refs, which stops the pull before it decides
+anything, because read as absent it would pass for a deletion (the message
+names the ref and the file to delete), and a ref the
 reconciliation decided on but could not write locally, because another process
 holds its lock file or left a stale one behind, or because this clone has a ref
 above or below it by name, which Git cannot store beside it (the message names
@@ -4220,7 +4224,7 @@ sub _mirror_plan {
     $names{ $root . substr( $_, length $fetched ) } = 1 for keys %$remote_now;
     $names{ $root . substr( $_, length $prefix ) }  = 1 for keys %$tracked;
 
-    my ( @plan, @settled );
+    my ( @plan, @settled, @unreadable );
     my ( $survivors, $deletes ) = ( 0, 0 );
     for my $ref ( sort keys %names ) {
         my $name = substr( $ref, length $root );
@@ -4228,6 +4232,19 @@ sub _mirror_plan {
             $local->{$ref}, $remote_now->{ $fetched . $name },
             $tracked->{ $prefix . $name },
         );
+
+        # A side that is missing decides the case, so it has to be missing.
+        # libgit2 lists no ref it cannot read: a ref file a crash or a full
+        # disk left empty or cut short is simply not in the three lists above,
+        # and read as absent it is a card the remote deleted (fetched), work
+        # this clone never synced (mirror) or a deletion made here (board).
+        # Asked by name, such a ref answers with an error instead (k420).
+        for my $side ( [ $ref, $l ], [ $fetched . $name, $r ], [ $prefix . $name, $t ] ) {
+            next if defined $side->[1];
+            my $why = $self->_unreadable_ref( $side->[0] ) // next;
+            CORE::push @unreadable, [ $side->[0], $why,
+                $side->[0] eq $ref && defined $t ? $prefix . $name : () ];
+        }
 
         if ( _same_oid( $l, $r ) ) {        # already converged
             $survivors++ if defined $l;
@@ -4256,10 +4273,60 @@ sub _mirror_plan {
             $survivors++ if defined $r;
         }
     }
+    die $self->_unreadable_refs_error( \@unreadable ) if @unreadable;
+
     # Deletions first: where the remote replaced refs/karr/x/y by refs/karr/x,
     # the old name has to go before the new one can be written (k410).
     @plan = ( grep( { !defined $_->[1] } @plan ), grep( { defined $_->[1] } @plan ) );
     return ( \@plan, $survivors, $deletes, \@settled );
+}
+
+# Why $ref, which no listing shows, is not simply absent: what libgit2 says
+# about a ref it found and could not read, and nothing for one that is not
+# there (or is there after all: written since the listing was taken).
+sub _unreadable_ref {
+    my ( $self, $ref ) = @_;
+    my $repo = $self->_repo or return;
+    my $why = try { $repo->reference($ref); undef } catch {
+        blessed($_) && $_->isa('Git::Native::Error') && $_->is_not_found
+            ? undef : clean_error($_);
+    };
+    return unless defined $why;
+    # libgit2 ends its own message with the name: it is said once already.
+    $why =~ s/:\s*\Q$ref\E\z//;
+    return $why;
+}
+
+# A pull that met refs it can see and cannot read (k420): @$refs holds
+# [ ref, why, the mirror slot to restore a live ref from ]. Nothing is decided
+# for any ref by then, so nothing was applied, and the exception stops the
+# caller's push as _unapplied_refs_error does.
+#
+# Neither git nor libgit2 deletes or overwrites a broken ref, so the way out is
+# the file itself. A live ref then goes back to its last synced version, where
+# there is one: without it the ref would read as a deletion made here, or as
+# an older packed version changed here, and that one would be pushed.
+sub _unreadable_refs_error {
+    my ( $self, $refs ) = @_;
+    my $names = join ', ', map { "$_->[0] ($_->[1])" } @$refs;
+    my ( $that, $it ) = @$refs == 1
+        ? ( 'That ref exists in this clone and does', 'it' )
+        : ( 'Those refs exist in this clone and do', 'them' );
+    my $out = "karr: could not read $names.\n"
+      . "$that not resolve, so the pull cannot tell what happened to $it. "
+      . "It stopped before reconciling, and nothing was pushed.\n"
+      . "A crash or a full disk leaves a ref file empty or cut short, and git "
+      . "does not delete a broken ref. If that is the case:\n";
+    for my $entry (@$refs) {
+        my ( $ref, undef, $mirror ) = @$entry;
+        $out .= "Delete the file .git/$ref"
+          . ( defined $mirror
+              ? ", then put the last synced version back with 'git update-ref "
+                . "$ref $mirror'"
+              : '' )
+          . ".\n";
+    }
+    return $out . "Then run 'karr sync' again.\n";
 }
 
 # The invariant the whole reconciliation rests on: the mirror may only claim
@@ -4821,7 +4888,8 @@ Returns C<1> when C<$remote> isn't configured (a no-op) or reconciliation
 completes, C<0> on a transport failure. Like L</pull> it C<die>s -- rather than
 returning C<0> -- when it decided on a ref it could not then write locally,
 because the caller's next step is the push and pushing after a partial pull
-would force the older version over the newer one (#154).
+would force the older version over the newer one (#154), and when a ref of the
+namespace, its mirror or the fetched refs exists and cannot be read.
 
 =cut
 

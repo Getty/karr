@@ -25,6 +25,9 @@
     - A push the remote could not commit (a leftover ref lock) is reported
       with the remote's message and stays in the clone.
 
+    - A pull that meets a ref file left empty or cut short stops and names it;
+      nothing is reconciled or pushed.
+
     - `karr sync` names refs whose names clash instead of blaming a lock, and
       reports a connection the remote closed instead of ending silently.
 
