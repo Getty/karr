@@ -1,0 +1,18 @@
+---
+class: standard
+created: 2027-01-02T07:26:18Z
+id: 427
+priority: low
+status: todo
+tags:
+- messages
+- stability
+title: Every failure to open the repository reads 'Not a git repository'
+updated: 2027-01-02T07:26:18Z
+---
+
+Found in the stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+is_repo (lib/App/karr/Git.pm:517-525) turns any open error into false, and discovery prints the generic line (lib/App/karr/Role/BoardDiscovery.pm:149). An ownership refusal (safe.directory), an unreadable .git or a broken repository all read "Not a git repository", which sends the user to the wrong place.
+
+Done when: for a directory that contains a .git which libgit2 refuses to open, the message carries libgit2's reason; a test pins it. A directory with no repository keeps the current line.
