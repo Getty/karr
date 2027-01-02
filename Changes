@@ -1,52 +1,24 @@
 {{$NEXT}}
 
-    - Requires Cpanel::JSON::XS 4.38, so that JSON::MaybeXS picks it. The
-      whole-card `--json` output of `create`, `list`, `show`, `pick`,
-      `handoff`, `import` and `materialize` gives `id`, `parent` and
-      `depends_on` as numbers whichever JSON backend is loaded; some gave
-      strings.
+    - Requires Git::Native 0.008, MooX::Cmd 1.003 (installs without
+      MooX::ConfigFromFile) and Cpanel::JSON::XS 4.38.
 
-    - A push to a repository whose files this user cannot write is recognized
-      as denied when the remote runs git 2.56, as with older gits: the change
-      is taken back and the clone becomes read-only for the board. It was
-      reported as a plain rejection and the change stayed in the clone.
+    - Whole-card `--json` always gives `id`, `parent` and `depends_on` as
+      numbers.
 
-    - A push that loses a race against another clone is recognized when the
-      remote runs git 2.51 or newer and takes no atomic pushes, or when karr
-      pushes without the git CLI: `create` takes the next free id and other
-      commands say which card changed, as with older gits. It was reported as
-      a final rejection by the remote.
+    - Lost push races and denied pushes are recognized on remotes with git
+      2.51 or newer.
 
-    - When the remote has a ref whose name is a directory in the name of one in
-      this clone, or the other way round, `karr sync` and the commands that
-      write name the two refs and say how to remove one. They blamed another
-      karr process or a leftover `.lock` file. A remote that replaced one such
-      ref by the other is taken over at once if git is installed. When karr
-      pushes without the git CLI, a push refused for this reason is not
-      repeated.
+    - A push that lands only in part keeps what landed and names the cards to
+      run the command for again.
 
-    - A command that changes several cards keeps those that were published when
-      it loses a race on another one, or is denied it, and the remote takes no
-      atomic pushes or karr pushes without the git CLI. The message names the
-      published cards and which ones to run the command for again. It said
-      that nothing was published, and the next push undid the published cards
-      on the remote, deleted ones included. The activity log is pushed after
-      the cards there, so it has no entry for a change that was not published.
+    - `karr sync` names refs whose names clash instead of blaming a lock, and
+      reports a connection the remote closed instead of ending silently.
 
-    - `karr pick` writes its activity log entry when it loses a push race, runs
-      again and gets the same card. The claim was published without one.
+    - `karr pick` logs the claim when it is run again after a lost race.
 
-    - Requires Git::Native 0.008, which reads refs and cards with less CPU
-      time: about a tenth less for `karr list` on a board with 400 cards.
-
-    - A remote that closes the connection early, seen over `git://`, no longer
-      ends karr without a message. It prints the error and exits 1.
-
-    - Requires MooX::Cmd 1.003. Installing no longer needs
-      MooX::ConfigFromFile, whose tests fail on some Windows perls.
-
-    - t/390 no longer fails on Windows (MSWin32), where it stopped CPAN
-      installs of 0.700.
+    - Fixed tests that could stop the install on Windows, macOS, slow hosts
+      and with git 2.51 or newer.
 
 0.700     2026-12-29 06:04:55Z
 
