@@ -63,8 +63,8 @@
     - karr-foundation names a `.karr.state` it cannot read, or that is not a
       JSON object, once and treats it as empty.
 
-    - karr-foundation skips a board whose `.karr` does not parse or gives a
-      numeric key no number, and says why, also in `--status`.
+    - karr-foundation skips a board whose `.karr` does not parse or has a
+      non-number in a numeric key (`max_runtime: 30m`), and says why.
 
     - karr-foundation reports an auto-block that did not reach the remote as
       not pushed, in the board log and on STDERR.
