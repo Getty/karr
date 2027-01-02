@@ -255,10 +255,12 @@ use ScaledLimit qw( scaled_limit );
 use App::karr::Foundation;
 
 subtest 'deadline is enforced after EOF -- the run returns inside max_runtime' => sub {
-    # Exact command from the ticket body: it closes stdout and stderr so
+    # The command from the ticket body: it closes stdout and stderr so
     # the parent's read loop hits EOF, then keeps sleeping past max_runtime.
-    # Old code returned at t+20 with exit=0; new code returns shortly after
-    # t+1 with exit=143 (128+SIGTERM, the timeout-path exit code).
+    # Old code returned when the sleep ended, with exit=0; new code returns
+    # shortly after max_runtime with exit=143 (128+SIGTERM, the timeout-path
+    # exit code). The sleep is 19s longer than the limit on every try (20s on
+    # the first), so the bound on the elapsed time below stays 10s short of it.
     # `closed` says the agent has closed its streams: a run stopped before
     # that went through the read loop, not the path this subtest is about
     # (k473, ScaledLimit).
@@ -269,7 +271,7 @@ subtest 'deadline is enforced after EOF -- the run returns inside max_runtime' =
 
         my $start = time;
         my ($code) = $f->_run_command( $repo, { max_runtime => $limit },
-            'exec >/dev/null 2>&1; : > closed; sleep 20' );
+            'exec >/dev/null 2>&1; : > closed; sleep ' . ( $limit + 19 ) );
         return {
             ready => -e $repo->child('closed'), limit => $limit,
             repo  => $repo, code => $code, elapsed => time - $start,
@@ -279,7 +281,8 @@ subtest 'deadline is enforced after EOF -- the run returns inside max_runtime' =
 
     ok $run->{ready}, 'the agent closed its streams before it was stopped';
     ok $elapsed < $run->{limit} + 9,
-        "the run returns inside max_runtime (took ${elapsed}s; would be 20 with the bug)"
+        "the run returns inside max_runtime (took ${elapsed}s; would be "
+        . ( $run->{limit} + 19 ) . "s with the bug)"
         or diag "the runner waited for the agent's sleep -- deadline was not enforced after EOF";
     isnt $code, 0, "an agent that exceeded max_runtime is not booked as exit 0"
         or diag "exit code is 0 -- the deadline path never ran, this is the ticket #164 shape";

@@ -958,7 +958,9 @@ subtest 'a max_runtime above zero still bounds the drain' => sub {
   # than four. The same value is each run's own timeout, so it starts at four
   # seconds: one run has three of them to spare. Where a host needs more than
   # that to start and finish a run, the budget and the sleep in it double
-  # together (k473, ScaledLimit).
+  # together (k473, ScaledLimit). `ran` is what says a run got to its end, and
+  # the only thing that asks for another try: a later run that is cut off is a
+  # failure, not a slow host.
   my $run = scaled_limit( 4, sub {
     my ($limit) = @_;
     my $repo = make_git_repo();
@@ -966,12 +968,13 @@ subtest 'a max_runtime above zero still bounds the drain' => sub {
 
     my $f = App::karr::Foundation->new;
     my $res = $f->_drain_repo( $repo,
-      { command => 'sleep ' . $limit / 4 . '; ' . mover($repo),
+      { command => 'sleep ' . $limit / 4 . '; ' . mover($repo) . '; : > ran',
         max_runtime => $limit, max_iterations => 50 } );
-    return { ready => $res->{exit} == 0, repo => $repo, res => $res };
+    return { ready => -e $repo->child('ran'), repo => $repo, res => $res };
   } );
   my ( $repo, $res ) = @{$run}{qw( repo res )};
 
+  ok $run->{ready}, 'a run got to its end inside its time limit';
   is $res->{exit},    0,          'no run was cut off by the timeout';
   is $res->{outcome}, 'progress', 'every run moved a card';
   my $done = grep { task_by_id( $repo, $_ )->status eq 'done' } 1 .. 6;
