@@ -1,0 +1,52 @@
+---
+claimed_at: 2027-01-02T08:27:37Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T08:27:48Z
+created: 2027-01-02T07:24:21Z
+id: 416
+priority: high
+started: 2027-01-02T08:27:48Z
+status: done
+tags:
+- push
+- native
+- stability
+title: Native guarded push reads its own landed work as stale and runs the command
+  again
+updated: 2027-01-02T10:27:12Z
+---
+
+Found in the stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+The native lease (lib/App/karr/Git.pm:3588-3594) compares the remote value with the expectation only. It has no "the remote already holds what I am sending" case, which git's --force-with-lease has. A push that lands but loses its reply (exception, timeout) leaves _push_landed empty (Git.pm:3169-3176); the retry then sees the remote at the sent value, calls it stale, and Role/SyncLifecycle.pm:574-600 takes the change back and runs the command again.
+
+Repro (git daemon remote, a reference-transaction hook that holds the reply 6 s, KARR_NO_CLI_FALLBACK=1 KARR_TRANSPORT_TIMEOUT=2):
+- create Dup: three times "task N changed on the remote while this command ran; running it again", then "it ran 3 times and published nothing", exit 1 -- the remote holds three cards titled Dup.
+- pick --claim agent-x --move in-progress: "No available tasks to pick.", exit 0 -- two cards are in-progress and claimed by agent-x on the remote.
+The CLI route in the same scene accepts the retry as up to date and ends "Created task 1", exit 0.
+
+Reachable wherever the native route pushes: no git binary (the single binary), KARR_NO_CLI_FALLBACK, and a reply slower than the timeout or a connection dropped after the commit. push_foundation shares the lease (derived from code).
+
+Done when: a ref the remote already holds at the value being sent counts as landed on the native route; the two scenes above end with exactly one card and one claim, exit 0; a regression test pins it.
+
+2027-01-02 08:25 karr-ref-worker: fix and regression test are in the tree, not committed.
+
+Fix (lib/App/karr/Git.pm, _push_guarded_native): the native lease has the up-to-date case of --force-with-lease now. A ref the remote already holds at the value being sent counts as landed and is not sent again. The negotiation callback cannot take a ref out of a push, so it stops the push and whatever is left goes out in a push of its own. Such a ref is mirrored, is in push_landed when the push fails for another ref, and is not in push_updated (no step claim from it, as on the CLI route). A third value on the remote stays stale. push_foundation goes through the same sub and needed nothing of its own. One sentence added to the POD of push.
+
+Test: new t/416-native-landed-retry.t, 14 subtests. Lease decisions at App::karr::Git level on both routes (already there as sent; beside a ref still to send; third value; up to date beside a lost race; fleet push), plus create and pick over git daemon with a reference-transaction hook that kills receive-pack once the card is committed: no timeout involved, so host load does not matter. Named skips: no fork, MSWin32, closures that kill perl, git older than 2.28, no git daemon on a loopback port.
+Red at 39b8929: 8 of 14 subtests failed (native only; create left 3 cards and exit 1, pick 2 claims and No available tasks to pick). Green with the fix: 14 of 14.
+Targeted runs, all PASS: t/330 t/337 t/367 t/408 t/410 t/322 t/390 = 251 tests; t/416 t/13 t/78 t/189 t/208 t/336 t/99 t/56 = 240 tests. Full suite not run.
+
+Open, not decided here:
+1. Deletions are left as they were. A deletion whose ref is already gone on the remote is stale on BOTH routes: --force-with-lease has no up-to-date case for a deletion (measured, pinned in t/416 as parity). So karr delete whose reply was lost still ends in the stale path on either route. That wants one decision for both routes, and the CLI half is not a lease the native route can copy.
+2. The exact scene of this card (hook holds every committed transaction 6 s, timeout 2 s), rerun on a scratch clone: pick ends with one claim and exit 0. create ends with one card and Created task 1, but exit 1, Push failed after 3 attempts, Saved in this clone, not on the remote: log. The native route writes next-id, card and log in separate transactions, every one loses its reply there, and three attempts are one too few. Nothing is duplicated and the next sync finds the log up to date. Exit 0 in that scene would need more attempts or a look at the remote after a failed push: beyond this fix.
+3. Derived from code, not reproduced, foundation lane: a step claim whose push landed and lost its reply is answered claim not won on both routes (Executor _claim wants push_updated), while the remote keeps the step running under this run.
+
+Native lease: a ref the remote already holds as sent has landed. lib/App/karr/Git.pm changed, t/416-native-landed-retry.t new (to be staged). Red before (8 of 14 subtests), green after (14 of 14); targeted runs PASS: 251 tests in t/330 t/337 t/367 t/408 t/410 t/322 t/390, 240 tests in t/416 t/13 t/78 t/189 t/208 t/336 t/99 t/56. Full suite not run. Three open points are in the note above: deletions unchanged on both routes, create in the every-reply-lost scene ends with one card but exit 1, and a foundation claim finding.
+
+2027-01-02 08:27 Committed as a7588da on branch worktree-stabilitaet-2027-01-02 (not yet on main). Not covered, by design of this fix: with every transaction's reply lost (next-id, card and log are three pushes on the native route) create leaves one card but can still exit 1 after three attempts -- that remainder is k460's question; a deletion whose ref is already gone stays stale on both routes -- own card.
+
+2027-01-02 10:24 Follow-up from the hub review: third_value in t/416 ran git commit-tree without an identity (red in subtest 4 once git may not guess one). Fixed with -c user.name/-c user.email as in t/417. Sweep: whole suite once, prove -l -j2 t, load 9, with a PATH git wrapper adding -c user.useConfigOnly=true (a scratch-home .gitconfig misses scenes that move HOME): 110 files, 2472 tests, no identity failure besides the one fixed; only red was t/470, caused by the wrapper itself. No lib/ finding. Guard kept: t/lib/TestEnv.pm injects user.useConfigOnly through GIT_CONFIG_COUNT (git >= 2.31), pinned in t/470. Affected files (12) green afterwards; the full suite was not re-run with the final guard. Uncommitted: t/416, t/470, t/lib/TestEnv.pm.
+
+2027-01-02 10:27 Test follow-up committed as 3459a89 on branch worktree-stabilitaet-2027-01-02 (not yet on main): third_value carries an identity, and the test environment forbids git to guess one.
