@@ -1,0 +1,24 @@
+---
+block_reason: 'Decision for the maintainer. Should list/board/pick/context/metrics
+  skip an unparseable card with a warning instead of failing? Recommended: yes. Answer:
+  yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:42:52Z
+id: 477
+priority: medium
+status: backlog
+tags:
+- parse
+- decision
+title: 'Decide: should reading commands skip a card that does not parse and carry
+  on?'
+updated: 2027-01-02T07:43:00Z
+---
+
+Stability round 2027-01-02, reproduced. Companion of the card "One card that does not parse takes down list, board, pick, context and metrics ...", which makes the error name the card and lets delete remove it.
+
+Today one unparseable card ends list, board, pick, context and metrics with exit 1 on every clone (lib/App/karr/BoardStore.pm:443-447).
+
+Option A (recommended): reading commands skip such a card, name it on STDERR ("task 6 cannot be read: ...; karr delete 6 --yes removes it") and carry on with exit 0; pick keeps handing out the healthy cards. Writing commands on that card still fail.
+Option B: keep failing (exit 1), now with the card named -- nobody works on a board with a broken card until it is fixed.
