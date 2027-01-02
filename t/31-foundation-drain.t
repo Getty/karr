@@ -878,6 +878,7 @@ use App::karr::Foundation;
 use App::karr::Git;
 use App::karr::BoardStore;
 use TestAgent qw( mover );
+use ScaledLimit qw( scaled_limit );
 
 # Isolate HOME so the default ~/.config/karr-foundation/config.yml path
 # cannot resolve to a real file on the machine running the tests. Every
@@ -951,18 +952,25 @@ subtest 'max_runtime: 0 does not bound the drain' => sub {
 
 subtest 'a max_runtime above zero still bounds the drain' => sub {
   # The other half of the knob: the drain's wall-clock budget. Every run sleeps
-  # one second and moves one of six cards -- a run that moves nothing would end
-  # the drain by itself -- so the budget is spent with cards still open and
+  # a quarter of it and moves one of six cards -- a run that moves nothing would
+  # end the drain by itself -- so the budget is spent with cards still open and
   # max_iterations far off. How many runs fit depends on the machine, never more
-  # than four. The same value is each run's own timeout, so it is four seconds:
-  # one run has three of them to spare on a slow host.
-  my $repo = make_git_repo();
-  seed_board( $repo, ( { status => 'todo' } ) x 6 );
+  # than four. The same value is each run's own timeout, so it starts at four
+  # seconds: one run has three of them to spare. Where a host needs more than
+  # that to start and finish a run, the budget and the sleep in it double
+  # together (k473, ScaledLimit).
+  my $run = scaled_limit( 4, sub {
+    my ($limit) = @_;
+    my $repo = make_git_repo();
+    seed_board( $repo, ( { status => 'todo' } ) x 6 );
 
-  my $f = App::karr::Foundation->new;
-  my $res = $f->_drain_repo( $repo,
-    { command => 'sleep 1; ' . mover($repo), max_runtime => 4,
-      max_iterations => 50 } );
+    my $f = App::karr::Foundation->new;
+    my $res = $f->_drain_repo( $repo,
+      { command => 'sleep ' . $limit / 4 . '; ' . mover($repo),
+        max_runtime => $limit, max_iterations => 50 } );
+    return { ready => $res->{exit} == 0, repo => $repo, res => $res };
+  } );
+  my ( $repo, $res ) = @{$run}{qw( repo res )};
 
   is $res->{exit},    0,          'no run was cut off by the timeout';
   is $res->{outcome}, 'progress', 'every run moved a card';

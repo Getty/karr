@@ -249,6 +249,9 @@ use Test::More;
 use File::Temp qw( tempdir );
 use Path::Tiny qw( path );
 
+use lib 't/lib';
+use ScaledLimit qw( scaled_limit );
+
 use App::karr::Foundation;
 
 subtest 'deadline is enforced after EOF -- the run returns inside max_runtime' => sub {
@@ -256,16 +259,26 @@ subtest 'deadline is enforced after EOF -- the run returns inside max_runtime' =
     # the parent's read loop hits EOF, then keeps sleeping past max_runtime.
     # Old code returned at t+20 with exit=0; new code returns shortly after
     # t+1 with exit=143 (128+SIGTERM, the timeout-path exit code).
-    my $repo = path( tempdir( CLEANUP => 1 ) );
-    my $f    = App::karr::Foundation->new( _config_data => {} );
+    # `closed` says the agent has closed its streams: a run stopped before
+    # that went through the read loop, not the path this subtest is about
+    # (k473, ScaledLimit).
+    my $run = scaled_limit( 1, sub {
+        my ($limit) = @_;
+        my $repo = path( tempdir( CLEANUP => 1 ) );
+        my $f    = App::karr::Foundation->new( _config_data => {} );
 
-    my $start = time;
-    my ( $code, $out ) = $f->_run_command(
-        $repo, { max_runtime => 1 }, 'exec >/dev/null 2>&1; sleep 20',
-    );
-    my $elapsed = time - $start;
+        my $start = time;
+        my ($code) = $f->_run_command( $repo, { max_runtime => $limit },
+            'exec >/dev/null 2>&1; : > closed; sleep 20' );
+        return {
+            ready => -e $repo->child('closed'), limit => $limit,
+            repo  => $repo, code => $code, elapsed => time - $start,
+        };
+    } );
+    my ( $repo, $code, $elapsed ) = @{$run}{qw( repo code elapsed )};
 
-    ok $elapsed < 10,
+    ok $run->{ready}, 'the agent closed its streams before it was stopped';
+    ok $elapsed < $run->{limit} + 9,
         "the run returns inside max_runtime (took ${elapsed}s; would be 20 with the bug)"
         or diag "the runner waited for the agent's sleep -- deadline was not enforced after EOF";
     isnt $code, 0, "an agent that exceeded max_runtime is not booked as exit 0"
@@ -342,6 +355,7 @@ use File::Temp qw( tempdir );
 use Path::Tiny qw( path );
 use lib "t/lib";
 use TestProc qw( proc_running );
+use ScaledLimit qw( scaled_limit );
 
 use App::karr::Foundation;
 
@@ -394,25 +408,33 @@ sub reap_wait {
 }
 
 subtest 'backgrounded sleep is killed by the timeout, not reparented to init' => sub {
-    my $repo = path( tempdir( CLEANUP => 1 ) );
-
     # The agent: a shell that forks a sleep into the background, then
     # execs a foreground sleep. The backgrounded sleep is the regression
     # we want to see killed -- under the old code it was reparented to
     # init and lived for 30s after the runner returned.
     my $cmd = 'sleep 30 & echo $! > bg.pid; exec sleep 30';
 
-    my $f = App::karr::Foundation->new( _config_data => {} );
-    my $start = time;
-    my ( $code, $out ) = $f->_run_command(
-        $repo, { max_runtime => 1 }, $cmd,
-    );
-    my $elapsed = time - $start;
+    # bg.pid is also what says the agent got that far before it was stopped
+    # (k473, ScaledLimit).
+    my $run = scaled_limit( 1, sub {
+        my ($limit) = @_;
+        my $repo = path( tempdir( CLEANUP => 1 ) );
+        my $f = App::karr::Foundation->new( _config_data => {} );
+        my $start = time;
+        my ($code) = $f->_run_command(
+            $repo, { max_runtime => $limit }, $cmd,
+        );
+        return {
+            ready => scalar read_pid( $repo->child('bg.pid') ), limit => $limit,
+            repo  => $repo, code => $code, elapsed => time - $start,
+        };
+    } );
+    my ( $repo, $code, $elapsed ) = @{$run}{qw( repo code elapsed )};
 
     # The runner should report SIGTERM death and have killed the agent
     # promptly -- not waited 30s for the foreground sleep to finish.
     is $code, 143, 'timed-out run reports 128+SIGTERM';
-    ok $elapsed < 10, "killed promptly (took ${elapsed}s)"
+    ok $elapsed < $run->{limit} + 9, "killed promptly (took ${elapsed}s)"
         or diag "the runner waited the full sleep -- group kill is broken";
 
     # The bug-shaped check: the sleep the agent backgrounded must not
@@ -723,16 +745,27 @@ use Time::HiRes ();
 use Path::Tiny qw( path tempdir );
 use lib 't/lib';
 use TestProc qw( proc_running );
+use ScaledLimit qw( scaled_limit );
 
 use App::karr::Foundation;
 
 my $FAST = 0.75;
 
-# Run $command with a one-second max_runtime and return its exit code, the
-# repo, and the seconds between the TIMEOUT line (written right before the
-# stop) and _run_command's return.
+# Run $command with a max_runtime of one second, more where that was too short
+# for it to write @marks (k473, ScaledLimit), and return its exit code, the
+# repo, the seconds between the TIMEOUT line (written right before the stop)
+# and _run_command's return, its output, and whether @marks were written.
 sub timed_out_run {
-  my ( $command ) = @_;
+  my ( $command, @marks ) = @_;
+  my $run = scaled_limit( 1, sub {
+    my ($limit) = @_;
+    return _timed_out_try( $limit, $command, @marks );
+  } );
+  return @{$run}{qw( code repo grace out ready )};
+}
+
+sub _timed_out_try {
+  my ( $limit, $command, @marks ) = @_;
   my $f    = App::karr::Foundation->new( _config_data => {} );
   my $repo = tempdir( CLEANUP => 1 );
 
@@ -745,15 +778,20 @@ sub timed_out_run {
   };
   use warnings 'redefine';
 
-  my ( $code, $out ) = $f->_run_command( $repo, { max_runtime => 1 }, $command );
+  my ( $code, $out ) = $f->_run_command( $repo, { max_runtime => $limit }, $command );
   my $grace = defined $stop_began ? Time::HiRes::time() - $stop_began : undef;
-  return ( $code, $repo, $grace, $out );
+  return {
+    ready => !( grep { !-s $repo->child($_) } @marks ),
+    code  => $code, repo => $repo, grace => $grace, out => $out,
+  };
 }
 
 subtest 'Runner timeout: an agent that dies on SIGTERM ends the grace at once' => sub {
   # The silent agent that holds the pipe open (k161, k353): the read loop never
   # sees EOF, and output is not what keeps the deadline alive.
-  my ( $code, $repo, $grace, $out ) = timed_out_run('exec sleep 30');
+  my ( $code, $repo, $grace, $out, $ready ) =
+    timed_out_run( 'echo up > ready; exec sleep 30', 'ready' );
+  ok $ready, 'the agent was up before it was stopped';
   is $code, 143, 'the run is reported as 128+SIGTERM';
   ok !length $out, 'no output was produced';
   ok defined $grace, 'the run took the timeout path' or return;
@@ -765,7 +803,9 @@ subtest 'Runner timeout: an agent that dies on SIGTERM ends the grace at once' =
 
 subtest 'Runner timeout: an agent that ignores SIGTERM still gets SIGKILL' => sub {
   # trap '' is inherited across exec: the sleep ignores SIGTERM.
-  my ( $code, $repo, $grace ) = timed_out_run(q{trap '' TERM; exec sleep 30});
+  my ( $code, $repo, $grace, undef, $ready ) =
+    timed_out_run( q{trap '' TERM; echo up > ready; exec sleep 30}, 'ready' );
+  ok $ready, 'the agent had set its trap before it was stopped';
   is $code, 143, 'the run is reported as 128+SIGTERM';
   ok defined $grace, 'the run took the timeout path' or return;
   cmp_ok $grace, '>=', 1, sprintf( 'it got its grace first (%.2fs)', $grace );
@@ -777,8 +817,10 @@ subtest 'Runner timeout: a grandchild that outlives the agent is not cut short' 
   # The agent dies on SIGTERM at once; its backgrounded subshell ignores it.
   # Ending the grace with the agent would skip the SIGKILL the grandchild
   # needs -- it has to wait for the whole group.
-  my ( $code, $repo, $grace ) = timed_out_run(
-    q{( trap '' TERM; exec sleep 30 ) & echo $! > grandchild.pid; exec sleep 30});
+  my ( $code, $repo, $grace, undef, $ready ) = timed_out_run(
+    q{( trap '' TERM; echo up > ready; exec sleep 30 ) & echo $! > grandchild.pid; exec sleep 30},
+    'ready', 'grandchild.pid' );
+  ok $ready, 'the grandchild had set its trap before the agent was stopped';
   is $code, 143, 'the run is reported as 128+SIGTERM';
   ok defined $grace, 'the run took the timeout path' or return;
   my ($gc) = ( eval { $repo->child('grandchild.pid')->slurp_utf8 } // '' ) =~ /\A([0-9]+)\n\z/;

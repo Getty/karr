@@ -717,6 +717,7 @@ use App::karr::Git;
 use App::karr::BoardStore;
 use App::karr::Task;
 use TestAgent qw( mover );
+use ScaledLimit qw( scaled_limit );
 
 # Ticket #193: when a board drains, run a configured command. karr does not
 # know and must not know what that command does -- in the fleet this design
@@ -1141,29 +1142,42 @@ subtest 'a hook that hangs is killed with its whole process group' => sub {
   # process-group kill exists to prevent.
   # Kept as the Path::Tiny::Temp object it is: wrapping it in path() would drop
   # the guard and delete the directory before the hook ever ran in it.
-  my $repo = tempdir( CLEANUP => 1 );
   # The hook writes down its own pid ($$, which exec keeps) and the
   # backgrounded sleep's ($!) in the directory it runs in, and the test asks
   # about exactly those two. It used to scan /proc for a "sleep" with a marker
   # argument, which on FreeBSD -- /proc there and empty -- found nothing and
   # passed without looking (k353), the way the runner tests in t/33 once did.
+  # The two files are also what says the hook got that far before its budget
+  # ran out (k473, ScaledLimit).
   my $cmd = 'sleep 45 & echo $! > bg.pid; echo $$ > hook.pid; exec sleep 45';
 
-  my $f = App::karr::Foundation->new( _config_data => {} );
-  my $start = time;
-  $f->_run_on_drained( $repo,
-    { on_drained => $cmd, on_drained_max_runtime => 1 },
-    { outcome => 'progress' } );
-  my $elapsed = time - $start;
+  my $run = scaled_limit( 1, sub {
+    my ($limit) = @_;
+    my $repo = tempdir( CLEANUP => 1 );
+    my $f = App::karr::Foundation->new( _config_data => {} );
+    my $start = time;
+    $f->_run_on_drained( $repo,
+      { on_drained => $cmd, on_drained_max_runtime => $limit },
+      { outcome => 'progress' } );
+    my $elapsed = time - $start;
 
-  ok $elapsed < 15, "the hook has its own budget and it was enforced (${elapsed}s)"
+    my @pids = map {
+      my $file = $repo->child($_);
+      ( $file->exists ? $file->slurp_utf8 : '' ) =~ /\A([0-9]+)\n\z/ ? $1 : ();
+    } qw( hook.pid bg.pid );
+    return {
+      ready => @pids == 2, limit => $limit,
+      repo  => $repo, elapsed => $elapsed, pids => \@pids,
+    };
+  } );
+  my ( $repo, $elapsed ) = @{$run}{qw( repo elapsed )};
+  my @pids = @{ $run->{pids} };
+
+  ok $elapsed < $run->{limit} + 14,
+    "the hook has its own budget and it was enforced (${elapsed}s)"
     or diag 'the hook waited out the sleep -- it is not going through the '
           . 'runner, or it inherited no timeout';
 
-  my @pids = map {
-    my $file = $repo->child($_);
-    ( $file->exists ? $file->slurp_utf8 : '' ) =~ /\A([0-9]+)\n\z/ ? $1 : ();
-  } qw( hook.pid bg.pid );
   is scalar @pids, 2, 'the hook wrote down its own pid and its sleep\'s'
     or diag 'without them there is nothing to look for';
 
