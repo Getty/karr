@@ -1,0 +1,22 @@
+---
+class: standard
+created: 2027-01-02T16:53:16Z
+id: 546
+priority: medium
+status: todo
+tags:
+- transport
+- timeout
+- stability
+title: 'Native transport: KARR_TRANSPORT_TIMEOUT above 5 s never strikes while a hook
+  runs on the remote'
+updated: 2027-01-02T16:53:16Z
+---
+
+Found by the test writer while building k540, seen once, not pinned by a test.
+
+On the native route the transport limit is per read (said in a comment in Git.pm). While a hook runs on the remote, git receive-pack sends a keepalive every 5 s (receive.keepAlive, default 5). With a limit above 5 s every read returns in time, so the limit never strikes: seen with KARR_TRANSPORT_TIMEOUT=8 and a post-receive hook that sleeps 12 s -- karr reported no timeout and waited the hook out. The CLI route stops the git push process on the wall clock and is not affected. The default limit and what it is compared with are to be read first.
+
+Wanted: the limit means the same on both routes -- a push that takes longer than KARR_TRANSPORT_TIMEOUT is stopped -- or the documentation says that natively it bounds the silence of the remote, not the push. Which of the two is a choice if the first changes how long a command can take for a user; look first, block with the question if two defensible ways remain.
+
+Done when: measured in a test (hook sleeping longer than a limit above 5 s, native route, receive.keepAlive left at its default), and either the limit strikes or the docs say what it bounds. t/421 sets receive.keepAlive=0 because of this.
