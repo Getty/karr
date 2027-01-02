@@ -791,7 +791,9 @@ sub _run_shell_step {
   # timeout would be the default, not the board's. Pending until it is fixed.
   my $problem;
   my $karr = $f->_load_karr( $repo, \$problem );
-  return { state => 'pending', detail => $problem } if defined $problem;
+  return { state => 'pending',
+    detail => $f->_karr_problem_to_publish( $repo, $problem ) }
+    if defined $problem;
 
   return { state => 'pending', detail => 'the board lock is held' }
     unless $f->_acquire_lock( $repo );

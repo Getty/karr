@@ -6,7 +6,7 @@ use Moo;
 use Path::Tiny;
 use Fcntl qw( LOCK_EX LOCK_NB LOCK_UN );
 use App::karr::Encoding qw( json_encode json_decode );
-use App::karr::Error qw( clean_error );
+use Scalar::Util qw( blessed );
 use Try::Tiny;
 
 =head1 DESCRIPTION
@@ -266,12 +266,26 @@ has _unreadable_named => (
 # What an existing state file holds, always a hash. One that cannot be read,
 # does not decode or decodes to something else counts as empty -- the next
 # write puts a fresh object in its place -- and is named once per process: a
-# tick reads the file many times over (k446).
+# tick reads the file many times over (k446). The reason is a fixed one or the
+# $! of the read; the decoder's own text quotes the file (k512).
 sub _read_state {
   my ( $self, $state_file ) = @_;
   my $why;
-  my $data = try { json_decode( $state_file->slurp_utf8 ) }
-             catch { $why = clean_error($_); undef };
+  my $data = try {
+    # Bytes that are no UTF-8 would be quoted by the warning they cause.
+    local $SIG{__WARN__} = sub { die $_[0] };
+    json_decode( $state_file->slurp_utf8 );
+  } catch {
+    if ( blessed($_) && $_->isa('Path::Tiny::Error') ) {
+      $why = $_->{err};
+    }
+    else {
+      my ( $offset ) = "$_" =~ /at character offset (\d+)/;
+      $why = 'does not decode as JSON'
+        . ( defined $offset ? " (character offset $offset)" : '' );
+    }
+    undef;
+  };
   return $data if ref $data eq 'HASH';
   warn "karr-foundation: cannot read $state_file: "
      . ( $why // 'not a JSON object' ) . " -- treated as empty\n"

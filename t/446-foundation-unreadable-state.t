@@ -22,6 +22,8 @@ use App::karr::Encoding qw( json_decode );
 # as empty -- whether it does not decode at all or decodes to something that
 # is not an object.
 #
+# Ticket k512: the line names the file and a fixed reason, nothing out of it.
+#
 # Throwaway repositories, and an agent that is `echo`. No real agent is started.
 
 my @KEEP;   # Path::Tiny tempdirs vanish with their object; hold them
@@ -119,6 +121,73 @@ for my $name ( sort keys %UNREADABLE ) {
       'holding what this tick had to say';
   };
 }
+
+# ---------------------------------------------------------------------------
+# Nothing out of the file is said, anywhere (k512)
+# ---------------------------------------------------------------------------
+
+my $MARKER = 'sekret9931';
+
+my $OFFSET = qr/does not decode as JSON \(character offset \d+\)/;
+my %SECRET = (
+  'no JSON at all'        => [ "$MARKER\n",                    $OFFSET ],
+  'a missing comma'       => [ qq({"a":"x" "$MARKER":1}),      $OFFSET ],
+  'a bad literal'         => [ qq({"a":true$MARKER}),          $OFFSET ],
+  'garbage behind'        => [ qq({"a":1}$MARKER),             $OFFSET ],
+  'bytes that are no UTF-8' => [ qq({"a":"\x{e9}$MARKER"}),    qr/does not decode as JSON/ ],
+  'a string'              => [ qq("$MARKER"),                  qr/not a JSON object/ ],
+);
+
+for my $name ( sort keys %SECRET ) {
+  subtest "nothing of the file is said for $name" => sub {
+    my ( $content, $reason ) = @{ $SECRET{$name} };
+    my $s    = scene('{}');
+    my $file = $s->{repo}->child('.karr.state');
+    # Written as bytes: one case is not UTF-8.
+    $file->spew_raw($content);
+
+    # --status first: the tick below replaces the file.
+    my $out = Path::Tiny->tempfile;
+    open my $save, '>&', \*STDOUT or die "dup stdout: $!";
+    open STDOUT, '>', "$out"      or die "redirect stdout: $!";
+    my ( $status_warned, $status_died ) = warnings_of( sub {
+      foundation_for( $s, status => 1 )->run;
+    } );
+    open STDOUT, '>&', $save or die "restore stdout: $!";
+    close $save;
+    is $status_died, '', '--status does not die';
+    unlike join( '', @$status_warned, $out->slurp_utf8 ), qr/$MARKER|\\x\{?[Ee]9/,
+      '--status says nothing of it';
+
+    my ( $warned, $died ) = warnings_of( sub {
+      foundation_for($s)->_process_repo( $s->{repo} );
+    } );
+    is $died, '', 'the tick does not die';
+    unlike join( '', @$warned ), qr/$MARKER|\\x\{?[Ee]9/, 'and says nothing of it';
+    my @named = named_lines( $s, $warned );
+    is scalar @named, 1, 'the file is named once' or diag explain $warned;
+    like $named[0] // '',
+      qr/\Akarr-foundation: cannot read \Q$file\E: $reason -- treated as empty\n\z/,
+      'with a fixed reason';
+    my $log = $s->{repo}->child('.karr.log');
+    unlike $log->exists ? $log->slurp_utf8 : '', qr/$MARKER/, 'nor is it in the board log';
+  };
+}
+
+subtest 'a state file that cannot be read at all gives the system reason only' => sub {
+  my $s    = scene('{}');
+  my $file = $s->{repo}->child('.karr.state');
+  $file->remove;
+  $file->mkpath;
+
+  my $f = foundation_for( $s, dry_run => 1 );
+  my ( $warned, $died ) = warnings_of( sub { $f->_state_get( $s->{repo}, 'hash' ) } );
+  is $died, '', 'nothing dies';
+  my @named = named_lines( $s, $warned );
+  like $named[0] // '',
+    qr/\Akarr-foundation: cannot read \Q$file\E: [^\/()\n]+ -- treated as empty\n\z/,
+    'the reason is the $! text, with no call and no second path';
+};
 
 subtest 'a file that stays unreadable is named once per process' => sub {
   # --dry-run writes nothing, so every read of both passes meets the same file.

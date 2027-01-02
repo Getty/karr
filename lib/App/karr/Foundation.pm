@@ -19,6 +19,7 @@ use Path::Tiny;
 use IO::Handle;
 use POSIX qw( SIGTERM SIGINT SIGHUP WNOHANG );
 use YAML::XS ();
+use Scalar::Util qw( blessed );
 use Time::Piece;
 use Digest::MD5 qw( md5_hex );
 use Try::Tiny;
@@ -508,7 +509,12 @@ A F<.karr> that does not parse or is not a mapping, or that gives a numeric key
 something that is not a number (C<30m>, C<none>, an empty string), runs no
 agent: the board is skipped for the tick and the reason is printed on STDERR
 and by C<--status>. An absent or empty file, and a key without a value, mean
-the defaults.
+the defaults. C<true> and C<false> are not numbers either.
+
+The reason names the file and the key, or the line and column where the parser
+gives one, and never quotes anything out of the file, which may hold tokens.
+In a chain step, which is pushed, the file is named without the path of the
+repository.
 
 B<Named agents.> A board has one C<command>. A fleet has several agent commands
 with different strengths and different failure modes, so the config can name
@@ -2106,7 +2112,9 @@ sub _process_repo {
   my $karr = $self->_load_karr( $repo, \$problem );
   if ( defined $problem ) {
     $self->_warn_broken_karr( $problem );
-    return { outcome => 'skipped', reason => $problem };
+    # The reason becomes a chain step's detail.
+    return { outcome => 'skipped',
+      reason => $self->_karr_problem_to_publish( $repo, $problem ) };
   }
 
   # Resolve the agent command (CLI > default_command > .karr command > a named
@@ -3142,22 +3150,33 @@ my $NUMBER = qr/\A\s*[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?\s
 # The repo's .karr as a hash, {} where there is none or it says nothing. Where
 # the file cannot be taken at its word, $$problem is set to one line naming it
 # and what is wrong; whoever is about to start something on the board passes it
-# and starts nothing.
+# and starts nothing. The line quotes nothing out of the file (k512): it holds
+# commands and prompts, and the parser's own text repeats parts of them.
 sub _load_karr {
   my ( $self, $repo, $problem ) = @_;
   my $karr_file = $repo->child('.karr');
   return {} unless $karr_file->exists;
 
-  my ( $data, $why );
+  my ( $data, $typed, $why );
   try {
     # Bytes that are no UTF-8 only warn on the way in and arrive replaced;
     # a file read like that is not the one that was written.
     local $SIG{__WARN__} = sub { die $_[0] };
-    $data = yaml_load( $karr_file->slurp_utf8 );
+    my $text = $karr_file->slurp_utf8;
+    $data = yaml_load($text);
+    # The same text once more with true and false kept as objects: as plain
+    # values, true is a 1 and would pass for a number.
+    local $YAML::XS::Boolean = 'JSON::PP';
+    $typed = yaml_load($text);
   } catch {
-    # YAML::XS says what is wrong over several lines.
-    ( my $error = "$_" ) =~ s/\s+/ /g;
-    $why = "$karr_file does not parse: " . clean_error($error);
+    if ( blessed($_) && $_->isa('Path::Tiny::Error') ) {
+      $why = "$karr_file cannot be read: $_->{err}";
+    }
+    else {
+      my @at = "$_" =~ /was found at document: \d+, line: (\d+), column: (\d+)/;
+      $why = "$karr_file does not parse"
+        . ( @at ? " (line $at[0], column $at[1])" : '' );
+    }
   };
   $why //= "$karr_file is not a mapping"
     if defined $data && ref $data ne 'HASH';
@@ -3165,16 +3184,22 @@ sub _load_karr {
   my $karr = ref $data eq 'HASH' ? $data : {};
   for my $key ( @KARR_NUMBERS ) {
     last if defined $why;
-    my $value = $karr->{$key};
+    my $value = ref $typed eq 'HASH' ? $typed->{$key} : undef;
     next unless defined $value;
     next if !ref $value && $value =~ $NUMBER;
-    $why = "$karr_file: $key"
-      . ( ref $value ? '' : ': "' . ( $value =~ s/\s+/ /gr ) . '"' )
-      . ' is not a number';
+    $why = "$karr_file: $key must be a number";
   }
 
   $$problem = $why if $problem;
   return $karr;
+}
+
+# The problem line of _load_karr as it may leave this machine: naming the file,
+# not where the repository lies here.
+sub _karr_problem_to_publish {
+  my ( $self, $repo, $problem ) = @_;
+  my $karr_file = $repo->child('.karr');
+  return $problem =~ s/\A\Q$karr_file\E/.karr/r;
 }
 
 sub _warn_broken_karr {

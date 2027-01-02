@@ -64,7 +64,7 @@
       JSON object, once and treats it as empty.
 
     - karr-foundation skips a board whose `.karr` does not parse or has a
-      non-number in a numeric key (`max_runtime: 30m`), and says why.
+      non-number in a numeric key (`max_runtime: 30m`, `none`), and says why.
 
     - karr-foundation reports an auto-block that did not reach the remote as
       not pushed, in the board log and on STDERR.
