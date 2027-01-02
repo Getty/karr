@@ -956,12 +956,19 @@ The drain then ends without judging that run -- a card that did not move
 because its move was taken back is no stall -- and returns C<skipped>, which
 a chain step reads as "try again", not as a failure. An auto-block whose push
 is denied is taken back the same way, and the clone learns C<denied>. A push
-of an auto-block that the remote answers with a refusal leaves the block in
-this clone only: the board log says C<AUTOBLOCK-UNPUSHED> and STDERR says it
-was not pushed. A push that fails without an answer is sent once more; the
-remote that holds the block by then makes it an C<AUTOBLOCK>, and without an
-answer the second time the log and STDERR say that the block may or may not be
-on the remote.
+of an auto-block that was answered leaves the block in this clone only: the
+board log says C<AUTOBLOCK-UNPUSHED> and STDERR says it was not pushed.
+Answered is a push the remote refused ref by ref -- a hook declining, a
+leftover ref lock -- and one that never left this clone because its
+C<pre-push> hook refused. That is a fact about the push
+(L<App::karr::Git/push_failure>, C<answered>), not the class of the failure,
+and such a push is not sent again. A push that fails without an answer -- the
+remote not reached, the connection gone, the transport timeout -- is sent once
+more; the remote that holds the block by then makes it an C<AUTOBLOCK>, and
+without an answer the second time the log and STDERR say that the block may or
+may not be on the remote. They say so too while an earlier push of this clone
+that ended without an answer is still on record
+(L<App::karr::CloneState/push_in_doubt>).
 
 The hub follows the same rule. In a hub clone that is read-only, C<ask>,
 C<answer>, C<plan> and C<chain> write nothing: they pull, then refuse with
@@ -969,7 +976,14 @@ exit 1 (C<plan --dry-run> and C<chain --dry-run> write nothing anyway and
 still work). A push of C<refs/karr-foundation/*> that is denied takes back
 what the command wrote since its pull or its last push that landed, puts the
 hub clone into C<denied> and ends on the denial message (exit 1); C<chain>
-stops its tick there.
+stops its tick there. A push that fails for another reason is a warning on
+STDERR and leaves the exit code alone: it names what the hub clone holds and
+has not seen on the remote -- C<not on the remote> where the push was
+answered, C<may or may not be on the remote> where it or an earlier one ended
+without an answer -- and points at C<karr sync>. A push that got no answer in
+time is called that, with C<KARR_TRANSPORT_TIMEOUT> and the limit that
+applied, and the warning says that the outcome is not known: the push may
+have landed.
 
 B<The domain hook.> When a board has drained, C<on_drained> runs a configured
 command in it. B<karr does not know what that command does, and must not.> In
@@ -1388,8 +1402,17 @@ sub _start_hub_journal {
 # (App::karr::CloneState/note_push_landed) -- and starts the journal afresh,
 # because what it held is published now. Any other
 # failure is a warning on STDERR (never a die, never an exit code): the refs are
-# written locally, App::karr::CloneState/failed_push names what is saved here
-# and not on the remote, and a later `karr sync` publishes them.
+# written locally, and App::karr::CloneState/failed_push names what this clone
+# holds and has not seen on the remote -- as "not on the remote" where the
+# push was answered, as "may or may not be on the remote" where this push or
+# one still on record ended without an answer (k422, k529).
+#
+# The closing lines are the ones a board command ends a failed push with
+# (App::karr::Role::SyncLifecycle/_push_failed_message), less its count of
+# attempts: this push is made once. A push that got no answer in time is named
+# as that, with the reason that carries KARR_TRANSPORT_TIMEOUT and its limit;
+# the remote may have been reached and may have taken the push, so neither
+# "could not be reached" nor the advice to wait for the remote is said of it.
 sub _push_hub {
   my ( $self, $git ) = @_;
   my $died;
@@ -1416,15 +1439,35 @@ sub _push_hub {
   }
   unless ( $failure && ( $failure->{class} // '' ) eq 'denied' ) {
     my $saved = try { App::karr::CloneState->failed_push( $git ) } catch { undef };
-    my $retry = ( $failure && ( $failure->{class} // '' ) eq 'unreachable' )
+    my $late  = App::karr::CloneState->push_timed_out( $failure );
+    my $retry = $late
+      ? "Run 'karr sync' to find out and to publish what is missing."
+      : ( $failure && ( $failure->{class} // '' ) eq 'unreachable' )
       ? "Run 'karr sync' to retry once the remote can be reached."
       : "Run 'karr sync' to retry.";
-    my $head = $died ? '' : "karr-foundation: push of refs/karr-foundation/ failed.\n";
-    warn $head . ( defined $saved ? "$saved\n" : '' ) . "$retry\n";
+    my $head = $died ? ''
+      : 'karr-foundation: push of refs/karr-foundation/ failed'
+        . ( $late ? ': ' . $self->_no_answer_in_time( $git, $failure ) : '' )
+        . ".\n";
+    my $open = $late
+      ? "The outcome is not known: the push may have landed.\n" : '';
+    warn $head . $open . ( defined $saved ? "$saved\n" : '' ) . "$retry\n";
     return ( 0 );
   }
   return ( 0, 'karr-foundation: the hub ' . $git->dir . " could not be pushed.\n"
     . App::karr::CloneState->denied_push( $git, take_back => 1 ) );
+}
+
+# "the remote 'origin' (URL) gave no answer in time (REASON)", for a push that
+# App::karr::CloneState/push_timed_out calls one: which remote, and the reason
+# App::karr::Git/push_failure recorded.
+sub _no_answer_in_time {
+  my ( $self, $git, $failure ) = @_;
+  my $remote = $failure->{remote} // 'origin';
+  my $url    = $git->push_url( $remote );
+  return 'the remote ' . ( defined $url ? "'$remote' ($url)" : "'$remote'" )
+    . ' gave no answer in time'
+    . ( defined $failure->{reason} ? " ($failure->{reason})" : '' );
 }
 
 # --options a,b, the same comma-separated spelling `karr create --tags` uses,
@@ -3177,14 +3220,46 @@ sub _select_ticket {
 # the remote may have written the card and lost the reply. So it is pushed
 # once more, which is the question: a remote that holds the card as sent calls
 # it up to date, and one that never got it takes it now (App::karr::Git/push,
-# k416). "In this clone only" is said where the remote answered and did not
-# take the card; without an answer the second time either, the line says that
-# it is not known (k517).
-my %PUSH_ANSWERED = map { $_ => 1 } qw( denied rejected stale );
-
+# k416). Without an answer the second time either, the line says that it is
+# not known (k517).
+#
+# Whether a push was answered is the fact App::karr::Git/push_failure carries
+# (answered), not the class of the failure (k529): the class 'other' also
+# holds the push the remote refused ref by ref over a leftover ref lock and
+# the one a pre-push hook of this clone never let out. Neither is sent again
+# -- there is nothing to ask -- and the block is known not to be on the
+# remote.
+#
+# "In this clone only" is said where that is known: the push was answered, and
+# no push of this clone before it is still on record as one without an answer
+# (_push_in_doubt). Such a push sent every board ref this clone had not
+# published, and the line beside this one, which names them
+# (App::karr::CloneState/failed_push), says "may or may not" then as well.
 sub _push_class {
   my ( $self, $git ) = @_;
   return ( $git->push_failure || {} )->{class} // 'other';
+}
+
+# Whether the push $git just made and failed ended without an answer
+# (App::karr::CloneState/push_unanswered): the remote did not refuse what did
+# not land, and nothing kept the push from being sent. On one App::karr::Git
+# object an attempt like that stays open through the failures after it, so
+# this is also true of a refusal that follows one.
+sub _push_unanswered {
+  my ( $self, $git ) = @_;
+  return App::karr::CloneState->push_unanswered( $git->push_failure ) ? 1 : 0;
+}
+
+# Whether nothing says where the refs of the push $git just made and failed
+# are: it ended without an answer, or a push of this clone before it did and
+# none has landed since (App::karr::CloneState/push_in_doubt) -- the record in
+# the clone's git config, which another process in this clone writes too. A
+# record that cannot be read is no measurement either.
+sub _push_in_doubt {
+  my ( $self, $git ) = @_;
+  return try {
+    App::karr::CloneState->push_in_doubt( $git ) ? 1 : 0;
+  } catch { 1 };
 }
 
 sub _autoblock_task {
@@ -3214,7 +3289,7 @@ sub _autoblock_task {
   my $pushed = $git->push;
   $pushed = $git->push
     unless $pushed
-        || $PUSH_ANSWERED{ $self->_push_class($git) }
+        || !$self->_push_unanswered($git)
         || grep { $_ eq $card } $git->landed_own_writes;
   if ( $pushed ) {
     try {
@@ -3233,7 +3308,7 @@ sub _autoblock_task {
     my $class = $self->_push_class($git);
     # Remembers the failure for the clone's lasting warning, in both cases.
     my $saved = App::karr::CloneState->failed_push($git);
-    if ( $PUSH_ANSWERED{$class} ) {
+    unless ( $self->_push_in_doubt($git) ) {
       warn "karr-foundation: the auto-block of task#$id in $repo was not pushed.\n"
          . "$saved\n";
       $self->_append_log( $repo, "AUTOBLOCK-UNPUSHED task#$id: push failed "

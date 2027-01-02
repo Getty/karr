@@ -353,6 +353,12 @@ for my $native ( 0, 1 ) {
 # real race, before the winner has committed, is a failed push of class
 # 'other', not a stale one. That is the git CLI's reading; no daemon is needed
 # for it.
+#
+# The hub answered that push all the same: it refused every ref of it, so the
+# claim is known not to be there (App::karr::Git/push_failure, answered --
+# k529). It is not sent again, and the line is "claim not won", whether the
+# winner commits afterwards or the lock is a leftover nobody holds
+# (t/422-foundation-answered-push.t counts the pushes).
 sub lock_the_step {
   my ($s) = @_;
   my $lock = path("$s->{origin}/$STEP.lock");
@@ -361,7 +367,7 @@ sub lock_the_step {
   return $lock;
 }
 
-subtest "git CLI: the winner's ref lock, and the winner commits before the second push" => sub {
+subtest "git CLI: the winner's ref lock, and the winner commits after the claim push" => sub {
   local $ENV{KARR_NO_CLI_FALLBACK};
   my $s    = scene();
   my $lock = lock_the_step($s);
@@ -383,7 +389,7 @@ subtest "git CLI: the winner's ref lock, and the winner commits before the secon
   is +( $hub->{result} || {} )->{run}, $winner, "under the winner's run id";
 };
 
-subtest "git CLI: the winner's ref lock, still held at the second push" => sub {
+subtest "git CLI: a ref lock that stays: the hub refused the claim" => sub {
   local $ENV{KARR_NO_CLI_FALLBACK};
   my $s    = scene();
   my $lock = lock_the_step($s);
@@ -397,8 +403,9 @@ subtest "git CLI: the winner's ref lock, still held at the second push" => sub {
   is runs($s), 0, 'the loser did not run the step';
   my @lines = step_lines($out);
   is scalar @lines, 1, 'one line about the step' or diag $out;
-  like $lines[0] // '', $NOT_KNOWN, 'which says the push failed, not that the claim is lost or won';
-  like $lines[0] // '', qr/\(other\)/, 'as a failure of class other';
+  like $lines[0] // '', qr/: claim not won -- not executing\z/,
+    'which says the claim is not won: the hub refused it';
+  unlike $out, qr/may or may not/, 'not that the hub may or may not hold the step';
   my $hub = step_in( $s->{origin} ) || {};
   is $hub->{state} // 'pending', 'pending', 'the origin holds the step as pending';
   is $hub->{result}, undef, 'under no run id';

@@ -78,7 +78,15 @@ the claim and have lost the reply. Only then does a step the hub reports as
 already up to date count as this run's claim; one another run has claimed
 comes back stale. Without an answer the second time either, the step does not
 run, and the line says C<the claim push failed (CLASS) -- not executing; the
-hub may or may not hold the step as running under this run>. A stale
+hub may or may not hold the step as running under this run>. Whether a push
+was answered is a fact about it (L<App::karr::Git/push_failure>,
+C<answered>), not the class of the failure: a hub that refused every ref of
+the push -- a leftover ref lock does that -- has answered, and so has a
+C<pre-push> hook of the hub clone that never let the push out. Such a claim is
+not sent again and is not won. A push of the hub clone before this one that
+ended without an answer and is still on record
+(L<App::karr::CloneState/push_in_doubt>) leaves the claim push open as well,
+except where the hub calls the step itself stale: that is its answer. A stale
 push is reconciled, not treated as a win; if that refresh fails and stops the
 tick, the executor first rolls back its own still-unpublished claim, provided
 the step was not updated. Without a remote the local claim is used. A
@@ -759,7 +767,8 @@ sub _claim {
     } );
   }
   user_error($error) if defined $error;
-  # "Not won" is what the hub said. Where it did not answer the second time
+  # "Not won" is what is known: the hub said so, or the claim never left this
+  # clone. Where nothing says where the claim is after the second push
   # either, nobody measured that, and the line says as much (k487).
   $self->_say( $self->_describe($step) . ': ' . ( $unknown
     ? 'the claim push failed (' . $self->foundation->_push_class($git)
@@ -769,17 +778,35 @@ sub _claim {
   return 0;
 }
 
-# The classes of a failed push in which the remote answered, as in
-# App::karr::Foundation/_autoblock_task.
-my %PUSH_ANSWERED = map { $_ => 1 } qw( denied rejected stale );
-
-# True for a claim push that failed and left open where the step is: the hub
-# did not answer, and the step was in the push and is not reported as written.
+# True for a claim push that failed and left open where the step is: the step
+# was in the push and is not reported as written, and nothing says where the
+# refs of the push are.
+#
+# That is a fact about the push, not the class of the failure (k529): the hub
+# answered when it refused every ref the push did not land -- a leftover ref
+# lock is that, in the class 'other' -- and so did a pre-push hook of this
+# clone that never let the push out. Neither holds the claim, and the claim is
+# not sent again.
+#
+# A push of this clone before this one that ended without an answer, and is
+# still on record, leaves it open all the same
+# (App::karr::Foundation/_push_in_doubt): another process in the hub clone
+# pushes every unpublished ref of the namespace, this run's claim included,
+# and a refusal that follows is what a hub still working on that push looks
+# like from here. The cost of asking then is one push; the cost of not asking
+# is a step the hub holds as running under a run that walked away from it.
+#
+# A hub that calls the step itself stale has answered for the step, whatever
+# came before: it holds another value than the one this clone last saw and
+# than the one this run sent -- that one it would call up to date -- and the
+# pull after a stale push has brought it in. That is "claim not won", also
+# after a first push nobody answered (k487).
 sub _claim_push_unanswered {
   my ( $self, $git, $ref, $ok, $updated ) = @_;
   return 0 if $ok || $updated || !$git->push_sent($ref);
   return 0 if $self->_hub_denied;
-  return $PUSH_ANSWERED{ $self->foundation->_push_class($git) } ? 0 : 1;
+  return 0 if grep { $_ eq $ref } @{ $git->push_stale };
+  return $self->foundation->_push_in_doubt($git);
 }
 
 sub _owns_claim {
