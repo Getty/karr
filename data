@@ -1,0 +1,31 @@
+---
+class: standard
+completed: 2027-01-02T15:42:02Z
+created: 2027-01-02T07:25:34Z
+id: 421
+priority: medium
+started: 2027-01-02T15:42:02Z
+status: done
+tags:
+- push
+- stability
+title: A deletion that landed before the push timed out is reported as failed and
+  taken back
+updated: 2027-01-02T15:42:02Z
+---
+
+Found in the stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+A timed-out push records nothing as landed (lib/App/karr/Git.pm:3504-3509). The retry sends the deletion of a ref the remote no longer has, which comes back "stale info" (3635).
+
+Repro (post-receive hook sleeping 8 s, KARR_TRANSPORT_TIMEOUT=2): delete 1 --yes prints "git push timed out after 2s and was killed", then "task 1 changed on the remote while this command ran. Published before that: log/... The rest was not, and it was taken back here ... Run the command again for task 1 alone", exit 1. Remote and clone both lack task 1 and hold the log entry; running it again fails with not found.
+
+Same root as the native "landed work read as stale" card: the remote holding the intended result must count as landed on both routes.
+
+Done when: the scene ends with "Deleted task 1", exit 0; a regression test pins it.
+
+Regression test t/421-deletion-landed-before-timeout.t (test writer): the scene of the card on both routes -- git CLI against a path, native transport against a git daemon on loopback; post-receive hook sleeps 6 s on the first push only, KARR_TRANSPORT_TIMEOUT=2. Claims: the hook ran and the first push ran into the limit; exit 0, "Deleted task 1", no reservation, no "Run the command again", nothing taken back; remote and clone without card 1, with card 2 and the delete entry in the log; karr sync changes nothing on the remote and list does not show the card.
+Green on 3f93e03 without a lib change (2 subtests, about 10 s); red on 8c17d39 on both routes (exit 1, "task 1 changed on the remote", "Run the command again"; native also lacked the log entry on both sides). Which commit in between fixed it was not bisected (k487 is the one that made the remote holding the intended result count as landed).
+Not tested: a timeout before the push landed, ssh/http remotes, several push URLs, deleting several cards at once. On a very slow host the push could miss the 2 s before it landed and the test would be falsely red.
+
+2027-01-02 15:41 Committed as a52380b (test only; index run 1 file / 2 tests PASS, both routes). The t/31 and t/33 follow-up to k473 is 12872fa.
