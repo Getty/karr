@@ -196,8 +196,9 @@ CARD
 };
 
 # A board from 0.402 or earlier holds its frontmatter double-encoded, and the
-# import writes it back encoded once: other bytes, the same card.
-subtest 'a legacy-encoded board: the rewritten encoding is no other content' => sub {
+# view holds it encoded once: other bytes, the same card. The import leaves
+# such a ref as it is (k499); `karr repair` is what migrates a legacy board.
+subtest 'a legacy-encoded board: another encoding is no other content' => sub {
     my $repo = File::Temp::tempdir( CLEANUP => 1 );
     system( 'git', 'init', '-q', $repo );
     system( 'git', '-C', $repo, 'config', 'user.email', 'a@karr.test' );
@@ -228,9 +229,13 @@ subtest 'a legacy-encoded board: the rewritten encoding is no other content' => 
     my $s    = { clone => $repo };
     is run( $s, 'materialize', "$view" )->{exit}, 0, 'it materializes';
     my $was = $git->read_ref('refs/karr/tasks/1/data');
-    my $r   = run( $s, 'import', "$view", '--yes' );
+    ( my $in_view = card_file( $view, 1 )->slurp_utf8 ) =~ s/\n\z//;
+    isnt $in_view, $was, 'the view holds other bytes than the ref';
+    my $r = run( $s, 'import', "$view", '--yes' );
     is $r->{exit}, 0, 'and imports back' or diag $r->{stderr};
-    isnt git_at($repo)->read_ref('refs/karr/tasks/1/data'), $was, 'the ref holds other bytes';
+    is git_at($repo)->read_ref('refs/karr/tasks/1/data'), $was, 'the ref is left as it is';
+    ok git_at($repo)->board_is_legacy_encoded, 'and the board is still a legacy one';
+    is git_at($repo)->load_task_ref(1)->title, $title, 'that reads right';
     is_deeply stderr_lines($r), ["Imported 1 task(s) from $view into refs/karr/*"],
         'and no card is named';
     is_deeply import_entries( log_of($s) ), [], 'nor logged';
@@ -249,11 +254,15 @@ subtest 'a ref that holds no readable card counts as replaced' => sub {
 };
 
 # The answer comes from the write itself: a card another process of this clone
-# changes between the read and the write is the card that write replaces.
+# writes between the read and the write is the card that write replaces. The
+# view adds card 1 here -- a card the board holds unchanged is not written at
+# all (k499) -- and another writer puts a card 1 of its own there first.
 subtest 'a card changed between the read and the write is named as replaced' => sub {
     my $s    = new_scene( seed => 1 );
     my $view = view_of($s);
     my $git  = git_at( $s->{clone} );
+    my $card = $git->load_task_ref(1);
+    $git->delete_ref('refs/karr/tasks/1/data');
 
     my $write = \&App::karr::Git::save_task_ref_cas;
     my $calls = 0;
@@ -261,9 +270,8 @@ subtest 'a card changed between the read and the write is named as replaced' => 
     local *App::karr::Git::save_task_ref_cas = sub {
         my ( $self, $task ) = @_;
         if ( !$calls++ ) {
-            my $other = $self->load_task_ref( $task->id );
-            $other->title('written in between');
-            $self->save_task_ref($other);
+            $card->title('written in between');
+            $self->save_task_ref($card);
         }
         return $write->(@_);
     };

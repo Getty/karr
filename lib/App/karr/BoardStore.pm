@@ -276,11 +276,26 @@ sub save_config {
     # an already-effective config with the defaults is a no-op.
     App::karr::Config->validate(
         App::karr::Config->effective_config($effective) );
-    my $defaults = App::karr::Config->default_config;
-    my $overrides = _diff_hashes( $defaults, $effective );
-    $overrides->{version} = $effective->{version} // 1;
+    my $overrides = _config_overrides($effective);
     delete $self->{_effective_config};  # invalidate cache
     return $self->git->write_config_ref($overrides);
+}
+
+# Whether refs/karr/config already says what save_config would store for
+# $effective, so that a write would only be another commit with the same
+# content (k499). Validates like save_config does: a config that is no board
+# config is refused whether or not it would have been written.
+sub _holds_config {
+    my ( $self, $effective ) = @_;
+    App::karr::Config->validate(
+        App::karr::Config->effective_config($effective) );
+    return 0 unless $self->board_exists;
+    # Both with their booleans in the one form a view has them in: the view
+    # says `enabled: false` where `karr disable` stored `enabled: 0`, and that
+    # is the same config.
+    return _same_value(
+        map { App::karr::Config->file_view_config( _config_overrides($_) ) }
+            $effective, $self->load_config_overrides );
 }
 
 =method save_config
@@ -718,8 +733,10 @@ sub _materialized_cards {
 }
 
 sub serialize_from {
-    my ( $self, $board_dir ) = @_;
+    my ( $self, $board_dir, $took ) = @_;
     $board_dir = path($board_dir);
+    $took //= {};
+    $took->{$_} //= [] for qw( deleted replaced );
 
     # Whether this import is the board's birth or a write into one that was
     # already here. Asked before anything below writes a ref, since every write
@@ -807,9 +824,11 @@ sub serialize_from {
         # key its Go schema does not know, so a replace silently un-did
         # `karr disable` and recorded kanban-md's migrated defaults as
         # deliberate per-board overrides.
-        $self->save_config(
-            App::karr::Config->reconcile_view_config(
-                $self->load_config_overrides, $config ) );
+        my $reconciled = App::karr::Config->reconcile_view_config(
+            $self->load_config_overrides, $config );
+        # A config the ref already holds is left as it is: no second commit
+        # that says the same (k499).
+        $self->save_config($reconciled) unless $self->_holds_config($reconciled);
     }
     elsif ( !$self->board_exists ) {
         # Import is a bootstrap path (#30), so it has to leave a board karr
@@ -824,15 +843,22 @@ sub serialize_from {
     # (k419): the pull in front of an import turns "replace my view" into
     # "replace what other clones published since", and a card count says
     # nothing about which cards that was.
-    my ( %seen, @replaced, @deleted );
-    for my $task (@tasks) {
-        push @replaced, $task->id + 0 if $self->_write_view_card($task);
+    #
+    # Filled as it happens, into the caller's own hash when one is handed in:
+    # an import that dies further down has still taken these, and the caller
+    # is the one who can say so (k499).
+    my ( $replaced, $deleted ) = @$took{qw( replaced deleted )};
+    my %seen;
+    # In the order of their ids, so that both lists are in ascending order at
+    # every moment and not only at the end.
+    for my $task ( sort { $a->id <=> $b->id } @tasks ) {
+        push @$replaced, $task->id + 0 if $self->_write_view_card($task);
         $seen{ $task->id } = 1;
     }
 
     for my $id ( $self->git->list_task_refs ) {
         next if $seen{$id};
-        push @deleted, $id + 0 if $self->delete_task($id);
+        push @$deleted, $id + 0 if $self->delete_task($id);
     }
 
     # Bootstrap fix (#30): import does not require a pre-existing board, so on a
@@ -876,15 +902,13 @@ sub serialize_from {
     # above: an existing board keeps the id it has.
     $self->ensure_board_id;
 
-    return {
-        deleted  => \@deleted,
-        replaced => [ sort { $a <=> $b } @replaced ],
-    };
+    return $took;
 }
 
 # One card of the view onto its ref, verbatim -- the restore/import path keeps
 # the original `updated` stamp, also when it writes over a card that is there
-# -- and whether that replaced a card that read differently.
+# -- and whether that replaced a card that read differently. A ref that holds
+# the same card already is not written (k499).
 #
 # Read and written under one compare-and-swap, so that the answer is about the
 # card this write replaced and not about one read a moment earlier.
@@ -896,10 +920,12 @@ sub _write_view_card {
     return $git->retry_contended( 'ref ' . $ref, sub {
         my ( $oid, $was ) = $git->read_ref_with_oid($ref);
         # A ref with nothing in it is no card to any reader (find_task).
-        my $replaced = defined $oid && length $was
-            && $self->_card_differs( $id, $was, $task ) ? 1 : 0;
+        my $held = defined $oid && length $was ? 1 : 0;
+        # The same card is left as it is, whatever bytes it is written in:
+        # nothing to replace, and no stamp only the view carries to store.
+        return 0 if $held && !$self->_card_differs( $id, $was, $task );
         return () unless $git->save_task_ref_cas( $task, $oid );
-        return $replaced;
+        return $held;
     } );
 }
 
@@ -939,22 +965,30 @@ sub _card_differs {
 
 =method serialize_from
 
-Reads a file view at C<$board_dir> back into C<refs/karr/*>: task refs are
-replaced by the cards, refs the view does not mention are pruned, and the id
-counter is moved up to whichever is higher, the highest imported id plus one or
-the view's own C<next_id>. It is never moved down -- an id another tool has
-already handed out must not be handed out again (ticket #90).
+Reads a file view at C<$board_dir> back into C<refs/karr/*>: a card the view
+holds is written to its task ref unless the ref already holds that card, refs
+the view does not mention are pruned, and the id counter is moved up to
+whichever is higher, the highest imported id plus one or the view's own
+C<next_id>. It is never moved down -- an id another tool has already handed
+out must not be handed out again (ticket #90).
 
 The config is reconciled rather than replaced. Tasks are the whole truth of the
 file view; its F<config.yml> is not, because anything that loads the view may
 rewrite it into a schema of its own. So the view speaks only for the keys it
 carries and karr models, and C<refs/karr/config> keeps the rest -- see
-L<App::karr::Config/reconcile_view_config>.
+L<App::karr::Config/reconcile_view_config>. A reconciled config that
+C<refs/karr/config> already holds is not written again.
 
-All or nothing. Every card is parsed before the first ref is written, so a
-malformed file aborts the whole import -- listing each rejected file and its
-reason -- with the board left exactly as it was (ticket #70). Refusing an empty
-view is the caller's job; see L<App::karr::Cmd::Import>.
+What is the same is left as it is: importing the view L</materialize_to> just
+wrote changes no ref.
+
+Every card is parsed and the config is checked before the first ref is written,
+so a malformed file or a config that is no board config aborts the whole import
+-- listing each rejected file and its reason -- with the board left exactly as
+it was (ticket #70). Refusing an empty view is the caller's job; see
+L<App::karr::Cmd::Import>. The writes after that are no transaction: one that
+fails -- a ref that cannot be written or removed -- stops the import with the
+refs before it changed. See C<$took> below for what the caller is left with.
 
 Importing into a repository that held nothing under C<refs/karr/> also creates
 the board: it writes a config when the view has none, seeds the counter, stamps
@@ -981,14 +1015,24 @@ round it is one: a view without a stamp the stored card carries puts the time
 of the import in its place. An C<id> is the same id with quotes around it and
 without, as long as the stored frontmatter names the id of its ref; one that
 names another id or none (L<App::karr::Task/frontmatter_id>) differs from the
-view's. Every card of the view is written to its ref, named or not, so the ref
-holds the view's document afterwards, its stamps included. A ref that held no
-readable card counts as replaced. A card the board did not hold, and one
-written over with the same content, is in neither list. Each card is read and
+view's. A card that is the same by this comparison is not written: its ref
+keeps the document and the commit it had, so a card of another tool keeps its
+own bytes and gets none of the stamps the view carries for it. A ref that held
+no readable card counts as replaced. A card the board did not hold is written
+and is in neither list, and so is one left as it was. Each card is read and
 written under one compare-and-swap, so the answer is about the card that write
 replaced. Nothing is logged here: the activity log is the caller's.
 
     my $took = $store->serialize_from( $view_dir );
+
+A hash reference handed in as the second argument is the one filled and
+returned. Both lists are there from the start and grow as each ref is removed
+or written over, so a caller that catches the exception of an import that
+stopped half way reads from it what was taken until then:
+
+    my %took;
+    eval { $store->serialize_from( $view_dir, \%took ); 1 }
+        or warn "stopped after deleting @{ $took{deleted} }\n";
 
 =cut
 
@@ -1044,6 +1088,15 @@ on the way through (#47). See L<App::karr::Git/replace_board_refs>.
     $store->restore_snapshot( $snapshot );
 
 =cut
+
+# What refs/karr/config stores for a config: the sparse overrides plus the
+# schema version.
+sub _config_overrides {
+    my ($effective) = @_;
+    my $overrides = _diff_hashes( App::karr::Config->default_config, $effective );
+    $overrides->{version} = $effective->{version} // 1;
+    return $overrides;
+}
 
 sub _diff_hashes {
     my ( $defaults, $effective ) = @_;

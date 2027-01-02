@@ -39,8 +39,8 @@
 
     - `karr pick` logs the claim when it is run again after a lost race.
 
-    - `karr import` names the cards it deleted and the cards it replaced
-      with different content, and logs each of them.
+    - `karr import` leaves a card the board already holds untouched, and names
+      and logs the cards it deleted or replaced with different content.
 
     - A card whose frontmatter id differs from its ref is addressed by its
       ref and named on STDERR.

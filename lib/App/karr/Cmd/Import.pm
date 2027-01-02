@@ -9,7 +9,7 @@ use MooX::Options (
 );
 use App::karr::Role::BoardAccess;
 use App::karr::Role::Output;
-use App::karr::Error qw( command_hint );
+use App::karr::Error qw( clean_error command_hint );
 use Path::Tiny qw( path );
 
 with 'App::karr::Role::BoardAccess', 'App::karr::Role::Output';
@@ -26,13 +26,15 @@ Reads the file view in C<DIR> -- a F<config.yml> plus a F<tasks/> directory of
 Markdown cards, as written by C<karr materialize> or by kanban-md tooling --
 back into the canonical C<refs/karr/*> board. C<DIR> is required and relative
 to the current directory; C<--dir> names the board's repository and does not
-change what C<DIR> means. Original task timestamps are preserved verbatim, so
-importing an unchanged view is a no-op on the C<updated> field.
+change what C<DIR> means. Original task timestamps are preserved verbatim, and
+a card the board already holds as the view has it is left as it is: importing
+an unchanged view changes no ref and has nothing to push.
 
-This is the destructive inverse of C<karr materialize>: task refs are replaced
-by the file view, and task refs with no matching file are deleted. It therefore
-requires an explicit C<--yes> acknowledgement, and, because it mutates refs, it
-pulls before and pushes after like the other writing commands.
+This is the destructive inverse of C<karr materialize>: a card that differs
+from the file view is replaced by it, and task refs with no matching file are
+deleted. It therefore requires an explicit C<--yes> acknowledgement, and,
+because it mutates refs, it pulls before and pushes after like the other
+writing commands.
 
 The config is the one thing it does not replace. A F<config.yml> that has been
 through another tool is not the whole board config any more -- kanban-md
@@ -51,8 +53,9 @@ Two things it will not do. A missing or empty F<tasks/> is refused rather than
 read as "delete every task" -- deleting the whole board is what C<karr delete> is for.
 Every card is parsed and its ID checked before any ref is written. A malformed
 file, an ID that is not a canonical positive decimal integer, or duplicate IDs
-aborts the import, naming the offending files without changing refs. This
-preflight guarantee does not make later ref writes a transaction.
+aborts the import, naming the offending files without changing refs, and so
+does a F<config.yml> that is no board config. This preflight guarantee does
+not make later ref writes a transaction: see L</AN IMPORT THAT STOPS HALF WAY>.
 
 =head1 DELETED AND REPLACED CARDS
 
@@ -70,19 +73,46 @@ C<Deleted> lists the cards whose refs were removed because the view does not
 hold them. C<Replaced with different content> lists the cards written over a
 card that read differently. Both are the answer of the write itself
 (L<App::karr::BoardStore/serialize_from>). A card that is the same on the
-board and in the view is not listed, whatever bytes its ref held before -- a
-view written by C<karr materialize> and imported unchanged names no card --
-and neither is a card the view adds. A card on the board that carries no
-C<created> or no C<updated> is read with the current time for it, and
-C<karr materialize> writes that time into the view: the import stores it with
-the card and does not name the card for it. A ref that held no readable card
-counts as replaced.
+board and in the view is not listed and not written, whatever bytes its ref
+holds -- a view written by C<karr materialize> and imported unchanged names no
+card and changes none -- and a card the view adds is written and not listed.
+A card on the board that carries no C<created> or no C<updated> is read with
+the current time for it, and C<karr materialize> writes that time into the
+view: that is no difference, and the card on the board stays without the
+stamp. A ref that held no readable card counts as replaced.
 
 Under C<--json> the payload on STDOUT stays the array of imported cards, and
 the two lines go to STDERR as they are: an array has no key for them.
 
-They are said after the push, like the count. An import whose push fails says
-neither; where the push took the import back, nothing was deleted or replaced.
+They are said when the push has decided, like the count. Where the push fails
+and the import stays in this clone, the count says so, the two lines follow as
+they are, and the push failure comes last:
+
+    Imported 1 task(s) from ../board into refs/karr/* (saved in this clone, not on the remote)
+    Deleted: task 2, task 5
+    Replaced with different content: task 1
+    Push failed after 3 attempts: ...
+
+C<karr sync> publishes it later. Where the push took the import back, nothing
+was deleted or replaced, and the push failure is all that is said.
+
+=head1 AN IMPORT THAT STOPS HALF WAY
+
+The view is checked as a whole before the first ref is written, so a card that
+cannot be read, a bad or duplicate ID and a F<config.yml> that is no board
+config stop the import with nothing changed. A ref that cannot be written or
+removed is only found out when its turn comes -- a lock another process left
+behind, a board too many writers are on at once, a full disk -- and the cards
+in front of it are deleted or replaced by then. The import then names those,
+with the same two lines and without a count, and logs them, before it ends
+with the error:
+
+    Deleted: task 4
+    Replaced with different content: task 1
+    karr: gave up updating ref refs/karr/tasks/5/data ...
+
+What it changed until then stays changed and is pushed like any change of a
+command that failed; the log entries go out with it.
 
 =head1 ACTIVITY LOG
 
@@ -94,7 +124,8 @@ that imported:
     2027-01-02T10:00:00Z  agent-a         edit       task#1 import
 
 The entries are written before the push and go out with it, so C<karr log> in
-every other clone shows them after its next sync. Cards the import left as
+every other clone shows them after its next sync -- also those of an import
+that stopped half way (L</AN IMPORT THAT STOPS HALF WAY>). Cards the import left as
 they were, and cards it added, are not logged. The actions are the two the
 log already knows for what happened to the card (L<App::karr::ActivityLog/ACTIONS>);
 C<karr log --action delete> and C<--action edit> find them.
@@ -174,29 +205,60 @@ sub execute {
 
   # Writing command: pull before, push after, with SyncGuard insurance.
   $self->sync_before;
-  my $took = $store->serialize_from( $board_dir->stringify );
+
+  # Filled by serialize_from as it goes, so that an import that stops half way
+  # still knows what it took until then (k499): those refs are changed in this
+  # clone and go out with the next push, the insurance push of this very
+  # command included, and nothing but this command can say which cards they
+  # were.
+  my %took = ( deleted => [], replaced => [] );
+  my @failed;
+  eval { $store->serialize_from( $board_dir->stringify, \%took ); 1 }
+    or push @failed, $@;
+
   # Before the push, so that the entries go out with the cards they are about,
-  # and are taken back with them when the push takes the import back.
-  $self->_log_taken($took);
-  $self->sync_after;
+  # and are taken back with them when the push takes the import back. Also for
+  # an import that stopped: what it took until then is taken.
+  eval { $self->_log_taken( \%took ); 1 }
+    or push @failed, $@;
 
-  my @tasks = $store->load_tasks;
-
-  # Said after the push, like the count: an import that was taken back has
-  # deleted and replaced nothing.
-  my @taken = $self->_taken_lines($took);
-
-  # The imported set is a task collection (like `list`), so --json always emits
-  # an array -- never a bare object for a one-task board. An array has no key
-  # for what the import took off the board, so that goes to STDERR here too.
-  if ( $self->json ) {
-    $self->print_json([ map { $_->to_json_hash } @tasks ]);
-    print STDERR @taken;
-    return;
+  if (@failed) {
+    print STDERR $self->_taken_lines( \%took );
+    # The command ends with the failure that came first; where the log could
+    # not be written either, that is said in its own words, in front.
+    my $died = shift @failed;
+    print STDERR clean_error($_), "\n" for @failed;
+    die $died;
   }
 
-  printf STDERR "Imported %d task(s) from %s into refs/karr/*\n", scalar @tasks, $board_dir;
-  print STDERR @taken;
+  # An import that left every ref as it was has nothing of its own a failed
+  # push could leave behind in this clone.
+  my $wrote = scalar( () = $self->git->journal_refs );
+
+  # Said when the push has decided, like the count: an import that was taken
+  # back has deleted and replaced nothing and is not reported at all, one whose
+  # push merely failed is reported with what that means for it (k499).
+  $self->sync_after_and_report( sub {
+    my ($note) = @_;
+    $note = '' unless $wrote;
+
+    my @tasks = $store->load_tasks;
+    my @taken = $self->_taken_lines( \%took );
+
+    # The imported set is a task collection (like `list`), so --json always
+    # emits an array -- never a bare object for a one-task board. An array has
+    # no key for what the import took off the board, so that goes to STDERR
+    # here too.
+    if ( $self->json ) {
+      $self->print_json([ map { $_->to_json_hash } @tasks ]);
+      print STDERR @taken;
+      return;
+    }
+
+    printf STDERR "Imported %d task(s) from %s into refs/karr/*%s\n",
+      scalar @tasks, $board_dir, $note;
+    print STDERR @taken;
+  } );
 }
 
 # The pull in front of an import makes the view stand against what other clones

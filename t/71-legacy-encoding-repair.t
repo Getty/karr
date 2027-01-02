@@ -354,12 +354,19 @@ subtest 'init and import stamp only a board they create themselves' => sub {
     'and stamps the board it just created' );
   is( $born->load_task_ref(1)->title, $TITLE, 'with the card intact' );
 
-  # But not on a board that was already there. Import replaces the task refs and
-  # leaves everything else alone -- the activity log above all -- so on a 0.402
-  # board the marker would declare double-encoded payloads clean and turn off
-  # the read repair that is the only reason they still read right (#132).
+  # But not on a board that was already there. Import replaces the task refs
+  # that differ from the view and leaves everything else alone -- the activity
+  # log above all -- so on a 0.402 board the marker would declare double-encoded
+  # payloads clean and turn off the read repair that is the only reason they
+  # still read right (#132). The view says something else about card 1 here: a
+  # card the board holds as the view has it is not written at all (k499), and
+  # then the import would have written into nothing.
   my ( $legacy_repo, $legacy_git ) = _legacy_board();
   is( _run_karr( $legacy_repo, 'materialize', '.' )->{exit}, 0, 'legacy board materializes' );
+  my ($card) = grep { m{/0*1-[^/]*\z} } glob("$legacy_repo/tasks/*.md");
+  open my $fh, '>>', $card or die "append to $card: $!";
+  print {$fh} "\nthe view says more\n";
+  close $fh or die "close $card: $!";
   is( _run_karr( $legacy_repo, 'import', '.', '--yes' )->{exit}, 0, 'and imports back' );
 
   my $after = App::karr::Git->new( dir => $legacy_repo );
