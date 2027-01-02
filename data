@@ -1,0 +1,28 @@
+---
+class: standard
+created: 2027-01-02T17:05:21Z
+id: 547
+priority: medium
+status: todo
+tags:
+- sync
+- push
+- foundation
+- stability-0.701
+title: A board push that lands lifts the record a hub push without an answer left
+updated: 2027-01-02T17:05:21Z
+---
+
+Found and measured by the foundation worker while building k545 (at 3db0281); the other direction of k537 and k545, in the ref lane.
+
+Scene: karr-foundation ask lands on the remote and loses its reply. The record is right: karr.lastPushAnswered=no, "changes that may not be on the remote 'origin': karr-foundation/questions". Then karr edit 1 -a "a note" lands. All karr.lastPush* keys are gone, and karr edit and every karr list after it say
+
+    karr: changes still not on the remote 'origin': karr-foundation/questions. Run 'karr sync' to publish them.
+
+The question is on the remote (checked). A doubt has become a false certainty.
+
+Where: Role/SyncLifecycle.pm, _push_landed (around line 586) calls note_push_landed( sent => $sent ) without part. The same call without part, read and not measured: SyncGuard.pm (around line 259) and the auto-block in Foundation.pm (around line 3297).
+
+Wanted: a push that lands lifts the record only when nothing this clone publishes is left unpublished -- what part => 1 already means (k537). Whether that becomes the rule for every caller or stays an option is for the worker to say; a board push that carried everything and leaves nothing open lifts the record as today.
+
+Done when: a red test first (the scene above; also a rejected hub push followed by a board push that lands), the lasting warning keeps "may not be on the remote" until a push that carries the hub refs lands, and the tests of k529, k537 and k545 stay green.
