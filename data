@@ -1,0 +1,36 @@
+---
+class: standard
+completed: 2027-01-02T16:54:47Z
+created: 2027-01-02T16:17:14Z
+id: 539
+priority: medium
+started: 2027-01-02T16:54:47Z
+status: done
+tags:
+- sync
+- push
+- stability-0.701
+title: A pre-push hook that prints to stdout keeps 'may or may not be on the remote'
+  although nothing was sent
+updated: 2027-01-02T16:54:47Z
+---
+
+Measured by the coordinator's review of 8062306 (follow-up to k529).
+
+A local pre-push hook that refuses the push and writes anything to stdout (an echo is enough) keeps the cautious wording "may or may not be on the remote", although nothing was sent. git passes the hook's stdout through, and karr takes any output on stdout as "perhaps sent" (lib/App/karr/Git.pm, _push_was_not_sent: "return undef if out =~ /\S/").
+
+The safe direction -- nothing false is said -- but the common hook that prints a message loses the sharp line k529 gave back.
+
+Wanted: "nothing was sent" looks for porcelain lines only (a "To ..." line, or a flag followed by a tab), not for any output.
+
+Done when: a red test first (pre-push hook that echoes to stdout and exits 1: "not on the remote"), the fix, and t/529 keeps its claims.
+
+Built (ref worker), reviewed by the main session, with the release manager for the commit.
+
+Rule: on the stdout of a git push that exits 1 only lines of git's porcelain shape count as "git talked to a remote" -- "To <url>" or a flag and a tab. Whatever else a pre-push hook printed before it refused no longer turns a push that was never sent into "may or may not be on the remote". One hunk in Git.pm (_push_was_not_sent), new t/539-pre-push-hook-stdout.t (3 subtests: edit, set-refs through the git CLI, unit).
+
+Red before (against b4b9e93): 3 of 3 subtests (6 of 12, 2 of 5, 3 of 11 assertions). Green after with the neighbours: 10 files / 85 tests, no skips. No assertion replaced.
+
+Measured with git 2.47.3: "Done" is printed only after the lines of a URL that took the push, whose block opens with "To"; alone it does not count. A hook that prints a line of git's shape is read as git and keeps the cautious wording (pinned in the unit). The worker's choice: "Done" alone counts as not sent. Not tested: a remote-helper URL (not judged, as before), two push URLs with a talking hook end to end, other git versions.
+
+2027-01-02 16:54 Committed as 388d164 (index: 6 files / 56 tests PASS, podcheck OK 78 files).
