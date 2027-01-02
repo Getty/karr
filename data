@@ -1,0 +1,38 @@
+---
+block_reason: 'Decision needed (one word): what does karr do about a remote with several
+  push URLs? SUPPORT = a mirror per push URL, every URL is brought up to date (ref
+  layout under refs/karr-remote/ changes); WARN = karr says on a push that it tracks
+  the fetch URL only and what the other URLs may lack (new output); DOC = a documented
+  limit, nothing else changes. Recommendation: DOC for the stability release, WARN
+  after it.'
+blocked: true
+class: standard
+created: 2027-01-02T15:06:54Z
+id: 530
+priority: low
+status: todo
+tags:
+- push
+- sync
+- decision
+- stability
+title: 'A remote with several push URLs: karr tracks one of them'
+updated: 2027-01-02T16:45:53Z
+---
+
+Found while building k526 (measured with git 2.47.3, libgit2 1.9.8, scratch bare repos). k526 closed the card loss; what is left is that karr has one mirror and one idea of "the remote" per remote name, and a remote with several push URLs is several remotes for a push:
+
+1. A second push URL that refused stays behind for good: the pull moves the single mirror to the fetch URL's state, the next sync says "Done", and the other URL never gets the card.
+2. A denial with two URLs (first read-only, second taking): the message names the wrong URL as denied, says "Nothing was changed" and takes the change back while the other URL holds the card and the advanced counter; the next karr sync probes only the last URL and lifts the read-only state.
+3. Both URLs refusing lists each ref twice ("rejected all 6 refs").
+4. Unguarded pushes (sync --push --force, custom refspecs) go native first and reach one push URL only: exit 0 with the other URL untouched.
+5. With several url entries and no pushurl, libgit2 fetches from the last, the git CLI from the first.
+6. push_url, probe_push_access and the push context know the last push URL only.
+
+No card is lost by any of these after k526. Fixing 1 properly needs a mirror per push URL, a change of the ref layout under refs/karr-remote/; 2 and 4 follow from the same decision.
+
+2027-01-02 15:27 Belongs to the answer: k533 (atomic push, second URL went its own way: create leaves three duplicates on the fetch URL and says nothing was published; edit gives the false 'Nothing this command wrote was published'). A DOC answer has to name that; k532, the non-atomic twin k526 made worse, is fixed before 0.701 either way.
+
+2027-01-02 16:25 After k532: the second push URL still never gets the card and the log once it refused them as stale, because the mirror follows the fetch URL. The atomic twin stays as measured on k533 (three duplicates, "published nothing").
+
+2027-01-02 16:45 From the coordinator review of b4b9e93, belonging to this question: (a) k544 -- a single push URL that is another repository than the fetch URL loses cards in the clone; the silent deletion is fixed there, what karr should do with such a setup (refuse, warn, mirror per URL) stays here. (b) Derived, not run: a hub with several push URLs where one takes the step claim and another calls the step ref stale reads as "claim not won", and the step can stay running. (c) Measured, no loss: two different repositories whose URLs read alike once the login is stripped (alice@h:r.git to fetch, bob@h:r.git to push) count as the fetch URL for "published"; the mirror does not get the card and it stays in the clone.
