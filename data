@@ -1,0 +1,37 @@
+---
+claimed_at: 2027-01-02T09:59:42Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T09:59:52Z
+created: 2027-01-02T07:32:01Z
+id: 441
+priority: medium
+started: 2027-01-02T09:59:52Z
+status: done
+tags:
+- foundation
+- concurrency
+- stability
+title: 'karr-foundation: releasing the board lock unlinks the lock file after dropping
+  the flock'
+updated: 2027-01-02T09:59:52Z
+---
+
+Found in the stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+_release_lock closes the descriptor (dropping the flock), reads the metadata and then removes the file (lib/App/karr/Foundation/State.pm:171-188). A tick that opens and flocks the file between the close and the remove holds a lock on an unlinked inode; the next tick creates a fresh file and locks that: two agents on one board. The window is small and widens under load.
+
+Done when: release no longer unlinks .karr.lock (the flock alone decides; a leftover file is already harmless, State.pm:65-118), or the unlink happens while the flock is still held and acquirers re-check the inode; a test with a second acquirer injected into the window pins it. Whatever reads the lock file for display copes with a file that persists.
+
+2027-01-02 09:58 Fix in lib/App/karr/Foundation/State.pm only, the variant without a visible change: the lock file is still removed on release.
+- Release (_release_lock and the stop handler's _force_release_lock, now both through one private _remove_held_lock): read the recorded pid, remove the file, then close the handle -- the flock is held until the file has lost its name. The file is removed only when the path still names the file the handle is on (device + inode) and the recorded pid is ours (the pid check is unchanged).
+- Acquire: after the flock, _lock_fh_at_path compares stat on the handle with stat on the path. Not the same file (it was opened before a release and flocked after it): close and try again on the file that is there now, 5 rounds, then 0 -- the existing answer for a locked board.
+- MSWin32: order as before (close, read, remove) and no inode re-check (fstat/stat do not report comparable numbers on every perl there, k386). Not run on Windows.
+- New test t/441-foundation-lock-unlink-window.t: 11 subtests. Against the State.pm of 871947d 8 of them fail (B and C both hold the board; B holds a file without a name; the cross-process loop shows clashes), 3 pass (pins of what stays: file gone after release, unflocked leftover is nobody's lock). With the fix 11/11.
+- Targeted runs green, no skips: t/441 (11), t/30-foundation (20), t/31-foundation-drain (51), t/33-foundation-run (20), t/122 (6), t/186 (16), t/188 (41), t/202 (43), t/334 (14), t/352 (1), t/440 (5), t/484 (5). Full suite not run (reviewer).
+- t/186-foundation-concurrency.t: one header comment that described the old release order corrected, no code change.
+Drift, not fixed: _lock_held probes with LOCK_EX|LOCK_NB, so a --status or another tick's pre-check that looks at the very moment a tick acquires makes that tick answer "lock contended" although nobody holds the board, and can leave an unflocked (harmless) lock file behind. A skipped tick, never two agents. Also seen at the old code under contention: the release could die in Path::Tiny remove ("Error unlink ... No such file or directory") when two releases raced; with the removal under the flock only the holder removes.
+
+Ready for review. Changed: lib/App/karr/Foundation/State.pm, t/186-foundation-concurrency.t (comment only); new: t/441-foundation-lock-unlink-window.t (must be staged). Check: prove -l t/441-foundation-lock-unlink-window.t (11 subtests, green; 8 red against the previous State.pm). Not run: the full suite, and nothing on MSWin32 (order there unchanged by a guard). No commit made, Changes untouched.
+
+2027-01-02 09:59 Committed as 0d822a1 on branch worktree-stabilitaet-2027-01-02 (not yet on main). Seen, not changed: _lock_held probes with LOCK_EX|LOCK_NB, so a --status or another tick's pre-check at the moment a tick acquires makes that tick answer 'lock contended' with nobody holding the board -- a skipped tick, never two agents.
