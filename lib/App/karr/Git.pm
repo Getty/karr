@@ -2878,6 +2878,10 @@ L<App::karr::Error/strip_userinfo>, which does it for every URL in a text.
 # changing anything. A repository on a local path does not: the dry run reads
 # it and is happy, and only the write that never comes would fail. There the
 # directories a push writes into are asked instead.
+#
+# git runs the clone's pre-push hook for a dry run as for a push, so it is
+# turned off (--no-verify), as for the lease question in _stale_leases: a hook
+# that refused would answer in the remote's place (k503).
 sub probe_push_access {
     my ( $self, $remote ) = @_;
     $remote //= 'origin';
@@ -2911,7 +2915,8 @@ sub probe_push_access {
 
     # Forced, so a ref the remote holds differently is no non-fast-forward
     # refusal standing in for the answer; a dry run sends nothing either way.
-    my $run = $self->_run_git( 'push', '--dry-run', '--porcelain', $remote, "+$ref:$ref" );
+    my $run = $self->_run_git(
+        'push', '--dry-run', '--no-verify', '--porcelain', $remote, "+$ref:$ref" );
     return undef if $run->{failure} eq 'start';
     return 1 if $run->{failure} eq '' && !( $run->{status} >> 8 ) && !( $run->{status} & 127 );
 
@@ -2939,7 +2944,8 @@ has no ref to ask about -- with L</push_failure> saying why where there is a
 reason.
 
 A remote on a real transport is asked with C<git push --dry-run>: https and ssh
-remotes check write access when the push connects. A repository on a local
+remotes check write access when the push connects. The clone's C<pre-push> hook
+does not run for this question; it runs for every real push. A repository on a local
 path checks nothing until it is written, so there the repository's own
 directories are asked whether this user can write them.
 C<karr sync> uses this in a clone that learned it cannot write

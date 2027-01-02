@@ -25,6 +25,9 @@
     - A push the remote could not commit (a leftover ref lock) is reported
       with the remote's message and stays in the clone.
 
+    - karr's own questions to the remote (lease check, push-access probe) run
+      without the local pre-push hook; the hook runs once per real push.
+
     - A pull that meets a ref file left empty or cut short stops and names it;
       nothing is reconciled or pushed.
 
