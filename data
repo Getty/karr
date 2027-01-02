@@ -1,0 +1,20 @@
+---
+class: standard
+created: 2027-01-02T11:26:13Z
+id: 510
+priority: low
+status: todo
+tags:
+- foundation
+- status
+- stability
+title: karr-foundation --status shows an agent as failing for as long as no board
+  has work for it
+updated: 2027-01-02T11:26:13Z
+---
+
+Hint from the hub review of k442 (stability round 2027-01-02).
+
+Since k442 only a run of the agent ends an outage. With no work anywhere the probe is never spent, so the agent stays shown as failing although nothing has been tried since. Correct by the card, but the line can mislead.
+
+Done when: it is shown what the display says in that state (since when, whether it says that the next run decides). If words are missing and can be added to the existing line without changing its format for a reader that parses it, add them; if that needs a format change, block this card with a one-word question instead.
