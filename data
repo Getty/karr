@@ -1,0 +1,21 @@
+---
+class: standard
+created: 2027-01-02T07:25:56Z
+id: 424
+priority: medium
+status: todo
+tags:
+- sync
+- messages
+- stability
+title: sync and the lasting warning stay silent when there is no remote named origin
+updated: 2027-01-02T07:25:56Z
+---
+
+Found in the stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+Without a remote called origin every pull and push returns success without doing anything (lib/App/karr/Git.pm:3236-3239, 3789, 4613, 4639), the lasting warning has nothing to say (lib/App/karr/CloneState.pm:675), and karr sync prints its progress lines and "Done." (lib/App/karr/Cmd/Sync.pm:187, 215, 254).
+
+Repro: a repository whose only remote is upstream. init, create "one" and sync all exit 0; sync prints "Pulling refs/karr/ from remote... Pushing refs/karr/ to remote... Done."; the remote holds no ref; no command warns. A fork-style checkout keeps a board nobody else ever sees, and every command says it worked.
+
+Done when: karr sync in a repository without origin says that nothing was pulled or pushed and, if other remotes exist, names them; a test pins it. A repository with no remote at all keeps working as a local board. Making the board remote configurable is a separate card.
