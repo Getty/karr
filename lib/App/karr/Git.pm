@@ -4324,7 +4324,7 @@ sub _unreadable_refs_error {
       . "does not delete a broken ref. If that is the case:\n";
     for my $entry (@$refs) {
         my ( $ref, undef, $mirror ) = @$entry;
-        $out .= "Delete the file .git/$ref"
+        $out .= 'Delete the file ' . $self->_ref_file($ref)
           . ( defined $mirror
               ? ", then put the last synced version back with 'git update-ref "
                 . "$ref $mirror'"
@@ -4332,6 +4332,26 @@ sub _unreadable_refs_error {
           . ".\n";
     }
     return $out . "Then run 'karr sync' again.\n";
+}
+
+# The loose file of $ref, as the user can open it. The refs named here are all
+# shared between work trees, so it is below the common git directory: the git
+# directory itself, except in a linked work tree, whose `commondir` file points
+# there. Relative to the work tree root when it lies inside and karr was not run
+# from further down; absolute otherwise.
+sub _ref_file {
+    my ( $self, $ref ) = @_;
+    my $dir     = path( $self->_repo->gitdir );
+    my $pointer = $dir->child('commondir');
+    if ( $pointer->is_file ) {
+        ( my $to = $pointer->slurp_raw ) =~ s/[\r\n]+\z//;
+        $dir = path($to)->is_absolute ? path($to) : $dir->child($to);
+    }
+    my $file = $dir->realpath->child( to_octets($ref) );
+    my $rel  = $self->_relative_to_root($file);
+    my $cwd  = $self->_relative_to_root( Path::Tiny->cwd );
+    $rel = undef if defined $cwd && $cwd ne '.';
+    return from_octets( $rel // $file->stringify );
 }
 
 # The invariant the whole reconciliation rests on: the mirror may only claim

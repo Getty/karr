@@ -245,6 +245,88 @@ for my $changed ( 0, 1 ) {
     };
 }
 
+# The advice has to name the file where it is. A linked worktree has a file for
+# .git and its refs in the clone's git directory; a bare repository and one
+# cloned with --separate-git-dir have no .git directory either.
+
+# The path the message tells to delete, as someone in $dir would open it.
+sub named_file {
+    my ( $r, $dir ) = @_;
+    my ($name) = $r->{stderr} =~ /^Delete the file (.+?)(?:, then put .*|\.)$/m;
+    return unless defined $name;
+    return ( $name, path($name)->absolute($dir) );
+}
+
+# Each layout returns where karr is run and the git directory holding the refs.
+my %LAYOUT = (
+    'an ordinary clone' => sub {
+        my ($s) = @_;
+        return ( $s->{clone}, "$s->{clone}/.git" );
+    },
+    'a subdirectory of the clone' => sub {
+        my ($s) = @_;
+        path("$s->{clone}/sub")->mkpath;
+        return ( "$s->{clone}/sub", "$s->{clone}/.git" );
+    },
+    'a linked worktree' => sub {
+        my ($s) = @_;
+        git_ok( $s->{clone}, qw( -c user.name=a -c user.email=a@karr.test
+            commit -q --allow-empty -m base ) );
+        git_ok( $s->{clone}, qw( worktree add -q --detach ), "$s->{work}/wt" );
+        return ( "$s->{work}/wt", "$s->{clone}/.git" );
+    },
+    'a bare repository' => sub {
+        my ($s) = @_;
+        return clone_as( $s, 'bare', '--bare' );
+    },
+    'a clone with a separate git directory' => sub {
+        my ($s) = @_;
+        return clone_as( $s, 'split', "--separate-git-dir=$s->{work}/split.git" );
+    },
+);
+
+sub clone_as {
+    my ( $s, $name, $option ) = @_;
+    my $dir = "$s->{work}/$name";
+    is system("git clone -q '$option' '$s->{origin}' '$dir' 2>/dev/null"), 0, "git clone $name";
+    git_ok( $dir, qw( config user.email c@karr.test ) );
+    git_ok( $dir, qw( config user.name agent-c ) );
+    is run( { clone => $dir }, 'sync' )->{exit}, 0, 'it has the board';
+    return ( $dir, $name eq 'bare' ? $dir : "$s->{work}/$name.git" );
+}
+
+my %NAMED = (
+    'an ordinary clone' => sub { qr/\A\.git\/\Q$_[0]\E\z/ },
+    'a bare repository' => sub { qr/\A\Q$_[0]\E\z/ },
+);
+
+for my $layout ( sort keys %LAYOUT ) {
+    for my $where (qw( mirror board )) {
+        subtest "$layout, $where ref: the named file is the damaged one" => sub {
+            my $s = scene();
+            my ( $dir, $gitdir ) = $LAYOUT{$layout}->($s);
+            my $file = path("$gitdir/$AT{$where}");
+            ok $file->is_file, "$AT{$where} is a loose ref file" or return;
+            $file->spew_raw(q{});
+
+            my $r = run( { clone => $dir }, qw( sync --pull ) );
+            is $r->{exit}, 1, 'refused';
+            my ( $name, $found ) = named_file( $r, $dir );
+            ok defined $name, 'a file is named' or return diag $r->{stderr};
+            ok -f "$found" && $found->realpath eq $file->realpath, 'and it is the damaged file'
+                or return diag $r->{stderr};
+            like $name, $NAMED{$layout}->( $AT{$where} ), 'relative to where karr ran'
+                if $NAMED{$layout};
+            diag $r->{stderr} if $ENV{KARR_TEST_DIAG};
+
+            $found->remove;
+            git_ok( $dir, 'update-ref', $AT{board}, $AT{mirror} ) if $where eq 'board';
+            my $again = run( { clone => $dir }, 'sync' );
+            is $again->{exit}, 0, 'and the advice ends it' or diag $again->{stderr};
+        };
+    }
+}
+
 # refs/karr-foundation/ is reconciled by the same plan.
 subtest 'a mirror ref of the fleet namespace' => sub {
     my $s    = scene();
