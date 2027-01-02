@@ -1,0 +1,39 @@
+---
+class: standard
+completed: 2027-01-02T12:40:06Z
+created: 2027-01-02T12:10:48Z
+id: 516
+priority: high
+started: 2027-01-02T12:40:06Z
+status: done
+tags:
+- foundation
+- chain
+- messages
+- stability
+title: 'karr-foundation: chain step details and run logs still carry file content
+  and absolute paths to the remote'
+updated: 2027-01-02T12:40:06Z
+---
+
+Filed first as k514 on 2027-01-02; that card was created and lost (k515). Commits, comments and the test file of this work name k514.
+
+What holds for this round: content of files karr-foundation read (values, parser text) and absolute paths of this machine do not go to refs/karr-foundation/* or into a pushed log. k512 did that for the broken-.karr reasons. Still open, found while building k512 and measured by the hub reviewer on a14cbff:
+
+Reaches the remote (a step detail):
+- lib/App/karr/Foundation/Agents.pm: "No agent named X is defined" quotes agent: of .karr;
+- a custom error_patterns entry of .karr: "the agent command failed: <pattern>" (Runner.pm -> Executor.pm);
+- an absolute path out of any exception in a ticket step: "Error unlink on <path>/.karr.lock" (Executor.pm, _run_ticket_step);
+- a value of the foundation config: "probe_every: cannot read <value> as a duration" (Agents.pm -> Executor.pm);
+- a shell step detail exit=-1: ... / cannot start the command: chdir <path> (k443) carries the absolute path of the repository or of the board log.
+Not on the list: mode: -- a ticket step does not read it; the value appeared on STDERR only.
+
+Rule rather than single cases: a stored detail carries a fixed reason; the full text of an exception stays on STDERR of the machine that ran the tick.
+
+Local only (STDERR), to be listed: the YAML loader puts an alias name into its message; Coordinator.pm, ChainStore.pm and Questions.pm print that text; the fleet config loader passes the whole YAML error through; a non-numeric cooldown_until in .karr.state makes perl warn with the value.
+
+Done when: a marker put into agent:, an error_patterns entry, a config value and a path component appears in no blob under refs/karr-foundation/* (test as in t/444); the local messages that repeat parser text are reduced to file and position; STDERR and --status on this machine keep what they have.
+
+Built, uncommitted, for review. A stored chain step detail is now a fixed reason; the text of an error goes to STDERR of the machine that ran the tick. Files: lib/App/karr/Error.pm (yaml_position), Foundation.pm, Foundation/{Executor,ChainStore,Questions,Coordinator}.pm, t/516 (new), t/443, t/120. Local parser messages (chain ref, question ref, assignment file, fleet config) give position only. Exemption: the step own repo field and the run log repo entry still carry the path the planner wrote. Red: t/516 fails 15 of 16 subtests on HEAD. Wide run: 31 files, 634 tests, no skips; 5 failures in t/419, t/71, t/499 from the concurrent k499 work (t/419 and t/71 pass on HEAD plus these files). Full suite not run.
+
+2027-01-02 12:39 Committed as cee18cb on worktree-stabilitaet-2027-01-02 (pre-commit run: 4 files, 96 tests, PASS). Full suite pending at the hub reviewer on the candidate.
