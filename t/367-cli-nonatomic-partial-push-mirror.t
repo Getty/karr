@@ -644,7 +644,7 @@ sub two_clones {
 
 sub race_in {
     my ($b) = @_;
-    return "cd '$b' && env -u KARR_TEST_RACE PERL5OPT=-MTestSandbox '$^X' -I'$LIB' '$BIN' edit 1 --title 'from b' >/dev/null";
+    return "unset KARR_TEST_RACE; cd '$b' && PERL5OPT=-MTestSandbox '$^X' -I'$LIB' '$BIN' edit 1 --title 'from b' >/dev/null";
 }
 
 sub title { App::karr::Git->new( dir => $_[0] )->load_task_ref(1)->title }

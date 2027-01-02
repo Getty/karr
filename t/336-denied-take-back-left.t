@@ -183,7 +183,7 @@ sub stale_scene {
 # Clone b edits card 1 right before a's push; a's own command is $argv.
 sub stale_run {
     my ( $s, $refs, @argv ) = @_;
-    local $ENV{KARR_TEST_RACE} = "cd '$s->{work}/b' && env -u KARR_TEST_RACE PERL5OPT=-MTestSandbox '$^X' -I'$LIB' '$BIN' edit 1 --title 'from b' >/dev/null";
+    local $ENV{KARR_TEST_RACE} = "unset KARR_TEST_RACE; cd '$s->{work}/b' && PERL5OPT=-MTestSandbox '$^X' -I'$LIB' '$BIN' edit 1 --title 'from b' >/dev/null";
     return with_second_writer( $refs, sub { run_subproc( $s, @argv ) }, opt => '-MRaceBeforePush' );
 }
 
