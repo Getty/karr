@@ -1,0 +1,39 @@
+---
+claimed_at: 2027-01-02T08:04:38Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T08:04:49Z
+created: 2027-01-02T07:24:37Z
+id: 418
+priority: high
+started: 2027-01-02T08:04:49Z
+status: done
+tags:
+- push
+- locale
+- stability
+title: Translated git and libgit2 messages defeat the push classification
+updated: 2027-01-02T08:04:49Z
+---
+
+Found in the stability round 2027-01-02, reproduced under LC_ALL=de_DE.UTF-8; the same scenes under LC_ALL=C give the right answer (lines at 8c17d39).
+
+_run_git (lib/App/karr/Git.pm:5009-5090) is the only spawn site for git and pins only GIT_TERMINAL_PROMPT (5027). Nothing in lib/ or bin/ sets LC_ALL, LC_MESSAGES or LANGUAGE. The rules that class a push failure match English text (Git.pm:2294-2306, 2453-2488, 2549-2566, 3567, 3635-3663). The native route is hit as well: libgit2 puts strerror text into its messages and that follows the process locale.
+
+Repro:
+- remote refs/ unwritable, CLI: read as stale, create runs three times and burns ids 2 to 4. Under C: denied.
+- remote objects/ unwritable, CLI: "Push rejected by the remote ... unpacker error". Under C: denied.
+- remote refs/ unwritable, native: "...next-id.lock': Keine Berechtigung", rejected. Under C: denied.
+- receive.advertiseAtomic=false: "Schwerwiegend: die Gegenseite unterstuetzt keinen atomaren Versand", "Push failed after 3 attempts". Under C: "Created task 1". Against such a server the board cannot be published at all in a non-English locale.
+
+Done when: every git child runs with the message locale pinned, the native route produces the same text regardless of the caller's locale, and the scenes above give the same class and exit code under de_DE.UTF-8 as under C (test skips where the locale is not installed).
+
+2027-01-02 07:44 Test-suite side of the same cause (run under LC_ALL=de_DE.UTF-8 LANGUAGE=de in the analysis): t/330 fails 16 of 28, t/367 many subtests, t/337 tests 91-93 of 153 (CLI and native rows). Acceptance for this card: those three files pass under that locale, native subtests included.
+
+2027-01-02 08:02 Fixed in lib/App/karr/Git.pm, new test t/418-message-locale.t (untracked, to be staged by the committer). CLI side: _run_git starts every git child with LC_ALL=C and without LANGUAGE (LC_ALL because nothing overrides it and an ssh forwarding LC_* passes it to the remote; the child's LC_CTYPE becomes C, checked harmless: non-ASCII title, identity and remote path went through a CLI push and back under de_DE.UTF-8). Native side: is_repo, the gate in front of every native operation, sets LC_MESSAGES of the process to C (guarded where the platform has no LC_MESSAGES); environment and other categories untouched. One POD paragraph in the DESCRIPTION of Git.pm. No classifier pattern changed. Red before the fix: t/418 failed 7 of 8 subtests (child saw LC_ALL=de_DE.UTF-8/LANGUAGE=de; CLI denial read as stale with 3 pushes; native denial read as rejected; no-atomic server: Push failed after 3 attempts). Green after, each file alone: t/418 8/8 under default env and under LC_ALL=de_DE.UTF-8 LANGUAGE=de; t/330 28/28, t/337 153/153, t/367 18/18 in both environments; t/74 4/4 default. t/13: see next note.
+
+2027-01-02 08:02 Drift, not in scope of this card (for a ticket on this board): t/13-git-refs.t fails tests 4 and 50 (is_repo: false for non-repo; a path outside the work tree) whenever TMPDIR lies inside a git checkout, e.g. TMPDIR=<worktree>/.tmp: its plain temp directory is then inside the checkout's repository, discovery walks up and TestSandbox refuses. With TMPDIR outside any repository the file passes 81/81 on this change. Independent of the locale.
+
+ready for review
+
+2027-01-02 08:04 Committed as 39b8929 on branch worktree-stabilitaet-2027-01-02 (not yet on main).
