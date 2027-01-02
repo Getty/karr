@@ -1,0 +1,26 @@
+---
+block_reason: 'Decision for the maintainer. Should a claim without a readable claimed_at
+  count as expired? Recommended: yes. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:43:42Z
+id: 480
+priority: medium
+status: backlog
+tags:
+- claims
+- decision
+title: 'Decide: a claim without a readable claimed_at never expires'
+updated: 2027-01-02T07:43:50Z
+---
+
+Stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+lib/App/karr/Role/ClaimTimeout.pm:202-209 answers "not expired" for a claim with no claimed_at and for one it cannot parse; a stamp in the future gives a negative age.
+
+Repro: five todo cards claimed by "ghost" with claimed_at missing, "last tuesday", "2020-01-01 10:00:00", "2031-01-01T00:00:00Z" and a well-formed "2020-01-01T00:00:00Z". list --unclaimed and pick see only the last one; edit and move on the others are refused with "claimed by ghost".
+
+Scenario: a card from kanban-md or a hand edit stays outside pick forever, while pick says "No available tasks to pick." with exit 0.
+
+Option A (recommended): a claim whose claimed_at is missing or unreadable counts as expired (and the takeover is reported like any expired claim); a stamp in the future counts from now, so it expires one timeout later at the latest.
+Option B: keep such claims alive, and have pick and list --unclaimed name them on STDERR.
