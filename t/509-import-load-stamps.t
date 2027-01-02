@@ -41,7 +41,11 @@ use App::karr::Task;
 # file replaces the `gmtime` App::karr::Task imported from Time::Piece by one
 # that is a second later at every call, so no two loads ever agree on a stamp
 # they made up. It holds for karr run in this process, which is what run() does
-# unless KARR_TEST_SUBPROC is set.
+# unless KARR_TEST_SUBPROC is set. With it set, karr runs in children on the
+# real clock: every assertion here still holds, none needing the ticking clock
+# in order to pass (the first subtest loads in this process), but the false
+# report shows only where materialize and import happen to load in different
+# seconds. The default run is the one that proves it.
 my $CLOCK = 1_798_800_000;    # 2027-01-01T10:40:00Z
 {
     no warnings 'redefine';
