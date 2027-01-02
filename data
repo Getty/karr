@@ -1,0 +1,29 @@
+---
+claimed_at: 2027-01-02T10:55:17Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T10:55:26Z
+created: 2027-01-02T07:32:11Z
+id: 442
+priority: medium
+started: 2027-01-02T10:55:26Z
+status: done
+tags:
+- foundation
+- stability
+title: 'karr-foundation: outcomes that ran nothing end a cooldown and mark the agent
+  as working'
+updated: 2027-01-02T10:55:26Z
+---
+
+Found in the stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+After a run every outcome except common-error calls _clear_cooldown and record_success (lib/App/karr/Foundation.pm:2183-2188) -- including error, skipped and an idle tick in which no agent was started.
+
+Scenario: an agent is in an outage; the probing board throws in its drain (or has nothing to do). The outage is declared over without a single successful run, and every board on that agent starts again against a dead command.
+
+Done when: only a run in which the agent actually started and did not end in a common error clears the cooldown and records the agent as working; a drain error and an idle tick leave both states untouched; a test pins each.
+
+2027-01-02 10:53 Finding confirmed by a red test, then fixed. Cause: _process_repo ran _clear_cooldown and record_success for every outcome but common-error, whatever the drain had done. Fix (lib/App/karr/Foundation.pm): _drain_repo hands back ran (how many agent runs it made; --dry-run makes none), and the two calls need ran > 0. A drain that threw has the result built in the catch, with no run in it, so error never clears -- also when the agent had run before the throw. Unchanged: last_error is still dropped by every pass that is not a common error (same tick rewrites last_exit); common-error, START-FAILED (exit 127 -> common-error) and timeouts as before. Test: t/442-foundation-cooldown-needs-a-run.t, 8 subtests; before the fix 5 failed (ticket mode with no card, max_iterations: 0, --dry-run printing 'works again', drain error before and after a run), controls green. After: t/442 plus t/30 31 33 63 122 124 186 188 202 334 352 440 441 484 = 15 files, 283 tests, PASS, no skips. Precision on the card text: a board whose cooldown is still running is skipped before the bookkeeping, so what was wrongly reset is the backoff level of an expired cooldown, plus the agent record (failing -> ok with a recovery entry). Open question, behaviour kept as it was: the only 'skipped' that reaches the bookkeeping is a drain ended unjudged because the clone became read-only during the run (k333) -- the agent did run there, and it still ends the outage; should an unjudged run count? Also found: that mid-drain read-only return had no test before (t/442 now has one scene); the skill reference karr-foundation-cli/references/configuration.md still says 'any other outcome says it works' (doc lane). POD sentence in Foundation.pm adjusted. Not committed; no Changes edit.
+
+2027-01-02 10:55 Committed as 9d7dc57 on branch worktree-stabilitaet-2027-01-02 (not yet on main). Kept as it was: a drain that ended skipped because the clone became read-only during the run still ends the outage (the agent ran).
