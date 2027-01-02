@@ -1,0 +1,23 @@
+---
+block_reason: 'Decision for the maintainer. Should an unknown or read-only config
+  key exit 2 like other usage errors? Recommended: yes. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:44:30Z
+id: 483
+priority: low
+status: backlog
+tags:
+- config
+- exit-codes
+- decision
+title: 'Decide: is an unknown or read-only config key a usage error (exit 2)?'
+updated: 2027-01-02T07:44:38Z
+---
+
+Stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+config get nosuch and config set statuses x exit 1 (lib/App/karr/Cmd/Config.pm:370, 382-383), while list --status doing exits 2. docs/adr/0002-exit-code-contract.md does not mention config keys; by its rule (2 = the call itself is wrong) they would be 2.
+
+Option A (recommended): exit 2 for an unknown or read-only config key, and the ADR says so.
+Option B: keep exit 1, and the ADR says so.
