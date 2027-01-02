@@ -3607,9 +3607,27 @@ sub _push_guarded_cli {
     # write. A ref left out here that did land goes out again and is up to
     # date then. Nor is such a ref updated (push_updated): no step claim is
     # won on it.
-    my %sent = map { $_ => 1 } @refs;
-    my @landed = grep { $sent{$_} } @{ _push_porcelain_accepted( $run->{out} ) };
-    unless ($no_atomic) {
+    #
+    # Either way a ref has landed only where every push URL of the remote
+    # took it (k526). git sends the push to each of them and answers with one
+    # block of lines per URL, so a ref can be refused by one ('!') and up to
+    # date or written on another. That ref is not on the remote: the mirror
+    # is one per remote, a pull reads the fetch URL alone, and a card that
+    # was mirrored on the second URL's word was deleted by the next pull as
+    # gone from the first. Nor is a ref there that a URL gave no line about:
+    # git ends the push at the first URL it cannot talk to, and that one and
+    # all behind it have no block. Such a ref is not updated either, and goes
+    # out again with the next push. With one push URL there is one block and
+    # every line in it counts as before.
+    my %sent   = map { $_ => 1 } @refs;
+    my @landed = grep { $sent{$_} }
+        @{ $self->_push_porcelain_landed( $remote, $run->{out} ) };
+    if ($no_atomic) {
+        my %landed = map { $_ => 1 } @landed;
+        $self->{_push_updated} =
+            [ grep { $landed{$_} } @{ $self->{_push_updated} } ];
+    }
+    else {
         my %written = map { $_ => 1 } @{ $self->{_push_updated} };
         @landed = grep { !$written{$_} } @landed;
         $self->{_push_updated} = [];
@@ -3753,12 +3771,20 @@ sub _gone_deletions {
         map( { "$expect->{$_}:$_" } @refs ),
     );
     return if $run->{failure} ne '' || $run->{status} & 127;
-    # One line per ref and push URL; all of them have to say new.
-    my %flags;
+    # One line per ref and push URL; all of them have to say new, and every
+    # URL has to have a line: git ends the dry run, like the push, at the
+    # first URL it cannot talk to, and a deletion counted as landed on the
+    # word of the URLs before it came back with the next pull (k526).
+    my ( %flags, %lines );
     for my $line ( split /\n/, $run->{out} ) {
-        $flags{$2}{$1} = 1 if $line =~ /\A([ +\-*=!])\t[^\t]*:([^:\t]*)\t/;
+        next unless $line =~ /\A([ +\-*=!])\t[^\t]*:([^:\t]*)\t/;
+        $flags{$2}{$1} = 1;
+        $lines{$2}++;
     }
-    return grep { join( '', keys %{ $flags{$_} || {} } ) eq '*' } @refs;
+    my @gone = grep { join( '', keys %{ $flags{$_} || {} } ) eq '*' } @refs;
+    return unless @gone;
+    my $urls = $self->_push_url_count($remote);
+    return grep { $lines{$_} == $urls } @gone;
 }
 
 # The rest of a guarded CLI push that failed over deletions already there,
@@ -3935,8 +3961,11 @@ sub push_updated {
 
 True when the most recent push actually updated the named remote ref, including
 a ref that landed in a partially failed non-atomic push. An empty push or an
-already up-to-date ref is not an update. The result is reset on the next push;
-it does not prove that a later concurrent update has not changed the ref.
+already up-to-date ref is not an update. Nor is a ref of a failed push to a
+remote with several push URLs that one of them refused or gave no answer
+about, whatever another wrote (L</push>). The result is reset on the next
+push; it does not prove that a later concurrent update has not changed the
+ref.
 
 =cut
 
@@ -4013,10 +4042,18 @@ same push, which conditions it no longer meets. Those refs are L</push_stale>;
 with none, the push failed for the reason the remote gave, which is in
 L</last_error>, and is neither stale nor a rejection.
 
+A remote can have several push URLs, and git sends the push to each of them.
+A ref of a failed push has landed only where every one of them took it: a ref
+that any URL refused, or that a URL gave no answer about because the push
+ended before it, is not mirrored, is not L</push_updated>, and goes out again
+with the next push. The mirror is one per remote and a pull reads the fetch
+URL alone, so a card mirrored on the word of another URL would read as
+deleted on the remote at the next pull, and be deleted here.
+
 git calls a deletion C<stale info> both when the remote has another value and
 when the ref is gone. Only then the remote is asked once more, with a dry run
-that would create the ref where it is absent; a gone one has landed, and what
-else the push carried goes out again.
+that would create the ref where it is absent; one that is gone on every push
+URL has landed, and what else the push carried goes out again.
 
 C<< force => 1 >> is the board push as it was before: every local board ref
 under the forced refspec C<+refs/karr/*:refs/karr/*>, whatever the remote
@@ -5268,32 +5305,69 @@ sub _parse_push_porcelain {
     return \@rejected;
 }
 
-# Everything that is not a rejection line and not git's own "To <url>" /
-# "Done" framing was a ref the server took, which is what turns the message
-# into "rejected 2 of 5" instead of a bare list.
+# How many refs the server took (_push_porcelain_accepted), which is what
+# turns the message into "rejected 2 of 5" instead of a bare list. Refs, not
+# lines: a remote with two push URLs answers twice about each (k526).
 sub _count_push_porcelain_accepted {
     my ($out) = @_;
-    my $accepted = 0;
-    for my $line ( split /\n/, $out // '' ) {
-        next unless $line =~ /\A([ +\-*=!])\t[^\t]*\t/;
-        $accepted++ unless $1 eq '!';
-    }
-    return $accepted;
+    return scalar @{ _push_porcelain_accepted($out) };
 }
 
-# The refs the server took, by their destination names: the lines of
-# _count_push_porcelain_accepted -- ' ' fast-forward, '+' forced, '-' deleted,
-# '*' new, '=' already up to date -- sorted and unique.
+# The refs the server took, by their destination names, sorted and unique.
+# Everything that is not a rejection line ('!') and not git's own "To <url>" /
+# "Done" framing is a line about a ref it took: ' ' fast-forward, '+' forced,
+# '-' deleted, '*' new, '=' already up to date. With $changed_only the last
+# kind does not count.
+#
+# git prints one such block per push URL of the remote, so a ref can have
+# several lines. The worst of them decides (k526): a ref any URL refused was
+# not taken. With $urls, the number of push URLs, a ref also needs a line
+# from each of them, and 0 -- the number is not known -- leaves none.
 sub _push_porcelain_accepted {
-    my ( $out, $changed_only ) = @_;
-    my %accepted;
+    my ( $out, $changed_only, $urls ) = @_;
+    my ( %accepted, %refused, %lines );
     for my $line ( split /\n/, $out // '' ) {
-        next if $changed_only && $line =~ /\A=/;
-        next unless $line =~ /\A[ +\-*=]\t([^\t]*)\t/;
-        my $refspec = $1;
-        $accepted{ $refspec =~ /:([^:]*)\z/ ? $1 : $refspec } = 1;
+        next unless $line =~ /\A([ +\-*=!])\t([^\t]*)\t/;
+        my ( $flag, $refspec ) = ( $1, $2 );
+        my $ref = $refspec =~ /:([^:]*)\z/ ? $1 : $refspec;
+        $lines{$ref}++;
+        if ( $flag eq '!' ) { $refused{$ref} = 1; next }
+        $accepted{$ref} = 1 unless $changed_only && $flag eq '=';
     }
-    return [ sort keys %accepted ];
+    return [
+        sort grep {
+            !$refused{$_} && ( !defined $urls || $lines{$_} == $urls )
+        } keys %accepted
+    ];
+}
+
+# The refs a failed push put on the remote, going by its porcelain: those
+# every push URL of $remote took (_push_porcelain_accepted). git is asked for
+# the number of URLs only where the porcelain names a ref as taken at all.
+sub _push_porcelain_landed {
+    my ( $self, $remote, $out ) = @_;
+    return [] unless @{ _push_porcelain_accepted($out) };
+    my $urls = $self->_push_url_count($remote);
+    return _push_porcelain_accepted( $out, 0, $urls );
+}
+
+# How many URLs a push to $remote goes to: every remote.<name>.pushurl, or
+# every remote.<name>.url where there is none. Asked of git's own config,
+# which reads the files the push read; libgit2 knows one push URL per remote,
+# the last. 0 when git did not answer.
+sub _push_url_count {
+    my ( $self, $remote ) = @_;
+    ( my $name = $remote ) =~ s/([\\.^\$*+?()\[\]{}|])/\\$1/g;
+    my $run = $self->_run_git( 'config', '-z', '--get-regexp',
+        '^remote\.' . $name . '\.(push)?url$' );
+    return 0 if $run->{failure} ne '' || $run->{status};
+    my %count;
+    for my $entry ( split /\0/, $run->{out} ) {
+        # "<key>\n<value>", the key in lower case but for the remote's name.
+        my ($key) = split /\n/, $entry, 2;
+        $count{$1}++ if defined $key && $key =~ /\.((?:push)?url)\z/;
+    }
+    return $count{pushurl} || $count{url} || 0;
 }
 
 # Wall-clock budget for one `git` CLI run, in seconds. 0 (or a non-numeric
