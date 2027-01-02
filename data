@@ -1,0 +1,29 @@
+---
+block_reason: 'Decision for the maintainer. Should show --json always print an array
+  (except for one explicit id) with failed ids as {id,error}? Recommended: yes. Answer:
+  yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:44:14Z
+id: 482
+priority: low
+status: backlog
+tags:
+- show
+- json
+- decision
+title: 'Decide: show --json leaves failed ids out of the payload and changes shape
+  with the result count'
+updated: 2027-01-02T07:44:22Z
+---
+
+Stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+show picks object or array by the number of results (lib/App/karr/Cmd/Show.pm:268) and only warns for a missing id (247).
+- show --last 1 --json is a bare object, show --last 2 --json an array, show --agent nobody --json is [].
+- show 1,999 --json is a one-element array, the error is on STDERR only, exit 1; archive 999,1 --json carries {"error":...,"id":999} in its array.
+
+A consumer written against two results breaks when the selection yields one, and cannot tell from STDOUT which id failed.
+
+Option A (recommended): show --json prints an array for every call except a single explicit id, and a failed id appears in it as {id, error} as in the other batch commands.
+Option B: keep it.
