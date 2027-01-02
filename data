@@ -1,0 +1,23 @@
+---
+block_reason: 'Decision for the maintainer. Should import refuse a view that is older
+  than the board unless forced? Recommended: yes. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:27:32Z
+id: 430
+priority: high
+status: backlog
+tags:
+- import
+- data-loss
+- decision
+title: 'Decide: should import refuse a file view that is older than the board?'
+updated: 2027-01-02T07:27:41Z
+---
+
+Stability round 2027-01-02. Companion of the card "import deletes and replaces cards other clones published, and names and logs none of it" (reproduced there).
+
+karr import DIR --yes replaces the board with the view: cards the view lacks are deleted, cards it holds are overwritten (lib/App/karr/BoardStore.pm:824-834), after a pull that brings in what other clones published since the view was materialized. So an import of a view that is an hour old deletes an hour of other people's cards board-wide.
+
+Option A (recommended): materialize records the board state it wrote the view from (a marker file in the view), and import refuses when the board has cards or card versions the view was not made from, naming them; --force (or a re-materialize) gets past it. A view without a marker (kanban-md) is imported as today.
+Option B: keep import as it is, destructive by definition, and rely on the new listing of what was deleted and replaced.
