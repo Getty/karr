@@ -1,0 +1,23 @@
+---
+class: standard
+created: 2027-01-02T13:27:29Z
+id: 521
+priority: medium
+status: todo
+tags:
+- sync
+- concurrency
+- create
+- stability
+title: 'Two commands in one clone: a create applied again after a stale push leaves
+  a duplicate card on the remote'
+updated: 2027-01-02T13:27:29Z
+---
+
+Seen in phase 1 of k515 (stability round 2027-01-02) in stress runs only: two commands in one clone with the same log ref against a stock git remote. HEAD (d2074de): 14 of 60 rounds; 0.700: 22 of 70 rounds. The mechanism is read from the code, not stepped.
+
+A create whose push is refused as stale is applied again on top of the new state under a new id. The card of the first attempt stays on the remote all the same: the other command of the clone had carried it out with its own push. The clone never shows that first card as the result of the command; the remote holds two cards with the same content.
+
+Depends on the decision in k520: a per-clone lock removes the interleaving this needs; without the lock it needs a fix of its own.
+
+Done when: the interleaving is stepped deterministically (t/lib/StepGate.pm), and a create that is applied again leaves exactly one card on the remote; a test pins it.
