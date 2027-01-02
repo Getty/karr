@@ -3512,8 +3512,7 @@ sub _push_guarded_cli {
     my ( $self, $remote, $send, $expect, %opt ) = @_;
     my $no_atomic = $opt{no_atomic};
     my @refs = sort keys %$send;
-    my @args = (
-        'push', '--porcelain', ( $no_atomic ? () : '--atomic' ),
+    my @leased = (
         map( { "--force-with-lease=$_:" . ( $expect->{$_} // '' ) } @refs ),
         $remote,
         # The OID, not the local ref name: what goes out is exactly the
@@ -3523,7 +3522,8 @@ sub _push_guarded_cli {
     );
 
     my $native = $self->{_last_error};
-    my $run    = $self->_run_git(@args);
+    my $run    = $self->_run_git(
+        'push', '--porcelain', ( $no_atomic ? () : '--atomic' ), @leased );
 
     if ( $run->{failure} eq 'start' ) {
         $self->{_last_error} = "git CLI unavailable: $run->{err}"
@@ -3564,10 +3564,10 @@ sub _push_guarded_cli {
 
     # Denied before the refusals are settled: a remote this clone may not
     # write still lists every ref as refused -- "unpacker error", or "atomic
-    # transaction failed", which _settle_guarded_rejections would read as
-    # stale and answer with a pull and two more rounds (k333). The porcelain
-    # goes into the verdict all the same: a ref refused for a reason of its
-    # own (a hook declining) makes it a rejection, whatever the hook printed.
+    # transaction failed", which without this verdict ends below as a failed
+    # push that is sent twice more (k333, k417). The porcelain goes into the
+    # verdict all the same: a ref refused for a reason of its own (a hook
+    # declining) makes it a rejection, whatever the hook printed.
     my $rejected = _parse_push_porcelain( $run->{out} );
     my ( $class, $reason ) = _classify_push_error( $detail,
         $self->_push_context( $remote, rejected => $rejected ) );
@@ -3581,8 +3581,8 @@ sub _push_guarded_cli {
     # its ref store could not create a directory. That is not a stale lease:
     # it can be EACCES, EROFS, ENOSPC or a directory/file conflict, none of
     # which says the clone lacks write access either. Keep the diagnostic and
-    # the existing 'other' verdict instead of letting the collateral path turn
-    # it into stale and make create reapply itself (k347).
+    # the existing 'other' verdict (k347): the text says no ref is stale, so
+    # the remote is not asked about its leases as it is below (k417).
     if ( $class eq 'other' && _is_remote_ref_directory_create_failure($detail) ) {
         $self->{_last_error} = "git push failed: $detail";
         $self->_note_push_failure( $remote, $class, $reason );
@@ -3601,8 +3601,52 @@ sub _push_guarded_cli {
         $self->_note_push_failure( $remote, $class, $reason );
         return 0;
     }
+
+    # Every ref went down with the transaction and none for a reason of its
+    # own: the remote could not commit the push as a whole, and the porcelain
+    # does not say why. Another clone's push may have landed between the
+    # advertisement and the transaction -- a lost race -- or the remote's ref
+    # store failed with nobody else near it: the lock file a killed
+    # receive-pack left behind, a full disk. So the remote is asked which refs
+    # it no longer holds as expected (_stale_leases), and only those are stale.
+    # With none, or no answer, this is the failed push the remote's own words
+    # describe, and what it carried stays in the clone: read as stale, a
+    # leftover lock took every write of every clone back, or ran it again,
+    # over a board nobody had changed (k417). A race that is not seen here is
+    # not lost for that: the next push checks its leases against a fresh
+    # advertisement.
+    unless ( grep { ( $_->{reason} // '' ) !~ /atomic/i } @$rejected ) {
+        my $stale = $self->_stale_leases(@leased);
+        return $self->_report_stale( $remote, $stale ) if $stale && @$stale;
+        $self->{_last_error} = "git push failed: $detail";
+        $self->_note_push_failure( $remote, $class, $reason );
+        return 0;
+    }
     return $self->_settle_guarded_rejections( $remote, $rejected,
         _count_push_porcelain_accepted( $run->{out} ) + ( $opt{landed} // 0 ) );
+}
+
+# The refs of a guarded CLI push -- @leased, its leases, remote and refspecs --
+# that the remote does not hold as expected right now, as an array reference;
+# undef when the remote could not be asked.
+#
+# Asked with a dry run of the same push, without --atomic: git connects the way
+# the push did, checks every lease against the refs the remote advertises and
+# sends nothing -- no pack, no update, no hook runs. "stale info" is its word
+# for a lease the advertisement does not meet, per ref, as for the push itself;
+# a ref the remote holds at the value being sent is up to date there, whatever
+# was expected (k416). It is a comparison of object ids by git, not a reading
+# of what the remote printed when the transaction failed.
+sub _stale_leases {
+    my ( $self, @leased ) = @_;
+    my $run = $self->_run_git( 'push', '--dry-run', '--porcelain', @leased );
+    return undef if $run->{failure} ne '' || $run->{status} & 127;
+    my @stale = map { $_->{ref} }
+        grep { ( $_->{reason} // '' ) =~ /stale info/i }
+        @{ _parse_push_porcelain( $run->{out} ) };
+    # A dry run that failed without naming a stale ref did not get its answer.
+    return undef if !@stale && $run->{status} >> 8;
+    return \@stale;
 }
 
 # Without the CLI the expectations are checked in the push's negotiation
@@ -3693,8 +3737,10 @@ sub _push_guarded_native {
 #   refused      everything else, the server's final answer (#84).
 #
 # One refusal makes the push final, whatever else came back. A push that only
-# reports collateral had its transaction fail as a whole, which is the
-# compare-and-swap losing too.
+# reports collateral had its transaction fail as a whole, which says nothing
+# about any ref and is not the compare-and-swap losing: _push_guarded_cli asks
+# the remote which refs are stale before it gets here (k417), and no other
+# route has the word. Were one to arrive, it is the refusal it came as.
 sub _settle_guarded_rejections {
     my ( $self, $remote, $rejected, $accepted ) = @_;
     my ( @stale, @contended, @collateral, @refused );
@@ -3707,7 +3753,7 @@ sub _settle_guarded_rejections {
             CORE::push @contended, $entry;
         }
         elsif ( $reason =~ /atomic/i ) {
-            CORE::push @collateral, $entry->{ref};
+            CORE::push @collateral, $entry;
         }
         else {
             CORE::push @refused, $entry;
@@ -3718,8 +3764,8 @@ sub _settle_guarded_rejections {
     # concurrent push held the ref -- is not yet known to be stale: the caller
     # pushes again under the same expectations (push_contention), and that
     # attempt comes back stale if the other push did land.
-    if ( @refused || ( @contended && !@stale ) ) {
-        my $rejections = @refused ? \@refused : \@contended;
+    if ( @refused || !@stale ) {
+        my $rejections = @refused ? \@refused : @contended ? \@contended : \@collateral;
         $self->{_push_rejections} = $rejections;
         $self->{_last_error} =
             _push_rejection_error( $remote, $rejections, $accepted );
@@ -3728,7 +3774,7 @@ sub _settle_guarded_rejections {
         return 0;
     }
     $self->{_push_rejections} = [];
-    return $self->_report_stale( $remote, @stale ? \@stale : \@collateral );
+    return $self->_report_stale( $remote, \@stale );
 }
 
 sub _report_stale {
@@ -3824,6 +3870,14 @@ everything else has landed, so that no log entry is published about a change
 that was not. Either way, and after a denied push too, the mirror follows the
 refs that landed, and L</take_back_journal> leaves them alone
 (L</landed_own_writes>).
+
+An C<--atomic> push the remote fails as a whole names no ref as the cause:
+every ref comes back as C<atomic transaction failed>, after a lost race and
+after a ref store that could not write -- a ref lock left behind by a killed
+C<git-receive-pack> -- alike. The remote is then asked, with a dry run of the
+same push, which conditions it no longer meets. Those refs are L</push_stale>;
+with none, the push failed for the reason the remote gave, which is in
+L</last_error>, and is neither stale nor a rejection.
 
 C<< force => 1 >> is the board push as it was before: every local board ref
 under the forced refspec C<+refs/karr/*:refs/karr/*>, whatever the remote

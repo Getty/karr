@@ -22,6 +22,9 @@
     - A push whose reply was lost is no longer taken for a lost race when
       karr pushes without the git CLI: no duplicate card, no second claim.
 
+    - A push the remote could not commit (a leftover ref lock) is reported
+      with the remote's message and kept, no longer taken for a lost race.
+
     - `karr sync` names refs whose names clash instead of blaming a lock, and
       reports a connection the remote closed instead of ending silently.
 
