@@ -1,0 +1,38 @@
+---
+class: standard
+completed: 2027-01-02T16:55:25Z
+created: 2027-01-02T15:52:09Z
+id: 537
+priority: high
+started: 2027-01-02T16:55:25Z
+status: done
+tags:
+- sync
+- push
+- set-refs
+title: A set-refs push that lands clears the board's record of a failed push, and
+  a failed set-refs push records nothing
+updated: 2027-01-02T16:55:25Z
+---
+
+Found while building k529, read from the code.
+
+The record of the last failed push (karr.lastPushFailure*, karr.lastPushAnswered in git config) is one per remote and is shared by everything that pushes there:
+- karr set-refs records no failure at all: a set-refs push that fails or gets no answer leaves no lasting warning.
+- a set-refs push (or another namespace's push, the fleet's) that lands clears the record a board push left, and with it the warning "changes still not on the remote" / "may not be on the remote" -- although the board's own changes are where they were.
+
+Wanted: a push that lands lifts the record only for what it pushed; a failed set-refs push is either recorded like a board push or said to be outside the record on purpose.
+
+Done when: red tests first (board push fails and is recorded; a set-refs push lands; the warning about the board is still there), then the fix. If keeping the record per namespace needs a new git config layout a user would see or an older karr would misread, block with the question instead of building.
+
+2027-01-02 16:16 Measured by the coordinator on 8062306, and on the 0.701 list by his view (a false "not on the remote"): a deletion lands and its answer is lost; karr list rightly says "may not be on the remote: #1 (deleted)"; after a successful karr set-refs (refs/superpowers/spec/x) list says "still not on the remote: #1 (deleted)" although the card is gone on the remote. Place: lib/App/karr/Cmd/SetRefs.pm:146, note_push_landed. The POD now says the doubt stays until a push lands -- a push of a foreign ref must not lift it. Recipe as readable steps in the hub: review-karr-stapel-12-set-refs.sh (a reference-transaction hook that moves the remote away after "committed" and kills its parent; then list, set-refs, list).
+
+Built (ref worker), reviewed by the main session, with the release manager for the commit.
+
+Rule: a push that carried only part of what this clone publishes -- the helper ref of karr set-refs, note_push_landed( part => 1 ) -- leaves the record of the board's failed push and the doubt (karr.lastPush*) where they are for as long as unpublished names anything. What a sent push proves (lifting a denied read-only state) is unchanged; no new git config key. Files: CloneState.pm, Cmd/SetRefs.pm, new t/537-set-refs-keeps-the-doubt.t (4 subtests).
+
+Red before (final test against b4b9e93 in a detached scratch worktree): subtest 1 (deletion landed, reply lost, then set-refs) 4 of 14, subtest 2 (refused board push, then set-refs) 2 of 7, subtest 3 (unit) 2 of 9; subtest 4 pins what already held. Green after: 10 files / 85 tests, 7 / 166, 8 / 229, no skips here (subtest 1 skips itself below git 2.28). No assertion replaced in existing tests.
+
+The worker's choices, not the maintainer's: with nothing unpublished a landed set-refs lifts the record as any push does (PART, not NEVER); a set-refs push that fails is reported by the command and stays outside the record (OUTSIDE). Not tested: set-refs over git daemon or ssh. Found by reading, not measured: a hub push that lands alone (Foundation _push_hub) lifts the board's record in the same way -- own card.
+
+2027-01-02 16:55 Committed as 8bff807 (index: 6 files / 43 tests PASS, podcheck OK 78 files).
