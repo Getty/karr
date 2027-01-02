@@ -13,6 +13,8 @@ use File::Temp qw( tempdir );
 use IPC::Open3 qw( open3 );
 use Path::Tiny qw( path );
 use Symbol qw( gensym );
+use lib 't/lib';
+use TestEnv;    # k471: no inherited GIT_DIR under the git init below
 
 # k360: karr supports Git 2.4 and newer.  TestGit gates every Git-using test,
 # while t/171 alone uses cat-file --batch-all-objects, which Git 2.6 added.

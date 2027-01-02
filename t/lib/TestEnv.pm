@@ -12,6 +12,17 @@ use warnings;
 # (typically `local $ENV{KARR_CLAIM} = '...'` inside one subtest).
 delete $ENV{KARR_CLAIM};
 
+# k471: nor the repository a git hook or `git rebase --exec` was running in.
+# These override `git -C DIR`, so a test would set its identity and refs in
+# that repository. At load time for the same reason as above, in a BEGIN so
+# that they are gone before any module below is loaded.
+BEGIN {
+    delete @ENV{qw(
+        GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+        GIT_OBJECT_DIRECTORY
+    )};
+}
+
 # k328: on MSWin32 the sh-style setup commands of the test files go to Git's
 # sh instead of cmd.exe. A no-op everywhere else.
 use TestShell;
