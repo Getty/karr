@@ -1,0 +1,24 @@
+---
+block_reason: 'Decision for the maintainer. Should an edit that changes nothing write
+  nothing, as move does since k231? Recommended: yes. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:43:58Z
+id: 481
+priority: medium
+status: backlog
+tags:
+- edit
+- decision
+title: 'Decide: should an edit whose options change nothing be a no-op?'
+updated: 2027-01-02T07:44:06Z
+---
+
+Stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+edit has no no-change detection (lib/App/karr/Cmd/Edit.pm:450-564) and prints "Updated task N" (579). "edit 1 --priority medium" on a card that is already medium, "--remove-tag nosuch", "--unblock" on an unblocked card and "--release" on an unclaimed card each print "Updated task 1", exit 0, move the updated timestamp, add a log entry and push. k231 covered only move to the same status and edit without field flags.
+
+Scenario: "last touched" and the activity log show work that never happened; --remove-tag with a typo looks successful.
+
+Option A (recommended): like move since k231 -- nothing is written, logged or pushed, and the command says that nothing changed (exit 0).
+Option B: keep it; an edit always touches the card.
