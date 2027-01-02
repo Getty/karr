@@ -879,6 +879,7 @@ use App::karr::Git;
 use App::karr::BoardStore;
 use TestAgent qw( mover );
 use ScaledLimit qw( scaled_limit );
+use Time::HiRes ();
 
 # Isolate HOME so the default ~/.config/karr-foundation/config.yml path
 # cannot resolve to a real file on the machine running the tests. Every
@@ -961,6 +962,10 @@ subtest 'a max_runtime above zero still bounds the drain' => sub {
   # together (k473, ScaledLimit). `ran` is what says a run got to its end, and
   # the only thing that asks for another try: a later run that is cut off is a
   # failure, not a slow host.
+  #
+  # Which also means these tries cannot see a runner that stops every run
+  # some seconds early: the longer try would pass. The second half is for that
+  # (k540), and it is not repeated.
   my $run = scaled_limit( 4, sub {
     my ($limit) = @_;
     my $repo = make_git_repo();
@@ -980,6 +985,23 @@ subtest 'a max_runtime above zero still bounds the drain' => sub {
   my $done = grep { task_by_id( $repo, $_ )->status eq 'done' } 1 .. 6;
   cmp_ok $done, '>=', 1, 'at least one run finished its card';
   cmp_ok $done, '<',  6, 'the drain stopped on the wall clock, with cards still open';
+
+  # A run is not stopped before its limit is up. The agent outlasts any limit
+  # here, so the stop is the runner's, and a slow host only makes it later --
+  # nothing to repeat. The runner counts whole seconds of time(): what it logs
+  # is never under the limit, and the wall clock can be one second short of it.
+  my $limit = 4;
+  my $slow  = make_git_repo();
+  seed_board( $slow, { status => 'todo' } );
+  my $started = Time::HiRes::time();
+  my $cut = App::karr::Foundation->new->_drain_repo( $slow,
+    { command => 'sleep 60', max_runtime => $limit, max_iterations => 50 } );
+  my $took = Time::HiRes::time() - $started;
+  is $cut->{exit}, 143, 'a run that outlasts its limit is stopped';
+  my ($after) = $slow->child('.karr.log')->slurp_utf8 =~ /TIMEOUT after (\d+)s/;
+  ok defined $after, 'and the log says the timeout stopped it';
+  cmp_ok $after // 0, '>=', $limit, 'not before the limit was up, by the log';
+  cmp_ok $took, '>=', $limit - 1, 'nor by the wall clock';
 };
 }
 

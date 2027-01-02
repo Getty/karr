@@ -30,8 +30,17 @@ use TestDenied qw( new_scene run reset_log pushes origin_has_refs refs_dump );
 # timeout, and only the first push that reaches it does. Both routes: the git
 # CLI against a path, and the native transport, which runs no hook against a
 # path, against a `git daemon` on a loopback port. Throwaway repositories only.
+#
+# The scene needs the push to have landed when the timeout struck, and a slow
+# host may not manage that within two seconds (k540). The hook's marker says:
+# post-receive runs after the refs are updated, and no timeout strikes before
+# its limit has passed since karr was started, so a marker written within the
+# limit of that start was there in time. A run that timed out without it is no
+# verdict: it is tried again on a fresh board with a longer limit, and skipped
+# with that reason when the longest was too short. Nothing else is retried --
+# a run whose push never timed out goes to the assertions, and fails there.
 
-my ( $TIMEOUT, $SLEEP ) = ( 2, 6 );
+my @TIMEOUTS = ( 2, 8, 24 );
 
 my @DAEMONS;
 END {
@@ -73,16 +82,20 @@ sub start_daemon {
 }
 
 sub slow_hook {
-    my ($s) = @_;
+    my ( $s, $sleep ) = @_;
     my $hook = path("$s->{origin}/hooks/post-receive");
     $hook->spew_raw(<<"HOOK");
 #!/bin/sh
 cat >/dev/null
 [ -e '$s->{work}/slow' ] && exit 0
 echo slow >> '$s->{work}/slow'
-sleep $SLEEP
+sleep $sleep
 HOOK
     chmod 0755, "$hook" or die "chmod $hook: $!";
+    # While a hook runs, receive-pack sends a keepalive every 5 s, and the
+    # native limit is per read: with one, no longer limit would ever strike.
+    system( 'git', '-C', $s->{origin}, 'config', 'receive.keepAlive', '0' ) == 0
+        or die 'git config receive.keepAlive';
     return;
 }
 
@@ -102,29 +115,48 @@ for my $native ( 0, 1 ) {
         plan skip_all => $TestClosures::NO_CLOSURES if $native && closures_kill_perl();
         plan skip_all => 'fork is not available on this platform'
             if $native && !$Config{d_fork};
-        local $ENV{KARR_NO_CLI_FALLBACK} = '';
-        my $s = new_scene( seed => 2 );
-        if ($native) {
-            my $port = start_daemon( $s->{work} )
-                or plan skip_all => 'no git daemon on a loopback port here';
-            system( 'git', '-C', $s->{clone}, 'config', 'remote.origin.url',
-                "git://127.0.0.1:$port/origin.git" ) == 0 or die 'git config';
-        }
-        $ENV{KARR_NO_CLI_FALLBACK} = $native ? 1 : '';
-        slow_hook($s);
-        unlike log_in( $s->{origin} ), $DELETED, 'no deletion in the log yet';
+        local $ENV{KARR_NO_CLI_FALLBACK};
+        local $ENV{KARR_TRANSPORT_TIMEOUT};
 
-        local $ENV{KARR_TRANSPORT_TIMEOUT} = $TIMEOUT;
-        reset_log($s);
-        my $start = Time::HiRes::time();
-        my $r     = run( $s, 'delete', '1', '--yes' );
-        my $took  = Time::HiRes::time() - $start;
-        diag "stdout: $r->{stdout}\nstderr: $r->{stderr}\ntook: $took" if $ENV{KARR_TEST_DIAG};
-        my $pushes = pushes($s);
+        my ( $s, $r, $took, $pushes, $timeout );
+        for my $limit (@TIMEOUTS) {
+            $timeout = $limit;
+            $ENV{KARR_NO_CLI_FALLBACK} = '';
+            delete $ENV{KARR_TRANSPORT_TIMEOUT};
+            $s = new_scene( seed => 2 );
+            if ($native) {
+                my $port = start_daemon( $s->{work} )
+                    or plan skip_all => 'no git daemon on a loopback port here';
+                system( 'git', '-C', $s->{clone}, 'config', 'remote.origin.url',
+                    "git://127.0.0.1:$port/origin.git" ) == 0 or die 'git config';
+            }
+            $ENV{KARR_NO_CLI_FALLBACK} = $native ? 1 : '';
+            slow_hook( $s, $timeout + 4 );
+            die 'a deletion is in the log before the scene'
+                if log_in( $s->{origin} ) =~ $DELETED;
+
+            $ENV{KARR_TRANSPORT_TIMEOUT} = $timeout;
+            reset_log($s);
+            my $start = Time::HiRes::time();
+            $r    = run( $s, 'delete', '1', '--yes' );
+            $took = Time::HiRes::time() - $start;
+            diag "stdout: $r->{stdout}\nstderr: $r->{stderr}\ntook: $took" if $ENV{KARR_TEST_DIAG};
+            $pushes = pushes($s);
+
+            # A tenth of a second for the file system's coarser clock.
+            my $marked = ( Time::HiRes::stat("$s->{work}/slow") )[9];
+            last if defined $marked && $marked - $start < $timeout - 0.1;
+            last unless $r->{stderr} =~ /timed out/;
+
+            my $why = "the push had not landed when the ${timeout}s timeout struck";
+            plan skip_all => "$why, the longest limit tried: this host is too slow for the scene"
+                if $timeout == $TIMEOUTS[-1];
+            note "$why; trying a longer limit";
+        }
 
         # The scene happened: the hook ran, and karr did not wait it out.
         ok -e "$s->{work}/slow", 'the remote ran its post-receive hook';
-        cmp_ok $took, '>=', $TIMEOUT, 'the push waited out the limit';
+        cmp_ok $took, '>=', $timeout, 'the push waited out the limit';
         if ($native) {
             is $pushes, 0, 'no git push command: the native route';
             like $r->{stderr}, qr/git push failed: .*timed out/,
@@ -132,7 +164,7 @@ for my $native ( 0, 1 ) {
         }
         else {
             cmp_ok $pushes, '>=', 1, 'git push commands: the CLI route';
-            like $r->{stderr}, qr/git push timed out after ${TIMEOUT}s/,
+            like $r->{stderr}, qr/git push timed out after ${timeout}s/,
                 'and the first was stopped at the limit';
         }
 
