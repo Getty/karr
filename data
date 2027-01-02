@@ -1,0 +1,22 @@
+---
+class: standard
+created: 2027-01-02T11:06:42Z
+id: 505
+priority: low
+status: todo
+tags:
+- foundation
+- chain
+- stability
+title: 'karr-foundation: a chain ticket step that failed or was requeued keeps its
+  reason on STDERR only'
+updated: 2027-01-02T11:06:42Z
+---
+
+Seen while building k443 (stability round 2027-01-02), read from the code by the foundation worker.
+
+k443 put the reason of a shell step that could not start into the step detail. Two ticket-step cases still lose theirs:
+- a ticket step whose drain threw fails with "the ticket did not move (error)"; the reason is on STDERR only.
+- a ticket step requeued because the agent command could not start says "the agent command failed: exit=127", without the start reason the runner now hands back.
+
+Done when: both details carry the reason, as the shell step does since k443 (test for each).
