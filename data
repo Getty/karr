@@ -1,0 +1,26 @@
+---
+block_reason: 'Decision for the maintainer. Should an archived far card settle a needs
+  link and unblock the card here? Recommended: no. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:43:09Z
+id: 478
+priority: medium
+status: backlog
+tags:
+- cross-board
+- decision
+title: 'Decide: should an archived card on the other board settle a needs link?'
+updated: 2027-01-02T07:43:17Z
+---
+
+Stability round 2027-01-02, reproduced (lines at 8c17d39).
+
+needs --resolve treats a far card as settled by is_terminal_status, which includes archived (lib/App/karr/CrossBoard.pm:509), and acts on settled whether or not it was verified by a back-reference (lib/App/karr/Cmd/Needs.pm:207).
+
+Repro: card 2 here is blocked with "waiting for the security review" and needs other board's card 1; that card is archived there, no back-reference. "karr needs --resolve --board other=PATH" prints "resolved ... -- archived (settled), no back-reference" and "unblocked (was: waiting for the security review)", exit 0.
+
+Scenario: the other team drops the ticket as won't-fix (archives it). Any resolve run then unblocks the card here, and it becomes pickable as if the dependency had been delivered.
+
+Option A (recommended): only the final column (done) settles a link; an archived far card is reported ("archived there, not resolved") and the link and the block stay.
+Option B: keep archived as settled.
