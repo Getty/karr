@@ -1,0 +1,30 @@
+---
+block_reason: 'Question: started with SIGHUP ignored (nohup) -- does karr-foundation
+  keep ignoring it? One word: ignore or stop. Recommendation: ignore (the Unix convention;
+  nohup karr-foundation then does what nohup promises).'
+blocked: true
+class: standard
+created: 2027-01-02T10:05:50Z
+id: 494
+priority: low
+started: 2027-01-02T10:06:09Z
+status: todo
+tags:
+- foundation
+- signals
+- stability
+title: karr-foundation started with SIGHUP ignored (nohup) still stops on SIGHUP
+updated: 2027-01-02T10:06:09Z
+---
+
+Found in the hub review of 871947d (stability round 2027-01-02), read from the code, not measured by me.
+
+_install_signal_handlers (lib/App/karr/Foundation.pm) sets a handler for TERM, INT and HUP without looking at what was there. A foundation started with SIGHUP ignored -- nohup karr-foundation ..., or a parent that ignores it -- therefore stops its command and exits on SIGHUP: in the drain for a long time, since k440 also in chain and in the coordination agent run. _restore_default_signal_handlers then sets DEFAULT, so the ignore is gone for the rest of the process as well.
+
+The comment in lib/App/karr/Foundation/Runner.pm (child branch of _run_command, "a signal the foundation was started ignoring stays ignored, as an exec leaves it") describes the other behaviour: by the time the child looks, $SIG{HUP} is the handler, not IGNORE, and the child gets DEFAULT.
+
+Two defensible readings:
+- ignore: a signal that was ignored at start stays ignored (the Unix convention behind nohup); the handlers are installed only over a disposition that is not IGNORE, and the restore puts back what was there. nohup karr-foundation then survives a closing terminal, and so does its command.
+- stop: karr-foundation stops on SIGHUP however it was started; the Runner comment is corrected to say so.
+
+Done when: the chosen behaviour is pinned by a test (start with HUP ignored, send HUP) and the comment in Runner.pm says what the code does.
