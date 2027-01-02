@@ -1172,7 +1172,11 @@ sub run {
     # are routed by an assignment that does not exist yet reaches exactly this
     # branch -- no board resolves an agent, because nothing has said which one
     # -- and it is the branch that most needs the coordination agent.
+    # Under the stop handlers, as the call at the end of a drain is (k440): it
+    # is the only thing on this branch that starts a command.
+    $self->_install_signal_handlers;
     $self->_coordinator->dispatch;
+    $self->_restore_default_signal_handlers;
     return 0;
   }
 
@@ -1421,6 +1425,11 @@ sub _run_chain {
   user_error( 'Usage: karr-foundation chain [--dry-run] [--verbose]'
     . ': the chain takes no arguments; what runs is what the plan in '
     . 'the hub says is ready' ) if @argv;
+  # A step's command and the coordination agent below are forked like a
+  # drain's agent, so the drain's stop handlers are in force for both (k440).
+  # Without them a SIGTERM, SIGINT or SIGHUP here ended this process alone: the
+  # command went on under init in a repository whose lock had just come free.
+  $self->_install_signal_handlers;
   my $exit = $self->_executor->run;
   # The three chain-side deviations -- a kind: plan step, an escalate_to_ai
   # question, a step gone stale -- are recorded by the executor as it meets
@@ -1428,6 +1437,7 @@ sub _run_chain {
   # it could (#210). The exit code is the executor's either way: whether a
   # planner was called says nothing about whether this binary did its job.
   $self->_coordinator->dispatch;
+  $self->_restore_default_signal_handlers;
   return $exit;
 }
 

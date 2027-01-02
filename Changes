@@ -30,6 +30,9 @@
     - karr-foundation reports a command it cannot start and counts it as a
       failed run, instead of running the later boards twice.
 
+    - karr-foundation chain and the coordination agent's run stop their
+      command on SIGTERM, SIGINT and SIGHUP instead of leaving it running.
+
     - Fixed tests that could stop the install on Windows, macOS, BSD, Solaris,
       slow hosts and with git 2.51 or newer.
 
