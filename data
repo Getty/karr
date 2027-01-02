@@ -1,0 +1,26 @@
+---
+block_reason: 'Decision for the maintainer (large restructuring, after 0.701). Extract
+  the two transports behind one interface with a route table? Recommended: yes, as
+  its own release. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:37:21Z
+id: 461
+priority: low
+status: backlog
+tags:
+- structure
+- transport
+- decision
+title: 'Decide (structure): the two transports behind one interface with one route
+  table'
+updated: 2027-01-02T07:37:28Z
+---
+
+Stability round 2027-01-02 (lines at 8c17d39).
+
+Git.pm orders the native route (Git::Native/libgit2) and the git CLI by hand in four places, each differently: fetch is native then CLI on any exception (3186-3203); the guarded push is CLI, native only when git cannot start (3427-3438); forced push, push_ref and custom refspecs are native then CLI (3143-3179); remote_has_board splits a 10 s budget (2023-2098); the access probe is CLI only (2849-2895). Time limits differ too: per socket operation on the native route (none on its local transport, no wall clock), a 120 s wall clock on the CLI. The lease semantics exist twice with no shared contract -- two findings of this round (landed work read as stale on the native route; hooks skipped on a local-path remote) are parity defects between the two.
+
+Cut: a native and a CLI backend with the same operations returning the same outcome record, plus one per-operation route table. Large: about 1,500 lines move into two modules. Seam tests today: t/74, t/170, t/208, t/409, t/410 (the only file running both routes over one scene), t/390.
+
+The cheap part needs no decision and gets its own card if wanted: a parity test that runs one scene matrix over both routes.
