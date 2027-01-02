@@ -1,0 +1,27 @@
+---
+block_reason: 'Decision for the maintainer. Should a ''running'' chain step whose
+  runner is gone go back to pending automatically once its timeout has passed? Recommended:
+  yes. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:34:16Z
+id: 451
+priority: high
+status: backlog
+tags:
+- foundation
+- chain
+- decision
+title: 'Decide: a chain step left ''running'' by a dead tick is never recovered and
+  never shown'
+updated: 2027-01-02T07:34:25Z
+---
+
+Stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+ready_steps takes only pending steps (lib/App/karr/Foundation/ChainStore.pm:607-619). The executor sets a step to running and pushes that before the work (lib/App/karr/Foundation/Executor.pm:657-723). Nothing ages out a running step, the overview shows no chain state (lib/App/karr/Foundation/Overview.pm:58-151), and plan refuses while a step runs (ChainStore.pm:329-334).
+
+Scenario: a tick dies in the middle of a step (OOM, reboot, kill). Its dependents wait forever, "chain" prints nothing ready and exits 0, --status shows nothing, and plan cannot rewrite the chain.
+
+Option A (recommended): a running step whose claim is older than its timeout (plus a margin) is named by chain and --status as orphaned and goes back to pending automatically.
+Option B: only name it (chain and --status) and add an explicit command to reset it; never requeue on its own.
