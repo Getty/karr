@@ -928,9 +928,12 @@ The drain then ends without judging that run -- a card that did not move
 because its move was taken back is no stall -- and returns C<skipped>, which
 a chain step reads as "try again", not as a failure. An auto-block whose push
 is denied is taken back the same way, and the clone learns C<denied>. A push of
-an auto-block that fails for any other reason leaves the block in this clone
-only: the board log says C<AUTOBLOCK-UNPUSHED> and STDERR says it was not
-pushed.
+an auto-block that the remote answers with a refusal leaves the block in this
+clone only: the board log says C<AUTOBLOCK-UNPUSHED> and STDERR says it was
+not pushed. A push that fails without an answer is sent once more; the remote
+that holds the block by then makes it an C<AUTOBLOCK>, and without an answer
+the second time the log and STDERR say that the block may or may not be on the
+remote.
 
 The hub follows the same rule. In a hub clone that is read-only, C<ask>,
 C<answer>, C<plan> and C<chain> write nothing: they pull, then refuse with
@@ -3089,6 +3092,22 @@ sub _select_ticket {
 # push keeps the block in this clone, says so and is false (k445). The journal
 # also tells whether the card got there although the push as a whole failed: a
 # push that is not atomic can refuse another ref and take this one.
+#
+# A push that failed without an answer from the remote -- the connection
+# ended, the remote was not reached -- says nothing about where the block is:
+# the remote may have written the card and lost the reply. So it is pushed
+# once more, which is the question: a remote that holds the card as sent calls
+# it up to date, and one that never got it takes it now (App::karr::Git/push,
+# k416). "In this clone only" is said where the remote answered and did not
+# take the card; without an answer the second time either, the line says that
+# it is not known (k517).
+my %PUSH_ANSWERED = map { $_ => 1 } qw( denied rejected stale );
+
+sub _push_class {
+  my ( $self, $git ) = @_;
+  return ( $git->push_failure || {} )->{class} // 'other';
+}
+
 sub _autoblock_task {
   my ( $self, $repo, $id, $reason, $claims ) = @_;
   return if $self->dry_run;
@@ -3112,25 +3131,44 @@ sub _autoblock_task {
   $git->start_journal;
   $store->save_task( $task );
   # Best-effort propagate to remote -- except a denial, which leaves nothing.
-  if ( $git->push ) {
+  my $card   = "refs/karr/tasks/$id/data";
+  my $pushed = $git->push;
+  $pushed = $git->push
+    unless $pushed
+        || $PUSH_ANSWERED{ $self->_push_class($git) }
+        || grep { $_ eq $card } $git->landed_own_writes;
+  if ( $pushed ) {
     try {
       my $state = App::karr::CloneState->for_git( $git );
       $state->note_push_landed( sent => $git->push_sent ) if $state;
     };
   }
-  elsif ( ( ( $git->push_failure || {} )->{class} // '' ) eq 'denied' ) {
+  elsif ( $self->_push_class($git) eq 'denied' ) {
     warn "karr-foundation: the auto-block of task#$id in $repo was taken back.\n"
        . App::karr::CloneState->denied_push( $git, take_back => 1 ) . "\n";
     $self->_append_log( $repo, "AUTOBLOCK-SKIP task#$id: write access denied, "
       . 'the block was taken back; this clone is now read-only for the board' );
     return 0;
   }
-  elsif ( !grep { $_ eq "refs/karr/tasks/$id/data" } $git->landed_own_writes ) {
-    my $class = ( $git->push_failure || {} )->{class} // 'other';
-    warn "karr-foundation: the auto-block of task#$id in $repo was not pushed.\n"
-       . App::karr::CloneState->failed_push($git) . "\n";
-    $self->_append_log( $repo, "AUTOBLOCK-UNPUSHED task#$id: push failed "
-      . "($class), blocked in this clone only -- $reason" );
+  elsif ( !grep { $_ eq $card } $git->landed_own_writes ) {
+    my $class = $self->_push_class($git);
+    # Remembers the failure for the clone's lasting warning, in both cases.
+    my $saved = App::karr::CloneState->failed_push($git);
+    if ( $PUSH_ANSWERED{$class} ) {
+      warn "karr-foundation: the auto-block of task#$id in $repo was not pushed.\n"
+         . "$saved\n";
+      $self->_append_log( $repo, "AUTOBLOCK-UNPUSHED task#$id: push failed "
+        . "($class), blocked in this clone only -- $reason" );
+    }
+    else {
+      # Its line would say "not on the remote", which nobody measured.
+      warn "karr-foundation: the push of the auto-block of task#$id in $repo "
+         . "failed ($class).\n"
+         . 'The block is in this clone and may or may not be on the remote.'
+         . "\n";
+      $self->_append_log( $repo, "AUTOBLOCK-UNPUSHED task#$id: push failed "
+        . "($class), may or may not be on the remote -- $reason" );
+    }
     return 0;
   }
   $self->_append_log( $repo, "AUTOBLOCK task#$id: $reason" );

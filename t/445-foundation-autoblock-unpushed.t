@@ -19,16 +19,28 @@ use App::karr::BoardStore;
 #
 # Throwaway repositories, a remote that refuses or cannot be reached, and an
 # agent that is `true`: ticket mode hands it the one card, it moves nothing.
+#
+# Ticket k517: "in this clone only" is what a remote that answered and did not
+# take the block makes true. A remote that cannot be reached answers nothing,
+# so there the line says that the block may or may not be on the remote; that
+# it is not, here, is what the test knows and the foundation cannot
+# (t/517-foundation-autoblock-lost-reply.t has the remote that took it).
 
+# name, push_failure class, where the log line says the block is, what the
+# terminal is told, how the remote is broken
 my @ways = (
-  [ 'a remote that refuses the push', 'rejected', sub {
+  [ 'a remote that refuses the push', 'rejected', 'blocked in this clone only',
+    sub { qr/^karr-foundation: the auto-block of task#1 in \Q$_[0]\E was not pushed\.\n.*not on the remote/ms },
+    sub {
       my ($s) = @_;
       my $hook = path( $s->{origin} )->child( 'hooks', 'pre-receive' );
       $hook->parent->mkpath;
       $hook->spew_utf8("#!/bin/sh\necho 'no blocks here' >&2\nexit 1\n");
       chmod 0755, "$hook" or die "chmod: $!";
     } ],
-  [ 'a remote that cannot be reached', 'unreachable', sub {
+  [ 'a remote that cannot be reached', 'unreachable', 'may or may not be on the remote',
+    sub { qr/^karr-foundation: the push of the auto-block of task#1 in \Q$_[0]\E failed \(unreachable\)\.\nThe block is in this clone and may or may not be on the remote\.$/m },
+    sub {
       my ($s) = @_;
       system( 'git', '-C', "$s->{clone}", 'remote', 'set-url', '--push',
         'origin', closed_port_url() ) == 0 or die 'set-url';
@@ -66,7 +78,7 @@ sub scene {
 }
 
 for my $way (@ways) {
-  my ( $name, $class, $break ) = @$way;
+  my ( $name, $class, $where, $told, $break ) = @$way;
 
   subtest $name => sub {
     my $s = scene();
@@ -77,11 +89,9 @@ for my $way (@ways) {
     is scalar @lines, 1, 'one line about the block in the board log'
       or diag explain \@lines;
     like $lines[0] // '',
-      qr/ AUTOBLOCK-UNPUSHED task#1: push failed \($class\), blocked in this clone only -- auto-block: no progress after 1 attempts \(foundation\)\z/,
+      qr/ AUTOBLOCK-UNPUSHED task#1: push failed \($class\), $where -- auto-block: no progress after 1 attempts \(foundation\)\z/,
       'which says it was not pushed, and why';
-    like $warned,
-      qr/^karr-foundation: the auto-block of task#1 in \Q$s->{clone}\E was not pushed\.\n.*not on the remote/ms,
-      'and the terminal is told';
+    like $warned, $told->( $s->{clone} ), 'and the terminal is told';
 
     ok card( $s->{clone} )->has_blocked, 'the card stays blocked in this clone';
     ok !card( $s->{origin} )->has_blocked, 'and is not on the remote';
