@@ -1,0 +1,46 @@
+---
+claimed_at: 2027-01-02T09:42:25Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T09:42:36Z
+created: 2027-01-02T08:11:49Z
+id: 484
+priority: medium
+started: 2027-01-02T09:42:36Z
+status: done
+tags:
+- foundation
+- signals
+- stability
+title: 'karr-foundation: the runner''s child carries the foundation''s stop handlers
+  until exec'
+updated: 2027-01-02T09:42:36Z
+---
+
+Found while fixing k439 (stability round 2027-01-02), derived from code, not reproduced.
+
+Between fork and exec the child of Foundation/Runner.pm _run_command is a copy of the foundation and still has its SIGTERM/SIGINT/SIGHUP handlers installed. A signal that reaches the child in that window runs the foundation handler inside the child: in a concurrent run it signals the sibling runs, and it writes state the parent owns. The same holds for the child of Foundation.pm _spawn_repo until it has installed its own handlers.
+
+Done when: a stop signal delivered to the child between fork and exec ends only that child (default disposition, or the signals are blocked across the fork and reset in the child), the parent and the sibling runs are untouched, and a test pins it.
+
+2027-01-02 09:20 Hub review of k440: since k440 the same fork-to-exec window exists on the chain and coordinator paths (the handlers are installed there too). Also from the k440 worker: a stop signal between fork and the _live_agent record finds no live agent and orphans the command -- same window, parent side.
+
+2027-01-02 09:40 Worker: both sides of the window reproduced and closed, at both fork sites.
+
+Reproduced (new t/484-foundation-fork-window.t, fork override with a hook inside fork keyed by the calling sub; red run 4 of 5 subtests failing):
+- Runner child: the foundation's stop handler ran in the command's child. Harmless in effect today (no live agent, no sibling list in that copy; it left with 128+signal, which the parent books the same as a signal death) -- the only red assertion there is "the handler did not run in the child".
+- _spawn_repo child: a fresh board child still held the sibling list and sent the running sibling SIGTERM; the sibling's command was stopped mid-run and its board left unbooked.
+- Runner parent: SIGTERM before _live_agent was set ended the foundation with 143 and left the command running under init, .karr.lock left behind.
+- _spawn_repo parent: SIGTERM before the child was in _live_children ended the foundation with 143 and left the board's whole drain (child plus command) running.
+
+Fix: Runner gets _hold_stop_signals / _release_stop_signals (POSIX::sigprocmask, SIGTERM/SIGINT/SIGHUP, old mask restored). _run_command: held across the fork; child sets the three to DEFAULT unless ignored and restores the mask before chdir/exec (a failed restore is a start failure, exit 127); parent restores after _live_agent. _spawn_repo: same hold; parent enters the child in _live_children itself before restoring (the line moved out of _run_concurrent); child restores after emptying the inherited bookkeeping and keeps the handler as its own. MSWin32: _hold returns nothing, nothing new runs there; sigprocmask and its constants are called fully qualified, not imported.
+
+Green: t/484 (5), t/122 (6), t/440 (5), t/33-foundation-run (20), t/186 (16), t/188 (41), t/202 (43), t/31 (51), t/352 (1), t/334 (14), t/124 (14); two passes, no skips. Two mutations of the fix (child keeps the signals held; child resets an ignored signal) each turn t/484 red.
+
+Drift seen, not fixed:
+- A stop signal while no command is live (between lock and first run, or between runs) exits without removing .karr.lock: the handler releases the lock only through _live_agent. The flock is gone, so the next tick is not locked out; the file is stale.
+- The parent's handler gives board children 5 s and then SIGKILLs them; a child killed that way leaves its command (own process group) under init.
+
+Ready for review. Changed: lib/App/karr/Foundation/Runner.pm, lib/App/karr/Foundation.pm; new: t/484-foundation-fork-window.t (untracked, must be staged). Check: prove -l t/484-foundation-fork-window.t (5 subtests; red 4 of 5 before the fix). Tree also holds the k465 worker's uncommitted files, not part of this card. Changes not edited.
+
+2027-01-02 09:42 Committed as 03f9bf6 on branch worktree-stabilitaet-2027-01-02 (not yet on main).
