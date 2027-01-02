@@ -1,0 +1,22 @@
+---
+block_reason: 'Decision for the maintainer. On SIGTERM/SIGINT: only report what is
+  unpublished, or also try to push it? Recommended: report. Answer: report / push'
+blocked: true
+class: standard
+created: 2027-01-02T07:28:52Z
+id: 435
+priority: low
+status: backlog
+tags:
+- signals
+- decision
+title: 'Decide: should the push insurance run when karr is stopped by SIGTERM or SIGINT?'
+updated: 2027-01-02T07:29:00Z
+---
+
+Stability round 2027-01-02. Companion of the card "SIGTERM or SIGINT ends karr without a word, with a live git child and leftover temp files", which makes a signalled karr stop its git child, clean up and report what is unpublished.
+
+Open choice: on die/croak SyncGuard pushes what the command wrote (up to 3 attempts, lib/App/karr/SyncGuard.pm:247). On a signal nothing runs today.
+
+Option A (recommended): report only. Whoever sends SIGTERM wants the process gone; a push of up to 3 attempts delays that by the transport timeout, and the next karr command announces and publishes the rest.
+Option B: run the insurance push once (one attempt, short timeout) before exiting.
