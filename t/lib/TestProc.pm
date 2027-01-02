@@ -11,24 +11,34 @@ our @EXPORT_OK = qw( proc_state proc_running );
 # group leaves behind, so they stay zombies for the whole run. A zombie is
 # gone for these tests: it runs nothing and holds nothing.
 
+# Where the Linux process table is read; t/353 points it elsewhere to take the
+# road of a host without /proc/PID/stat.
+our $PROC_ROOT = '/proc';
+
 # The state letter of $pid ('R', 'S', 'Z', ...), undef when there is no such
-# process, and '?' where neither /proc nor ps tells it.
+# process, and '?' when it is there but neither /proc nor ps tells its state.
 sub proc_state {
     my ($pid) = @_;
-    if ( open my $fh, '<', "/proc/$pid/stat" ) {
+    if ( open my $fh, '<', "$PROC_ROOT/$pid/stat" ) {
         my $line = <$fh>;
         close $fh;
         # pid (comm) S ... -- comm may hold spaces and parens, so cut at the last ")"
         return $1 if defined $line && $line =~ /\)\s+(\S)/;
         return undef;    # gone between open and read
     }
-    return undef if -d '/proc/self' && !-e "/proc/$pid";
+    return undef if -d "$PROC_ROOT/self" && !-e "$PROC_ROOT/$pid";
     if ( $^O ne 'MSWin32' ) {
-        my $out = `ps -o stat= -p $pid 2>/dev/null`;
-        if ( defined $out && $out =~ /^\s*(\S)/ ) { return $1 }
-        return undef if $? == 0 || ( $? >> 8 ) == 1;    # ps ran, no such pid
+        # k414: no ps column is known everywhere -- s= is the POSIX XSI one
+        # (Solaris has no stat=), stat= the BSD and procps one. A ps that fails
+        # says nothing about the process.
+        for my $column (qw( s stat )) {
+            my $out = `ps -o $column= -p $pid 2>/dev/null`;
+            return $1 if $? == 0 && defined $out && $out =~ /^\s*([A-Za-z])/;
+        }
     }
-    return kill( 0, $pid ) ? '?' : undef;
+    # Only kill 0 may say "gone": EPERM means it is there and not ours.
+    return '?' if kill 0, $pid;
+    return $!{ESRCH} ? undef : '?';
 }
 
 # True while $pid runs; false once it is gone or only a zombie.
