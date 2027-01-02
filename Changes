@@ -63,8 +63,8 @@
     - karr-foundation removes a board's lock file while it still holds the
       lock, so two ticks never hold one board.
 
-    - karr-foundation names a `.karr.state` it cannot read, or that is not a
-      JSON object, once and treats it as empty.
+    - karr-foundation treats a `.karr.state` that does not decode as empty and
+      says so once; one it cannot read is left alone and the board skipped.
 
     - karr-foundation skips a board whose `.karr` does not parse or has a
       non-number in a numeric key (`max_runtime: 30m`, `none`), and says why.

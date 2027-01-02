@@ -60,6 +60,9 @@ sub _print_overview {
   for my $repo (@$repos) {
     my $karr_problem;
     my $karr   = $self->foundation->_load_karr( $repo, \$karr_problem );
+    # Or a .karr.state that is there and cannot be read (k513): the same flag,
+    # because the same happens -- the board is skipped until it is fixed.
+    $karr_problem //= $self->foundation->_state_problem($repo);
     my %states = $self->foundation->_task_states($repo);
 
     my %count;
@@ -84,8 +87,8 @@ sub _print_overview {
     my @flags;
     push @flags, 'disabled' if $disabled;
     push @flags, "read-only: $read_only->{mode}" if $read_only;
-    # A .karr nobody can take at its word (k444): no agent runs here, so none
-    # is named below.
+    # A .karr nobody can take at its word (k444), or a state nobody can read
+    # (k513): no agent runs here, so none is named below.
     push @flags, 'karr-error' if defined $karr_problem;
     push @flags, 'agent-running' if $self->foundation->_lock_held($repo);
     if ( $self->foundation->_cooldown_active($repo) ) {

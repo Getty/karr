@@ -263,21 +263,27 @@ has _unreadable_named => (
   default => sub { {} },
 );
 
-# What an existing state file holds, always a hash. One that cannot be read,
-# does not decode or decodes to something else counts as empty -- the next
-# write puts a fresh object in its place -- and is named once per process: a
-# tick reads the file many times over (k446). The reason is a fixed one or the
-# $! of the read; the decoder's own text quotes the file (k512).
+# What an existing state file holds, as a hash. One that does not decode or
+# decodes to something else counts as empty -- the next write puts a fresh
+# object in its place -- and is named once per process: a tick reads the file
+# many times over (k446). The reason is a fixed one; the decoder's own text
+# quotes the file (k512).
+#
+# One that is there and cannot be read -- no permission, an I/O error, a
+# directory of that name -- is not damaged, and nothing is known of what it
+# holds: undef, which no caller writes over (k513). $$unread, where asked for,
+# gets the $! of the read and the caller does the naming; without it the file
+# is named here, once as well.
 sub _read_state {
-  my ( $self, $state_file ) = @_;
-  my $why;
+  my ( $self, $state_file, $unread ) = @_;
+  my ( $why, $error );
   my $data = try {
     # Bytes that are no UTF-8 would be quoted by the warning they cause.
     local $SIG{__WARN__} = sub { die $_[0] };
     json_decode( $state_file->slurp_utf8 );
   } catch {
     if ( blessed($_) && $_->isa('Path::Tiny::Error') ) {
-      $why = $_->{err};
+      $error = $_->{err};
     }
     else {
       my ( $offset ) = "$_" =~ /at character offset (\d+)/;
@@ -287,17 +293,43 @@ sub _read_state {
     undef;
   };
   return $data if ref $data eq 'HASH';
+  my $named = $self->_unreadable_named->{"$state_file"}++;
+  if ( defined $error ) {
+    if ( $unread ) {
+      $$unread = $error;
+    }
+    elsif ( !$named ) {
+      warn "karr-foundation: cannot read $state_file: $error "
+         . "-- left as it is\n";
+    }
+    return undef;
+  }
   warn "karr-foundation: cannot read $state_file: "
      . ( $why // 'not a JSON object' ) . " -- treated as empty\n"
-    unless $self->_unreadable_named->{"$state_file"}++;
+    unless $named;
   return {};
+}
+
+# One line naming a state file that is there and cannot be read, in the shape
+# of a .karr problem (App::karr::Foundation/_load_karr), or undef. Whoever is
+# about to start something on the board asks first and starts nothing: under a
+# state nobody can read the cooldown and the attempt counters are unknown, and
+# what the run has to record could not be added to it (k513).
+sub _state_problem {
+  my ( $self, $repo ) = @_;
+  my $state_file = $self->_state_file( $repo );
+  return undef unless $state_file->exists;
+  my $error;
+  $self->_read_state( $state_file, \$error );
+  return defined $error ? "$state_file cannot be read: $error" : undef;
 }
 
 sub _state_get {
   my ( $self, $repo, $key ) = @_;
   my $state_file = $self->_state_file( $repo );
   return undef unless $state_file->exists;
-  return $self->_read_state( $state_file )->{$key};
+  my $data = $self->_read_state( $state_file ) or return undef;
+  return $data->{$key};
 }
 
 sub _state_set {
@@ -305,6 +337,7 @@ sub _state_set {
   return if $self->foundation->dry_run;
   my $state_file = $self->_state_file( $repo );
   my $data = $state_file->exists ? $self->_read_state( $state_file ) : {};
+  return unless $data;
   $data->{$_} = $kv{$_} for keys %kv;
   $state_file->spew_utf8( json_encode( $data ) );
 }
@@ -318,7 +351,7 @@ sub _state_del {
   return if $self->foundation->dry_run;
   my $state_file = $self->_state_file( $repo );
   return unless $state_file->exists;
-  my $data = $self->_read_state( $state_file );
+  my $data = $self->_read_state( $state_file ) or return;
   my $gone = 0;
   for my $key ( @keys ) {
     next unless exists $data->{$key};

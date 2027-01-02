@@ -24,6 +24,10 @@ use App::karr::Encoding qw( json_decode );
 #
 # Ticket k512: the line names the file and a fixed reason, nothing out of it.
 #
+# Ticket k513: that is for a file that was read. One that is there and cannot
+# be read is not empty and is left as it is; the board is skipped for it
+# (t/513-foundation-state-read-error.t).
+#
 # Throwaway repositories, and an agent that is `echo`. No real agent is started.
 
 my @KEEP;   # Path::Tiny tempdirs vanish with their object; hold them
@@ -184,8 +188,9 @@ subtest 'a state file that cannot be read at all gives the system reason only' =
   my ( $warned, $died ) = warnings_of( sub { $f->_state_get( $s->{repo}, 'hash' ) } );
   is $died, '', 'nothing dies';
   my @named = named_lines( $s, $warned );
+  # Not "treated as empty" (k513): nothing was read that could be empty.
   like $named[0] // '',
-    qr/\Akarr-foundation: cannot read \Q$file\E: [^\/()\n]+ -- treated as empty\n\z/,
+    qr/\Akarr-foundation: cannot read \Q$file\E: [^\/()\n]+ -- left as it is\n\z/,
     'the reason is the $! text, with no call and no second path';
 };
 

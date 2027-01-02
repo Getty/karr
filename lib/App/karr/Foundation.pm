@@ -247,7 +247,7 @@ has _state => (
   handles => [qw(
     _lock_held _acquire_lock _release_lock _force_release_lock
     _read_lock_metadata
-    _state_get _state_set _state_del
+    _state_get _state_set _state_del _state_problem
     _cooldown_active _set_cooldown _clear_cooldown
     _bump_attempts _reset_attempts
   )],
@@ -1680,7 +1680,9 @@ sub _plan_repos {
     }
     # A .karr that cannot be taken at its word says nothing about an agent, so
     # none is resolved from it (k444): no fork, and _process_repo says the skip.
+    # The same for a .karr.state that cannot be read (k513).
     $karr //= $self->_load_karr( $repo, \$problem );
+    $problem //= $self->_state_problem( $repo );
     if ( defined $problem ) {
       $p{karr_problem} = $problem;
       push @plan, \%p;
@@ -2114,8 +2116,11 @@ sub _process_repo {
 
   # A .karr that does not load, or has a number that is none, asks for a
   # contract nobody can read: no agent starts under the defaults instead (k444).
+  # Nor under a .karr.state that is there and cannot be read (k513): whether
+  # the board is in cooldown is in it, and so is what this run would add to.
   my $problem;
   my $karr = $self->_load_karr( $repo, \$problem );
+  $problem //= $self->_state_problem( $repo );
   if ( defined $problem ) {
     $self->_warn_broken_karr( $problem );
     # The reason becomes a chain step's detail.
@@ -3251,8 +3256,9 @@ sub _load_karr {
   return $karr;
 }
 
-# The problem line of _load_karr as it may leave this machine: naming the file,
-# not where the repository lies here.
+# The problem line of _load_karr or _state_problem as it may leave this
+# machine: naming the file, .karr or .karr.state, not where the repository
+# lies here. The one prefix is the start of both paths.
 sub _karr_problem_to_publish {
   my ( $self, $repo, $problem ) = @_;
   my $karr_file = $repo->child('.karr');
