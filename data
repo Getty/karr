@@ -1,0 +1,37 @@
+---
+class: standard
+completed: 2027-01-02T11:58:04Z
+created: 2027-01-02T11:43:55Z
+id: 512
+priority: high
+started: 2027-01-02T11:58:04Z
+status: done
+tags:
+- foundation
+- messages
+- stability
+title: 'karr-foundation: the messages about a broken .karr and .karr.state quote file
+  content, and one of them reaches the remote'
+updated: 2027-01-02T11:58:04Z
+---
+
+Measured by the hub reviewer on aba7970 (stability round 2027-01-02). Rule: a message names the file and the key, never the value.
+
+- _load_karr (lib/App/karr/Foundation.pm) quotes the value of a numeric key that is no number: max_runtime: "sekret-9931" is not a number.
+- _load_karr hands the YAML parser text through, which can contain file content: No anchor for alias sekretalias9931.
+- In a chain shell step that text, with the absolute path of the file, becomes the step detail and so goes to refs/karr-foundation/* on the remote (Executor.pm, _run_shell_step; read, not measured).
+- _read_state (lib/App/karr/Foundation/State.pm, k446) prints the JSON decoder text for a .karr.state that does not decode; that text can quote the file content too (to be measured).
+- Hint from the same review: a YAML boolean at a numeric key is taken as a number (max_runtime: true counts as 1 second; false is reported as "").
+
+Done when:
+- the numeric-key message names file, key and the expected form (must be a number), not the value; a YAML boolean at a numeric key is refused the same way;
+- a .karr that does not parse is named with file, line and column only;
+- the step detail that goes to the remote names the file without the absolute path of this machine;
+- the .karr.state message gives no file content (where the decoder offers a position, that);
+- a test puts a marker into a value, an alias name and a state file and shows that it appears nowhere: STDERR, --status, the chain step detail, the board log.
+
+2027-01-02 11:45 Where the rule comes from, so that it is not read as the maintainer s requirement for karr: "key yes, value no" is the rule for the DBIO error texts; applying it to karr messages is the hub coordinator s transfer and this round s choice. The hard part that holds independently: content of files karr read (values, parser text, absolute paths) does not go to refs/karr-foundation/* or into a pushed log.
+
+k512 ready for review, uncommitted. Foundation.pm (_load_karr, _karr_problem_to_publish), Foundation/State.pm (_read_state), Foundation/Executor.pm (shell step detail; ticket step gets the same form via _process_repo reason), t/444, t/446. Messages quote nothing from the file. Red before: t/444 51 of 66 failed, t/446 6 of 20. Green after: 30 foundation test files in one prove call, 868 tests, no skips; then one added subtest, t/444 + t/124 rerun, 81 tests. Full suite not run. Drift for this board, not fixed: (1) an unknown mode: or agent: value from .karr is quoted in the error, and in a ticket step reaches the remote detail; (2) YAML::XS alias names pass clean_error in Coordinator.pm:238, ChainStore.pm:964, Questions.pm:621; (3) fleet config errors quote file content (Foundation.pm:219, Agents.pm:137-173).
+
+2027-01-02 11:57 Committed as a14cbff on worktree-stabilitaet-2027-01-02.
