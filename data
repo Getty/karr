@@ -1,0 +1,52 @@
+---
+class: standard
+completed: 2027-01-02T16:28:13Z
+created: 2027-01-02T07:25:41Z
+id: 422
+priority: medium
+started: 2027-01-02T16:28:13Z
+status: done
+tags:
+- push
+- messages
+- stability
+title: A timed-out push is described as an unreachable remote and as not published
+updated: 2027-01-02T16:28:13Z
+---
+
+Found in the stability round 2027-01-02, derived from code; the timeout repro of the deletion card shows the push had in fact landed (lines at 8c17d39).
+
+A timeout is recorded with the class unreachable (lib/App/karr/Git.pm:3504-3509, 4838-4843, 2889-2890). The final message says the remote "could not be reached" and "Saved in this clone, not on the remote" (lib/App/karr/Role/SyncLifecycle.pm:504-517). With a slow server-side hook both statements are wrong: the remote answered, and the push may have landed. Nothing names KARR_TRANSPORT_TIMEOUT.
+
+Done when: the message after a timed-out push says the outcome is not known (the push may have landed), no longer claims the remote was unreachable, and names KARR_TRANSPORT_TIMEOUT; class name and exit code stay as they are; a test pins the text.
+
+2027-01-02 13:22 Hub review of d2074de, measured: a deletion lands, then the remote is gone; karr delete says "saved in this clone, not on the remote ... Other clones do not see this yet" (lib/App/karr/CloneState.pm:863-864), but on the remote the card is gone. Same family as this card: after three attempts without an answer (class unreachable as well as a timeout) the closing lines state "not on the remote", which nobody measured. For a failure without an answer from the remote the wording has to be "may not be on the remote", the sentence k517 put right for karr-foundation. Take both along here: the timeout text and the saved-here line for every class where the remote did not answer.
+
+2027-01-02 13:36 From k487: after a failed first claim push, _push_hub (lib/App/karr/Foundation.pm) warns "push of refs/karr-foundation/ failed. Saved in this clone, not on the remote: ..." also when the second push shows the hub has it. Same unmeasured wording; check that the corrected line reaches this caller too.
+
+Wording only; classes, exit codes, JSON shapes and behaviour unchanged.
+
+A push failure now says "not on the remote" only where the remote answered (denied, rejected, stale -- the line k517 drew). For every other class the saved line, the stdout note, the set-refs message and the lasting warning say "may or may not be on the remote" / "changes that may not be on the remote". A push that got no answer in time no longer reads "could not be reached": it says "gave no answer in time (REASON)", "The outcome is not known: the push may have landed." and "Run 'karr sync' to find out and to publish what is missing."; the reason names KARR_TRANSPORT_TIMEOUT and the limit that applied, on the CLI route and for a native read timeout.
+
+Changed: Git.pm, CloneState.pm (new: push_unanswered, push_timed_out, unanswered_here_line), Role/SyncLifecycle.pm, Role/BoardAccess.pm, Cmd/SetRefs.pm; POD only in SyncGuard.pm and Cmd/Import.pm. New test t/422-unanswered-push-wording.t (9 subtests: timeout on both routes via a silent peer, a remote that takes the push and is gone on both routes, refused connection, rejected as control, lasting warning by recorded class, the SyncGuard insurance). Old wording pins updated in t/333, t/334, t/367, t/417, t/499, t/73; warning filters in t/419, t/499, t/509.
+
+Red before: 8 of 8 subtests against ab21730 (the ninth, the SyncGuard insurance, was added after the fix and never ran red). Targeted run after: 26 files in three runs, 116 + 111 + 257 tests, PASS, no skips, no git daemon left. Full suite not run (reviewer).
+
+Replaced claims: t/333 (after a push to a closed port the change was "not on the remote" -> the unanswered form; the headline "could not be reached" and "still not on the remote" after --local-only are kept), t/417 and t/367 (class other on the CLI route), t/334 (hub push to a closed port), t/499, t/73.
+
+Worker's choices: class "other" counts as unanswered, as in k517 -- so a failure where the remote did answer (leftover ref lock, 429, native 403) gets the weaker line, true but less sharp; the reason string carries the limit; three new class methods on CloneState; the probe's "once the remote can be reached" is left (a probe sends nothing).
+
+Not tested: set-refs against a remote that answers and refuses, the unanswered branch of _pull_after_stale_push, the "known to be on the remote" partial note, a native connect or write timeout.
+
+Follow-ups, not built here: (1) telling "other with an answer" apart, and the lasting warning after a later denial ("Still only in this clone, not on the remote" can name refs from an earlier unanswered push), need a recorded "answered" fact, more than wording -- own card; (2) Foundation.pm _push_hub: the saved line arrives corrected, its closing line still says "retry once the remote can be reached" after a timeout -- small follow-up in the foundation lane under this card; (3) docs and skills still quote the old lines: docs/storage.md, docs/adr/0009, both copies of kanban-issues-karr-coordination and kanban-issues-karr-ticket, karr-core, the POD of Cmd/Create.pm and Dispatch.pm (doc lane).
+
+Left as it is (main session's call): the headline "Push failed after 3 attempts: the remote ... could not be reached (reason)" speaks for the last attempt only and is not narrowed.
+
+2027-01-02 14:42 Committed as a24ac72 on worktree-stabilitaet-2027-01-02 (index check: 8 files, 102 tests, PASS). The card stays in review until the small _push_hub follow-up (closing line after a timeout, foundation lane) is committed. Recorded "answered" fact: k529.
+
+2027-01-02 16:23 Foundation follow-up built (foundation worker), at the release manager: auto-block, step claim and the closing line of the hub push ask the fact answered (k529) instead of a class table of their own. A ref lock on the remote and a pre-push hook that does not let the push out are answers: no second push, "blocked in this clone only" / "claim not won", no "may or may not". A timeout or lost reply stays unanswered. While an earlier unanswered push is on record (push_in_doubt) the cautious line stays -- for the claim push also one more push --, except where the hub calls the step ref itself stale. A timed-out hub push is named so, with KARR_TRANSPORT_TIMEOUT, and says the outcome is not known.
+Red before (against 8062306): t/422-foundation-answered-push.t 7 of 13 subtests, 25 assertions. Targeted: 5 files / 47 tests and 8 files / 103 tests pass. Replaced claim: t/487 last subtest asked for "may or may not hold the step" under a ref lock that stays; the hub had refused every ref there.
+The worker's choices, open as one-word questions if wanted: claim push with only an earlier recorded unanswered push -- in_doubt (built) or unanswered; auto-block second push with only an earlier recorded one -- no (built) or yes.
+Not tested: ref lock on the native route, pre-push over http(s) or git:// in foundation, a real second process in the hub clone, auto-block stale after an unanswered push, _push_hub when push_foundation dies.
+
+2027-01-02 16:27 Foundation follow-up committed as 95285ae (index run 10 files / 126 tests PASS, no skips; podcheck OK). With a24ac72 (wording), 8b1c658 (k529, the fact answered) and this the card is complete. Docs follow in the second documentation round.
