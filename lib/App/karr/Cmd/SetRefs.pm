@@ -69,10 +69,11 @@ before anything is written. A push denied write access takes the write back
 and makes the clone read-only, the way a denied board push does.
 
 A push that fails for another reason leaves the ref in this clone. The message
-says C<not on the remote> where the remote answered and did not take it, and
-C<may or may not be on the remote> where the push ended without an answer --
-the remote not reached, the connection gone, the transport timeout: such a
-push can have landed (L<App::karr::CloneState/push_unanswered>).
+says C<not on the remote> where the remote answered and did not take it, or
+the push was never sent (a C<pre-push> hook of this clone), and C<may or may
+not be on the remote> where the push ended without an answer -- the remote
+not reached, the connection gone, the transport timeout: such a push can have
+landed (L<App::karr::CloneState/push_unanswered>).
 
 =head1 SEE ALSO
 

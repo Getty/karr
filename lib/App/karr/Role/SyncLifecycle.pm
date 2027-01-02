@@ -372,14 +372,16 @@ Only a remote that could not be I<reached> -- the name did not resolve, the
 connection was refused or timed out -- and a failure of no recognised kind get
 all three attempts. Every failure but a denial ends on what is saved in this
 clone and is remembered in git config, for the lasting warning later commands
-print (L<App::karr::CloneState/warning_lines>). Where the remote answered and
-did not take the push -- rejected, stale -- that line says C<Saved in this
-clone, not on the remote: #12, log, next-id.>
-(L<App::karr::CloneState/saved_here_line>). Where the three attempts ended
-without an answer it says C<Saved in this clone, may or may not be on the
-remote: ...> (L<App::karr::CloneState/unanswered_here_line>): a push can land
-and lose its reply, at the last attempt or at one before it, and nobody has
-measured that it did not.
+print (L<App::karr::CloneState/warning_lines>). Where the push was answered
+-- the remote refused it ref by ref, whatever the class of the failure, or
+nothing was sent, as when a C<pre-push> hook of this clone refuses -- that
+line says C<Saved in this clone, not on the remote: #12, log, next-id.>
+(L<App::karr::CloneState/saved_here_line>). Where an attempt ended without an
+answer it says C<Saved in this clone, may or may not be on the remote: ...>
+(L<App::karr::CloneState/unanswered_here_line>): a push can land and lose its
+reply, at the last attempt or at one before it, in this command or in an
+earlier one, and nobody has measured that it did not
+(L<App::karr::CloneState/push_in_doubt>).
 
 A push that got no answer in time is of that kind, and is not reported as a
 remote that could not be reached: a slow hook on the remote has been reached.
@@ -428,7 +430,8 @@ is only in this clone and not on the remote -- older C<--local-only> work, the
 id counter, the log -- follows on the saved-here line
 (L<App::karr::CloneState/saved_here_line>, or
 L<App::karr::CloneState/unanswered_here_line> when the push made for the log
-of what landed ended without an answer), each ref named once, before
+of what landed, or one before it, ended without an answer), each ref named
+once, before
 C<Run the command again if it still applies.> Like every other push-failure
 message this one counts as reported (L<App::karr::CloneState/reported>), so no
 lasting warning repeats it.
@@ -655,9 +658,9 @@ sub _pull_after_stale_push {
     my @still = App::karr::CloneState->short_ref_names(
         { map { $_ => $unpublished->{$_} } grep { !$said{$_} } keys %{ $unpublished || {} } } );
     # The stale push was an answer. The one just made for the log may have
-    # ended without any, and then nobody knows where the log is (k422).
-    my $line = App::karr::CloneState->push_unanswered(
-        $git->can('push_failure') ? $git->push_failure : undef )
+    # ended without any, and then nobody knows where the log is (k422); nor
+    # where the older work is that a push before this command left open.
+    my $line = App::karr::CloneState->push_in_doubt($git)
         ? 'unanswered_here_line' : 'saved_here_line';
     my $saved = @still ? App::karr::CloneState->$line(@still) . "\n" : '';
     App::karr::CloneState->mark_reported;

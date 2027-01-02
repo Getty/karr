@@ -148,11 +148,13 @@ SKIP: {
             'the command ran once: one new card, kept in this clone';
         is git_at( $s->{clone} )->read_ref($COUNTER) =~ s/\s+\z//r, 3,
             'and the id counter moved once';
-        # Recorded as 'other', the class of a push without an answer that
-        # says where the change is: the line claims nothing about the remote
-        # (k422), although this remote did answer.
-        like $r->{stderr}, qr/^Saved in this clone, may or may not be on the remote: #2\b/m,
-            'karr says that the card is saved here';
+        # Recorded as 'other', and answered all the same: the remote refused
+        # every ref of the push ("[remote rejected] (atomic transaction
+        # failed)"), so the card is not there, and the line says so (k529).
+        like $r->{stderr}, qr/^Saved in this clone, not on the remote: #2\b/m,
+            'karr says that the card is saved here, and not on the remote';
+        is karr_config($s)->{'karr.lastpushanswered'}, 'yes',
+            'and records that the remote answered';
         is refs_dump( $s->{origin}, 'refs/karr' ), $before, 'the origin is as it was';
         is karr_config($s)->{'karr.lastpushfailure'}, 'other',
             'the failure is recorded as a failed push, not as a stale one';
@@ -173,8 +175,8 @@ SKIP: {
         unlike $r->{stderr}, $STALE, 'the board is not said to have changed on the remote';
         unlike $r->{stderr}, qr/taken back/, 'nothing is taken back';
         is status( $s->{clone}, 1 ), 'todo', 'the move is kept in this clone';
-        like $r->{stderr}, qr/^Saved in this clone, may or may not be on the remote: #1\b/m,
-            'karr says that the card is saved here';
+        like $r->{stderr}, qr/^Saved in this clone, not on the remote: #1\b/m,
+            'karr says that the card is saved here, and not on the remote';
         is refs_dump( $s->{origin}, 'refs/karr' ), $before, 'the origin is as it was';
         settles( $s, $lock );
         is status( $s->{origin}, 1 ), 'todo', 'the move is published';

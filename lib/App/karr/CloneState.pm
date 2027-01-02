@@ -65,11 +65,15 @@ another reason failed -- unreachable, rejected, stale, anything else -- and
 when, so the lasting warning about B<unpublished changes> (L</warning_lines>)
 can say so without a network round trip.
 
-Whether such a change is on the remote is only known where the remote
-answered (L</push_unanswered>). A push that ended without an answer -- the
-remote not reached, the connection gone, the transport timeout -- may have
-landed all the same, and every message here says C<may or may not be on the
-remote> then, never C<not on the remote>.
+Whether such a change is on the remote is only known where the push was
+answered (L</push_unanswered>): the remote refused it ref by ref, or nothing
+was sent. A push that ended without either -- the remote not reached, the
+connection gone, the transport timeout -- may have landed all the same, and
+every message here says C<may or may not be on the remote> then, never C<not
+on the remote>. That is a fact L<App::karr::Git/push_failure> carries
+(C<answered>), not the class of the failure, and it is kept here
+(C<karr.lastPushAnswered>) until a push lands: no failure after it, and no
+denial, says where the first push ended up (L</unanswered_recorded>).
 
 =head2 Git config keys
 
@@ -82,8 +86,14 @@ All in the C<karr> section of the repository's git config:
     karr.lastPushFailure   class of the last failed push that was not denied
     karr.lastPushReason    its short reason
     karr.lastPushAt        its time, UTC
+    karr.lastPushAnswered  yes | no: whether every failed push since the last
+                           one that landed was answered
 
-The C<lastPush*> keys are cleared by the next push that succeeds. Every value
+The C<lastPush*> keys are cleared by the next push that succeeds; a denial
+clears the first three and keeps a C<karr.lastPushAnswered> of C<no>. A clone
+whose note an older karr wrote has the class without
+C<karr.lastPushAnswered>, and is read by the class (L</push_unanswered>).
+The keys are this clone's own state, not part of the board. Every value
 is written, and read back, without the userinfo of any URL in it
 (L<App::karr::Error/strip_userinfo>): a reason is the transport's own text,
 and a token in an https URL is a secret -- also in a value written before
@@ -113,6 +123,7 @@ use constant {
     KEY_LAST_CLASS  => 'karr.lastPushFailure',
     KEY_LAST_REASON => 'karr.lastPushReason',
     KEY_LAST_AT     => 'karr.lastPushAt',
+    KEY_LAST_FACT   => 'karr.lastPushAnswered',
 };
 
 my @READ_ONLY_KEYS = ( KEY_MODE, KEY_PUSH_URL, KEY_REASON, KEY_SINCE );
@@ -270,6 +281,9 @@ sub learn_denied {
     # first time.
     my $since = $was->{applies} && $was->{mode} eq 'denied' && $was->{since}
         ? $was->{since} : _now();
+    # Read before the last failure goes: a denial says that this push wrote
+    # nothing, and nothing about a push without an answer before it (k529).
+    my $open = $self->unanswered_recorded || $self->push_unanswered($failure);
     $self->_set(
         KEY_MODE,     'denied',
         KEY_PUSH_URL, $self->git->push_url( $self->remote ) // '',
@@ -278,6 +292,8 @@ sub learn_denied {
     );
     # The last push was this denial; an older unreachable no longer is.
     $self->_unset(@LAST_PUSH_KEYS);
+    if   ($open) { $self->_set( KEY_LAST_FACT, 'no' ) }
+    else         { $self->_unset(KEY_LAST_FACT) }
     return $self->read_only;
 }
 
@@ -288,8 +304,10 @@ sub learn_denied {
 Records C<denied> for the current push URL, with the failure's reason and the
 time. L<App::karr::Role::SyncLifecycle> and L<App::karr::SyncGuard> call it on
 the first push denied write access, through L</denied_push>. A clone already
-denied for that URL keeps the time of the first denial. Dies when git config
-cannot be written.
+denied for that URL keeps the time of the first denial. The last failure
+recorded is forgotten -- the last push is this denial now -- but not that a
+push before it ended without an answer (L</unanswered_recorded>): the denial
+does not say where that one ended up. Dies when git config cannot be written.
 
 =cut
 
@@ -297,10 +315,14 @@ sub note_push_failure {
     my ( $self, $failure ) = @_;
     return unless $failure && $failure->{class};
     return if $failure->{class} eq 'denied';
+    # Once a push ended without an answer, a later failure does not settle
+    # it, whatever that one knows about itself: only a push that lands does.
+    my $open = $self->unanswered_recorded || $self->push_unanswered($failure);
     $self->_set(
         KEY_LAST_CLASS,  $failure->{class},
         KEY_LAST_REASON, $failure->{reason} // '',
         KEY_LAST_AT,     _now(),
+        KEY_LAST_FACT,   $open ? 'no' : 'yes',
     );
     return 1;
 }
@@ -311,13 +333,16 @@ sub note_push_failure {
 
 Remembers a board push that failed for any reason but a denial (those are
 L</learn_denied>'s): its class, reason and time, for the lasting warning about
-unpublished changes.
+unpublished changes, and whether it is known where the change is
+(L</push_unanswered>). That last one only ever goes from known to not known:
+after a push without an answer, a later failure is recorded as the last one
+and leaves L</unanswered_recorded> true.
 
 =cut
 
 sub note_push_landed {
     my ( $self, %opt ) = @_;
-    $self->_unset( grep { defined $self->_get($_) } @LAST_PUSH_KEYS );
+    $self->_unset( grep { defined $self->_get($_) } @LAST_PUSH_KEYS, KEY_LAST_FACT );
     return 0 unless $opt{sent};
 
     my $ro = $self->read_only;
@@ -336,7 +361,8 @@ sub note_push_landed {
 
     my $lifted = $state->note_push_landed( sent => $git->push_sent );
 
-After a push that succeeded: forgets the last failure, and -- when the push
+After a push that succeeded: forgets the last failure and that a push ended
+without an answer (L</unanswered_recorded>), and -- when the push
 really sent something (C<sent>, L<App::karr::Git/push_sent>), which proves this
 clone can write -- drops a C<denied> state, and any state recorded for a push
 URL that is no longer the remote's. Returns true when a C<denied> state that
@@ -348,18 +374,23 @@ lifts nothing.
 sub last_push_failure {
     my ($self) = @_;
     my $class = $self->_get(KEY_LAST_CLASS) or return undef;
+    my $fact  = $self->_get(KEY_LAST_FACT);
     return {
         class  => $class,
         reason => $self->_get(KEY_LAST_REASON) // '',
         at     => $self->_get(KEY_LAST_AT),
+        ( defined $fact ? ( answered => $fact eq 'no' ? 0 : 1 ) : () ),
     };
 }
 
 =method last_push_failure
 
-    my $last = $state->last_push_failure;   # { class, reason, at } or undef
+    my $last = $state->last_push_failure;
+    # { class, reason, at, answered } or undef
 
-The failure L</note_push_failure> recorded, until a push succeeds.
+The failure L</note_push_failure> recorded, until a push succeeds or is
+denied. C<answered> is there when it was recorded with the failure, and is
+missing in a note an older karr left.
 
 =cut
 
@@ -370,11 +401,17 @@ The failure L</note_push_failure> recorded, until a push succeeds.
 # a push like that may have landed and lost its reply, at this attempt or at
 # one before it (k422; karr-foundation's auto-block draws the same line,
 # k517).
+#
+# The class is only what is left to go by for a failure that does not carry
+# the fact (k529): the class 'other' also holds the push the remote refused
+# ref by ref over a leftover ref lock, and the one a pre-push hook of this
+# clone never let out.
 my %PUSH_ANSWERED = map { $_ => 1 } qw( denied rejected stale );
 
 sub push_unanswered {
     my ( $class, $failure ) = @_;
     return 0 unless $failure && defined $failure->{class};
+    return $failure->{answered} ? 0 : 1 if defined $failure->{answered};
     return $PUSH_ANSWERED{ $failure->{class} } ? 0 : 1;
 }
 
@@ -382,12 +419,65 @@ sub push_unanswered {
 
     my $unknown = $state->push_unanswered( $git->push_failure );
 
-Whether a failed push -- L<App::karr::Git/push_failure> or
-L</last_push_failure> -- ended without an answer from the remote that says
-where the change is: every class but C<denied>, C<rejected> and C<stale>.
-After such a push nobody has measured that the change is not on the remote: it
-may have landed and lost its reply. False without a failure. A class method,
-callable on an instance as well; so is L</push_timed_out>.
+Whether after a failed push -- L<App::karr::Git/push_failure> or
+L</last_push_failure> -- it is not known where the change is. The failure's
+own C<answered> decides: false when the remote refused every ref the push did
+not land, or nothing was sent, and no push before it is still open; true when
+the push ended without either -- a timeout, a connection that ended, a remote
+that was not reached. After such a push nobody has measured that the change
+is not on the remote: it may have landed and lost its reply.
+
+A failure without C<answered> -- the note of an older karr in git config, a
+test double -- is read by its class, as it was before the fact was kept: not
+known for every class but C<denied>, C<rejected> and C<stale>.
+
+False without a failure. A class method, callable on an instance as well; so
+is L</push_timed_out>.
+
+=cut
+
+sub unanswered_recorded {
+    my ($self) = @_;
+    my $fact = $self->_get(KEY_LAST_FACT);
+    return $fact eq 'no' ? 1 : 0 if defined $fact;
+    return $self->push_unanswered( $self->last_push_failure );
+}
+
+=method unanswered_recorded
+
+    my $open = $state->unanswered_recorded;
+
+Whether a push of this clone ended without an answer and no push has landed
+since: C<karr.lastPushAnswered> is C<no>. What this clone holds and has not
+seen on the remote may be there then, and the lasting warning and the report
+of a later failure or denial say C<may or may not be on the remote>. A note
+without that key is read by the class of the last failure
+(L</push_unanswered>).
+
+Only a push that lands lifts it (L</note_push_landed>). A later push the
+remote refused does not: the remote may still be working on the first one,
+whose client is gone, and a leftover lock is what that looks like from here.
+
+=cut
+
+sub push_in_doubt {
+    my ( $class, $git ) = @_;
+    my $failure = $git->can('push_failure') ? $git->push_failure : undef;
+    return 1 if $class->push_unanswered($failure);
+    my $state = $class->for_git( $git,
+        remote => ( $failure && $failure->{remote} ) // 'origin' ) or return 0;
+    return $state->unanswered_recorded;
+}
+
+=method push_in_doubt
+
+    my $unknown = App::karr::CloneState->push_in_doubt($git);
+
+Whether a line about everything this clone has not seen on the remote has to
+say C<may or may not be on the remote>: the push C<$git> just made ended
+without an answer (L</push_unanswered>), or one before it did and is still on
+record (L</unanswered_recorded>). What L</failed_push> and L</denied_push>
+choose their wording by.
 
 =cut
 
@@ -546,6 +636,10 @@ sub denial_message {
     my @lines = ( "karr: write access to the remote $where was denied: $reason." );
     my @left = @{ $arg{left} || [] };
     my @published = @{ $arg{published} || [] };
+    # A denial wrote nothing. An attempt of the same command that ended
+    # without an answer before it may have (k529).
+    my $there = $class->push_unanswered($failure)
+        ? 'may or may not be on the remote' : 'not on the remote';
     # Said first, and then the sentences below are about the rest.
     CORE::push @lines, 'Published before that, and not taken back: '
       . join( ', ', @published ) . '.' if @published;
@@ -555,7 +649,7 @@ sub denial_message {
         my $now = $arg{already} ? 'stays' : 'is now';
         CORE::push @lines, ( @{ $arg{taken_back} || [] } || @published ? 'Part of this' : 'This' )
           . " command's change could not be taken back and is still in this clone, "
-          . 'not on the remote: ' . join( ', ', @left ) . ". This clone $now "
+          . "$there: " . join( ', ', @left ) . ". This clone $now "
           . 'read-only for the board; the change stays here until this clone can '
           . "write, then 'karr sync' publishes it.";
     }
@@ -587,8 +681,12 @@ sub denial_message {
           . 'for the board.';
     }
     if ( my @still = @{ $arg{unpublished} || [] } ) {
+        # Older changes, and a push that carried them may have ended without
+        # an answer: then nobody measured that they are only here.
         CORE::push @lines, ( @left ? 'Also still' : 'Still' )
-          . ' only in this clone, not on the remote: ' . join( ', ', @still ) . '.';
+          . ( $arg{unknown} ? ' in this clone, may or may not be on the remote: '
+                            : ' only in this clone, not on the remote: ' )
+          . join( ', ', @still ) . '.';
     }
     # Run again as it was, the command would change what is published twice.
     my $again;
@@ -613,6 +711,7 @@ sub denial_message {
         already     => 0,                    # the clone was read-only before
         unpublished => [ $state->unpublished ],
         kept_here   => 0,                    # the command changed more than the board
+        unknown     => 0,                    # a push before it got no answer
     );
 
 The message at a denial, as one string without a trailing newline:
@@ -665,6 +764,15 @@ changed>, and on one line:
 beginning C<This command's change could not be taken back> when nothing was
 put back at all. The line about older changes then reads C<Also still only in
 this clone, ...>.
+
+Neither line says C<not on the remote> of a change a push without an answer
+may have landed. With C<unknown> -- a push before the denied one ended without
+an answer and none has landed since (L</push_in_doubt>) -- the line about
+older changes reads C<Still in this clone, may or may not be on the remote:
+...>. Where the denied push itself follows such an attempt in the same
+command (C<failure> is L</push_unanswered>), the line about what the
+take-back left says C<... and is still in this clone, may or may not be on
+the remote: ...> as well.
 
 =cut
 
@@ -741,8 +849,9 @@ sub warning_lines {
     my @names = $self->unpublished;
     if (@names) {
         # The names come from what this clone last saw on the remote, and a
-        # push that lost its reply never updated that (k422).
-        my $where = $self->push_unanswered( $self->last_push_failure )
+        # push that lost its reply never updated that (k422). Nor did a
+        # denial after it (k529).
+        my $where = $self->unanswered_recorded
             ? 'that may not be on' : 'still not on';
         CORE::push @lines, "karr: changes $where the remote '$remote': "
           . join( ', ', @names ) . '. ' . $self->_unpublished_tail($ro);
@@ -804,10 +913,11 @@ sync' to publish them.> when no failed push was recorded (C<--local-only>, a
 clone from before this was recorded).
 
 The names are read from what this clone last saw on the remote. After a push
-that ended without an answer (L</push_unanswered>) that is not what the remote
-holds for certain -- the push may have landed and lost its reply -- so the
-line begins C<karr: changes that may not be on the remote 'origin': ...>
-instead. A push that got no answer in time (L</push_timed_out>) is named by
+that ended without an answer (L</unanswered_recorded>) that is not what the
+remote holds for certain -- the push may have landed and lost its reply -- so
+the line begins C<karr: changes that may not be on the remote 'origin': ...>
+instead, in a clone that was denied afterwards as well, and until a push
+lands. A push that got no answer in time (L</push_timed_out>) is named by
 its reason, not as an unreachable remote: C<Last push: the push timed out
 after 120s, the limit KARR_TRANSPORT_TIMEOUT sets (TIME). Run 'karr sync' to
 find out and to publish what is missing.>
@@ -894,6 +1004,7 @@ sub denied_push {
         already     => $already,
         unpublished => \@still,
         kept_here   => $opt{kept_here},
+        unknown     => $class->push_in_doubt($git),
     );
     if ( defined $unrecorded ) {
         $unrecorded =~ s/\s+\z//;
@@ -914,7 +1025,9 @@ sub failed_push {
     $class->mark_reported;
     my @names = $git->can('unpublished_refs')
         ? short_ref_names( $git->unpublished_refs($remote) ) : ();
-    return $class->push_unanswered($failure)
+    # The names are everything this clone has not seen on the remote, and a
+    # push before this one may have carried some of it without an answer.
+    return $class->push_in_doubt($git)
         ? $class->unanswered_here_line(@names)
         : $class->saved_here_line(@names);
 }
@@ -925,9 +1038,9 @@ sub failed_push {
 
 After a push that failed for any reason but a denial: remembers why
 (L</note_push_failure>), sets L</reported>, and returns the line naming what
-this clone holds and has not seen on the remote: L</saved_here_line> where the
-remote answered, L</unanswered_here_line> where it did not
-(L</push_unanswered>).
+this clone holds and has not seen on the remote: L</saved_here_line> where it
+is known that none of it is there, L</unanswered_here_line> where this push or
+one before it ended without an answer (L</push_in_doubt>).
 
 =cut
 
@@ -949,9 +1062,10 @@ sub saved_here_line {
     # Saved in this clone, not on the remote: #12, log, next-id. Other clones
     # do not see this yet and can hand out the same card number.
 
-The line a failed push ends its report with when the remote answered and did
-not take the change, in place of the old "Local refs are intact": what is in
-this clone and not on the remote, and what that risks.
+The line a failed push ends its report with when the change is known not to
+be on the remote -- the remote refused it, or nothing was sent
+(L</push_unanswered>) -- in place of the old "Local refs are intact": what is
+in this clone and not on the remote, and what that risks.
 
 =cut
 

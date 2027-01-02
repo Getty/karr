@@ -2691,31 +2691,57 @@ sub _first_line {
 # The reason goes into git config and into every later "Last push:" line, and
 # an 'other' one is the transport's own first line, URLs and all: without
 # their userinfo (App::karr::Error/strip_userinfo).
+#
+# $finding is what the step knows about where the refs it did not land are,
+# and it is never read from an error's text (k529): 'refused' when every one
+# of them was refused ref by ref, by the remote or by git before it sent
+# anything (_push_rest_was_refused), 'unsent' when the attempt ended before a
+# single ref was sent (_push_was_not_sent, _push_guarded_native). Without one
+# the step cannot say, and _settle_push reads that as a push without an
+# answer.
 sub _note_push_failure {
-    my ( $self, $remote, $class, $reason ) = @_;
+    my ( $self, $remote, $class, $reason, $finding ) = @_;
     $self->{_push_failure} = {
         class  => $class,
         reason => strip_userinfo($reason),
         remote => $remote,
     };
+    $self->{_push_finding} = $finding;
     return;
 }
+
+# The classes that are an answer in themselves: the refs were refused one by
+# one, or the remote said that this clone may not write.
+my %PUSH_CLASS_ANSWERS = map { $_ => 1 } qw( denied rejected stale );
 
 # The end of every public push: a push that landed has no failure to report,
 # and one that failed without any step naming a cause -- no repository, a
 # misdirected push URL under KARR_NO_CLI_FALLBACK -- is classified from
 # last_error, which is all there is. Whatever last_error ended up as, every
 # step's text included, is printed by the caller: without userinfo.
+#
+# Here the failure also learns whether it is known where the change is
+# (push_failure's "answered"). An attempt that ended without an answer --
+# neither an answering class nor a finding -- may have landed, or may land
+# yet: a receive-pack whose client was cut off at the timeout can still be
+# running. So it stays open on this object, per remote, through every later
+# failure, whatever that one knows about itself, until a push lands: the
+# refusal that follows a timeout is often enough the first push's own lock.
 sub _settle_push {
     my ( $self, $remote, $ok ) = @_;
     if ($ok) {
         $self->{_push_failure} = undef;
+        delete $self->{_push_open}{$remote};
         return 1;
     }
     $self->{_last_error} = strip_userinfo( $self->{_last_error} );
     $self->_note_push_failure( $remote,
         _classify_push_error( $self->{_last_error}, $self->_push_context($remote) ) )
         unless $self->{_push_failure};
+    my $failure = $self->{_push_failure};
+    $self->{_push_open}{$remote} = 1
+        unless $self->{_push_finding} || $PUSH_CLASS_ANSWERS{ $failure->{class} };
+    $failure->{answered} = $self->{_push_open}{$remote} ? 0 : 1;
     return 0;
 }
 
@@ -2727,7 +2753,8 @@ sub push_failure {
 =method push_failure
 
     my $failure = $git->push_failure;
-    # { class => 'denied', reason => 'no credentials for HTTPS', remote => 'origin' }
+    # { class => 'denied', reason => 'no credentials for HTTPS',
+    #   remote => 'origin', answered => 1 }
 
 Why the most recent L</push>, L</push_ref> or L</push_foundation> failed, as a
 hash reference, or C<undef> when it landed (or none has run yet). Reset at the
@@ -2811,6 +2838,46 @@ Permission denied>): when every ref of the push was refused that way, that is
 denied, not rejected. A push where any ref was refused for a reason of its own
 stays C<rejected>, and so does one where some refs landed: libgit2 pushes ref
 by ref, and a clone that could write part of the push can write.
+
+C<answered> says whether it is known where the refs are that the push did not
+land, and it is what every message asks before it says C<not on the remote>
+(L<App::karr::CloneState/push_unanswered>). It is a fact about the course of
+the push, never read from an error's text, and not the class. True when
+
+=over 4
+
+=item *
+
+the class is an answer in itself: C<denied>, C<rejected>, C<stale>;
+
+=item *
+
+every ref the push did not land was refused ref by ref in the porcelain of
+the git CLI, by each push URL of the remote: by the remote (C<[remote
+rejected]>) or by git before it sent anything (C<[rejected]>). A leftover ref
+lock on the remote is that, in class C<other>. A ref the remote gave no status
+for (C<[remote failure]>) is not;
+
+=item *
+
+nothing was sent: the git CLI left with status 1 and without a line about any
+ref, over one of git's own transports (a path, C<file://>, C<git://>, SSH) --
+the C<pre-push> hook of this clone refused, or git found nothing it could
+send. A remote helper (C<http://>, C<https://>) can end the same way after the
+pack went out, so there it is not known. On the native route: libgit2 failed
+in class C<other> before it asked what to send, which it does once the remote
+has advertised its refs.
+
+=back
+
+False for everything else: a timeout, a connection that ended, a git that was
+killed, a remote that was not reached. Such a push may have landed, and it may
+land yet -- a remote still working on a push whose client is gone. So it stays
+open on this object, for the remote, and every later failure is C<answered>
+false as well, whatever it knows about itself, until a push lands. A push that
+went to the native transport and then to the CLI fallback is judged by the
+CLI's outcome alone, as its class is; there the CLI's own "nothing was sent"
+is not used.
 
 =cut
 
@@ -3216,9 +3283,12 @@ sub _push_refspecs {
     my $repo = $self->_repo or return 0;
     $self->{_push_rejections} = [];
     $self->{_push_updated}    = [];
+    # untried => bool: no native attempt went before the CLI's, so a CLI push
+    # that sent nothing is all there was (_cli_transport).
     my $fallback = sub {
+        my (%cli) = @_;
         return 0 if $opt{native_only};
-        return $self->_cli_transport( 'push', $remote, $refspecs );
+        return $self->_cli_transport( 'push', $remote, $refspecs, %cli );
     };
 
     my ( $result, $misdirected );
@@ -3234,7 +3304,7 @@ sub _push_refspecs {
         } );
         if ($misdirected) {
             $self->{_last_error} = $misdirected;
-            return $fallback->();
+            return $fallback->( untried => 1 );
         }
         1;
     } catch {
@@ -3657,7 +3727,8 @@ sub _push_guarded_cli {
     # the remote is not asked about its leases as it is below (k417).
     if ( $class eq 'other' && _is_remote_ref_directory_create_failure($detail) ) {
         $self->{_last_error} = "git push failed: $detail";
-        $self->_note_push_failure( $remote, $class, $reason );
+        $self->_note_push_failure( $remote, $class, $reason,
+            $self->_push_refusal_finding( $remote, $run->{out}, \@refs ) );
         return 0;
     }
 
@@ -3688,7 +3759,10 @@ sub _push_guarded_cli {
                 no_atomic => 1, landed => $landed );
         } ) if !$no_atomic && $detail =~ /does not support --atomic/i;
         $self->{_last_error} = "git push failed: $detail";
-        $self->_note_push_failure( $remote, $class, $reason );
+        # No line about any ref: the pre-push hook of this clone refused, or
+        # git could not send for a reason of its own (_push_was_not_sent).
+        $self->_note_push_failure( $remote, $class, $reason,
+            $self->_push_was_not_sent( $remote, $run ) );
         return 0;
     }
 
@@ -3718,11 +3792,100 @@ sub _push_guarded_cli {
             return $self->_report_stale( $remote, \@other );
         }
         $self->{_last_error} = "git push failed: $detail";
-        $self->_note_push_failure( $remote, $class, $reason );
+        # Not stale, and still an answer: the remote refused every ref, so
+        # what the push carried is not there (k529).
+        $self->_note_push_failure( $remote, $class, $reason,
+            $self->_push_refusal_finding( $remote, $run->{out}, \@refs ) );
         return 0;
     }
     return $self->_settle_guarded_rejections( $remote, $rejected,
         _count_push_porcelain_accepted( $run->{out} ) + ( $opt{landed} // 0 ) );
+}
+
+# What a guarded CLI push that failed without a verdict of its own -- class
+# 'other' -- knows about the refs it did not land, for _note_push_failure:
+# 'refused' when the porcelain, $out, has a refusal of each of them from every
+# push URL of $remote. @$refs are the refs the push carried; those in
+# push_landed are accounted for.
+sub _push_refusal_finding {
+    my ( $self, $remote, $out, $refs ) = @_;
+    return _push_rest_was_refused( $out, $refs, $self->{_push_landed} || [],
+        $self->_push_url_count($remote) ) ? 'refused' : undef;
+}
+
+# Whether the porcelain of a failed push says of every ref in @$refs that is
+# not in @$landed that it was refused: a '!' line about it from each of the
+# $urls push URLs (1 unless given; with 0, the number not known, nothing is
+# refused). "[remote rejected]" is the remote's own no, "[rejected]" git's
+# before it sent the ref -- a lease that no longer holds, an atomic push given
+# up. Either way the ref is not on the remote by this push. "[remote failure]"
+# is the one '!' that is no answer: the remote never reported a status for the
+# ref, which is what a receive-pack that died after the write looks like.
+sub _push_rest_was_refused {
+    my ( $out, $refs, $landed, $urls ) = @_;
+    $urls //= 1;
+    return 0 unless $urls;
+    my ( %refused, %lines );
+    for my $line ( split /\n/, $out // '' ) {
+        next unless $line =~ /\A([ +\-*=!])\t([^\t]*)\t(.*)\z/;
+        my ( $flag, $refspec, $summary ) = ( $1, $2, $3 );
+        my $ref = $refspec =~ /:([^:]*)\z/ ? $1 : $refspec;
+        $lines{$ref}++;
+        $refused{$ref}++ if $flag eq '!' && $summary !~ /\A\[remote failure\]/;
+    }
+    my %landed = map { $_ => 1 } @$landed;
+    for my $ref ( grep { !$landed{$_} } @$refs ) {
+        return 0 unless ( $lines{$ref} // 0 ) == $urls
+            && ( $refused{$ref} // 0 ) == $urls;
+    }
+    return 1;
+}
+
+# 'unsent', for _note_push_failure, when a `git push --porcelain` that failed
+# -- $run, as _run_git returns it -- sent nothing; undef when that is not
+# known.
+#
+# git prints its lines about the refs once it has talked to the remote about
+# them, whatever came of it, and leaves with status 1 for a push that failed
+# in an orderly way; a connection that breaks ends git with 128. So status 1
+# without a single line is a push git gave up before it sent a command: the
+# pre-push hook of this clone said no, or git found nothing it could send.
+# That holds for the transports git has built in. A remote helper runs the
+# push in a process of its own, and one that lost its connection after the
+# pack went out comes back the same way, so a remote with such a push URL is
+# not judged.
+sub _push_was_not_sent {
+    my ( $self, $remote, $run ) = @_;
+    return undef unless ( $run->{status} >> 8 ) == 1 && !( $run->{status} & 127 );
+    return undef if ( $run->{out} // '' ) =~ /\S/;
+    return $self->_pushes_over_git_transport($remote) ? 'unsent' : undef;
+}
+
+# Whether every push URL of $remote is one git serves with a transport of its
+# own rather than with a remote helper. Asked of git, which expands insteadOf
+# and pushInsteadOf the way the push did.
+sub _pushes_over_git_transport {
+    my ( $self, $remote ) = @_;
+    # remote.<name>.vcs hands the remote to a helper, whatever its URL says.
+    return 0 if defined $self->git_config_get("remote.$remote.vcs");
+    my $run = $self->_run_git( 'remote', 'get-url', '--push', '--all', $remote );
+    return 0 if $run->{failure} ne '' || $run->{status};
+    my @urls = grep { length } split /\n/, $run->{out};
+    return 0 unless @urls;
+    return ( grep { !_is_git_transport_url($_) } @urls ) ? 0 : 1;
+}
+
+# git's own reading (transport_get): "<helper>::<address>" names a helper, a
+# URL with a scheme is git's own for file, git and the three spellings of ssh
+# and a helper's otherwise (http, https, ftp, ...), and what has no scheme is
+# a path or an scp-style SSH address.
+sub _is_git_transport_url {
+    my ($url) = @_;
+    return 0 unless defined $url && length $url;
+    return 0 if $url =~ /\A[A-Za-z][A-Za-z0-9+.\-]*::/;
+    return 1 unless $url =~ m{\A([A-Za-z][A-Za-z0-9+.\-]*)://};
+    my $scheme = $1;
+    return ( grep { $scheme eq $_ } qw( file git ssh git+ssh ssh+git ) ) ? 1 : 0;
 }
 
 # The refs of a guarded CLI push -- @leased, its leases, remote and refspecs --
@@ -3830,8 +3993,9 @@ sub _push_past_gone {
 sub _push_guarded_native {
     my ( $self, $remote, $send, $expect, $landed ) = @_;
 
-    my ( @stale, @held );
+    my ( @stale, @held, $asked );
     my $lease = sub {
+        $asked = 1;
         @stale = @held = ();
         for my $update (@_) {
             my $ref = $update->{dst_refname};
@@ -3870,7 +4034,18 @@ sub _push_guarded_native {
     }
 
     my $rejected = $self->push_rejections;
-    return 0 unless @$rejected;
+    unless (@$rejected) {
+        # libgit2 asks what to send -- the callback above -- once the remote
+        # has advertised its refs and before it sends anything. A push that
+        # failed without having asked sent nothing: the 403 libgit2 cannot
+        # explain, a rate limit, a file of this clone it could not read
+        # (k529). Not said of a remote that was not reached: on the CLI that
+        # is a text alone, and the two routes say the same.
+        my $failure = $self->{_push_failure};
+        $self->{_push_finding} = 'unsent'
+            if !$asked && $failure && $failure->{class} eq 'other';
+        return 0;
+    }
     # libgit2 pushes ref by ref, with no --atomic to ask for: the refs it did
     # not reject are on the remote now (k348). Taking them back is no option
     # -- that would be a second, unguarded push over refs another clone may
@@ -5202,7 +5377,8 @@ sub _warn_foundation_conflicts {
 # libgit2 ignores (ProxyCommand, Host aliases, IdentityFile, insteadOf) are
 # honoured. Returns 1 on success, 0 on failure (setting _last_error to the real
 # git-CLI stderr). $verb is 'push' or 'fetch'. @$refspecs may be empty
-# (fetch => configured refspecs). %opt: prune => bool. Disabled by
+# (fetch => configured refspecs). %opt: prune => bool; untried => bool, a
+# push no native attempt went before (_push_refspecs). Disabled by
 # KARR_NO_CLI_FALLBACK=1.
 #
 # `push` runs with --porcelain so the per-ref outcomes come back parseable.
@@ -5277,7 +5453,11 @@ sub _cli_transport {
             ( $class, $reason ) = ( rejected => _first_line( $self->{_last_error} ) );
         }
     }
-    $self->_note_push_failure( $remote, $class, $reason );
+    # A push the CLI did not send is not on the remote by this attempt. Only
+    # said where it was the only one (untried): what a native attempt before
+    # it left there, its exception does not tell (k529).
+    $self->_note_push_failure( $remote, $class, $reason,
+        $opt{untried} ? $self->_push_was_not_sent( $remote, $run ) : undef );
     return 0;
 }
 

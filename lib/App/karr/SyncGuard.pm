@@ -153,9 +153,10 @@ rejection that is only contention (L<App::karr::Git/push_contention>) is
 retried and, if it still stands after three attempts, reported as the ordinary
 failure it is. Every one of those warnings ends on what is saved in this clone
 and not on the remote (L<App::karr::CloneState/saved_here_line>) -- or, after
-a push that ended without an answer from the remote, on what is saved here and
-may or may not be there (L<App::karr::CloneState/unanswered_here_line>) -- and
-the failure is remembered for the lasting warning later commands print.
+a push that ended without an answer from the remote, this one or one before
+it, on what is saved here and may or may not be there
+(L<App::karr::CloneState/unanswered_here_line>) -- and the failure is
+remembered for the lasting warning later commands print.
 
 A push denied write access (L<App::karr::Git/push_failure>) is not retried
 either. The dead command's writes are taken back

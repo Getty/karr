@@ -364,11 +364,14 @@ each changed card marked C<(saved in this clone, not on the remote)>, before
 the push failure ends the command with exit C<1>. C<--json> prints its payload
 too: the change exists, in this clone, and the exit code says the rest.
 
-Where the push ended without an answer from the remote -- it was not reached,
-the connection ended, the transport timeout ran out
+Where a push of this command ended without an answer -- the remote was not
+reached, the connection ended, the transport timeout ran out
 (L<App::karr::CloneState/push_unanswered>) -- nobody has measured that the
 change is not there: a push can land and lose its reply. The mark is
-C<(saved in this clone, may or may not be on the remote)> then.
+C<(saved in this clone, may or may not be on the remote)> then. What decides
+is whether the push was answered (L<App::karr::Git/push_failure>), not its
+class: a push the remote refused ref by ref, or one that was never sent,
+leaves the change C<not on the remote>.
 
 =item * The push failed, but landed all the cards this command changed (one that
 is not atomic can): the outcome as always, before the push failure ends the
@@ -415,7 +418,10 @@ sub sync_after_and_report {
     }
     elsif ( !$taken_back ) {
         # Where the remote gave no answer, "not on the remote" is a claim
-        # nobody measured: the push may have landed all the same (k422).
+        # nobody measured: the push may have landed all the same (k422). This
+        # is about the command's own change, which only its own pushes can
+        # have carried: what an earlier command left open is on the
+        # saved-here line (App::karr::CloneState/push_in_doubt, k529).
         my $unknown = App::karr::CloneState->push_unanswered(
             $git->can('push_failure') ? $git->push_failure : undef );
         $report->(
