@@ -1,0 +1,25 @@
+---
+block_reason: 'Decision for the maintainer (restructuring, after 0.701). Gather fork/exec,
+  process group, lock and stop handlers of a run in one object? Recommended: yes.
+  Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:37:35Z
+id: 462
+priority: low
+status: backlog
+tags:
+- structure
+- foundation
+- decision
+title: 'Decide (structure): one supervised-run object in karr-foundation'
+updated: 2027-01-02T07:37:42Z
+---
+
+Stability round 2027-01-02 (lines at 8c17d39).
+
+fork/exec/_exit, the agent's process group, the lock descriptor, the signal handlers and the record of the live agent are spread over lib/App/karr/Foundation/Runner.pm:229-272, lib/App/karr/Foundation/State.pm:125-188 and lib/App/karr/Foundation.pm:1194, 1813-1895 -- and are absent from the chain and coordinator paths. Four findings of this round sit in that spread: a child that returns into the foundation after a failed exec, missing stop handlers on two paths, leftovers of the agent's process group, and the unlink after the flock is dropped.
+
+Cut: one object owns a run from fork to reap -- child side that can only exec or _exit, group, lock descriptor, handlers, the live-agent record -- and every path that starts an agent goes through it. About 300 lines move. Seam tests today: t/33, t/122, t/186, t/352.
+
+The four findings are being fixed where they are; this cut would keep a fifth path from missing them again.
