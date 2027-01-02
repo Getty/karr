@@ -1,0 +1,27 @@
+---
+claimed_at: 2027-01-02T07:54:38Z
+claimed_by: stabilitaet-2027-01-02
+class: standard
+completed: 2027-01-02T07:54:45Z
+created: 2027-01-02T07:13:44Z
+id: 414
+priority: high
+started: 2027-01-02T07:54:45Z
+status: done
+tags:
+- tests
+- cpantesters
+title: TestProc reads a failed ps as 'no such process' on hosts without /proc/PID/stat
+  (Solaris)
+updated: 2027-01-02T07:54:45Z
+---
+
+CPAN Testers, App-karr 0.700, Solaris perl 5.34.3 (report GUID prefix 1c669e96): t/353 "a sleeping process is running" is red (line 17), t/186 follows. Solaris has no /proc/PID/stat, so t/lib/TestProc.pm takes its ps branch; that ps invocation (-o stat=) exits 1 there and the helper reads the failure as "the process does not exist". Simulated by the analyst with a changed /proc path and a ps that exits 1: the helper reports its own process as not running.
+
+Done when: a ps that fails or does not know the option is never read as "gone" -- fall back to a portable column (ps -o s=) and report "gone" only when kill 0 agrees; a test simulates the failing ps and shows the own process as running. Proof on Solaris itself comes from the smokers.
+
+2027-01-02 07:52 Not committed yet. t/lib/TestProc.pm: tries ps -o s= then -o stat=, takes output only on exit 0, says gone only when kill 0 fails with ESRCH; new $TestProc::PROC_ROOT seam. t/353-testproc-zombie.t: stand-in ps (exit 1, usage+exit 1, s= only, stat= only); 3 of the 4 new subtests are red with the old ps logic. PASS: t/353 (12), t/33 (20) with TMPDIR in the checkout; t/186 (16), t/188 (41) with TMPDIR outside it (inside, the k369 test guard stops both). Proof on Solaris itself comes only from the smokers.
+
+ready for review
+
+2027-01-02 07:54 Committed as 7d9b615 on branch worktree-stabilitaet-2027-01-02 (not yet on main). Proof on the affected platform comes from the smokers of the next release.
