@@ -1,0 +1,22 @@
+---
+block_reason: 'Decision for the maintainer. Should the board remote be configurable
+  (git config karr.remote)? Recommended: no for 0.701. Answer: yes / no'
+blocked: true
+class: standard
+created: 2027-01-02T07:28:36Z
+id: 434
+priority: low
+status: backlog
+tags:
+- sync
+- decision
+title: 'Decide: should the board remote be configurable instead of always origin?'
+updated: 2027-01-02T07:28:43Z
+---
+
+Stability round 2027-01-02 (lines at 8c17d39).
+
+origin is the hardcoded default remote throughout (lib/App/karr/Git.pm:3207, 3787; lib/App/karr/CloneState.pm:90). A fork-style checkout (upstream plus a personal remote, or a remote under another name) has a board that is never synced; the companion card makes karr sync say so, but does not make such a checkout usable.
+
+Option A: a git config key (karr.remote) names the board remote; origin stays the default.
+Option B (recommended for now): keep origin only, with the new message from the companion card.
