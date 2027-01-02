@@ -42,6 +42,9 @@
 
     - `karr pick` logs the claim when it is run again after a lost race.
 
+    - `karr pick` reports the holder of an expired claim it takes over, on
+      STDERR and as `expired_claim` in `--json`, like `karr move`.
+
     - `karr import` leaves a card the board already holds untouched, and names
       and logs the cards it deleted or replaced with different content.
 

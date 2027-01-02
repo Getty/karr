@@ -78,6 +78,11 @@ Already claimed tasks are ignored unless their claim timestamp has expired
 according to C<claim_timeout>. A C<claimed_by> of the empty string is not a
 claim; it is how kanban-md spells "unclaimed".
 
+Taking over an expired claim of another name is reported as C<karr move> does:
+a warning on STDERR naming the previous holder (silenced by C<--quiet>), or
+the C<expired_claim> object under C<--json>
+(L<App::karr::Role::ClaimTimeout/expired_claim_report>).
+
 =item * Ordering
 
 Candidates are sorted by class of service, then by priority, then by task id.
@@ -313,10 +318,12 @@ sub execute {
 sub _report_pick {
   my ($self, $picked, $claim, $note) = @_;
 
+  # The order move and handoff report in: who held the card, then the work.
+  my %expired = $self->expired_claim_report( $picked->id, $picked );
   my %dependency = $self->dependency_report( $picked->id );
 
   if ($self->json) {
-    $self->print_json({ %{ $picked->to_json_hash }, %dependency });
+    $self->print_json({ %{ $picked->to_json_hash }, %expired, %dependency });
     return;
   }
 
@@ -411,6 +418,11 @@ sub _claim_under_lock {
   return $self->git->retry_contended("the claim on task $id", sub {
     my ($oid, $task) = $self->store->find_task_with_oid($id);
     return (0) unless $self->pickable($task, %$filter);
+
+    # pickable has just said nobody holds the card, so this refuses nothing.
+    # It is called for what it records, before the claim is overwritten: the
+    # expired claim this pick takes over, which _report_pick says (k466).
+    $self->check_claim( $task, $self->resolved_claim );
 
     $task->claimed_by($self->resolved_claim);
     $task->claimed_at(gmtime->datetime . 'Z');
