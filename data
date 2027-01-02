@@ -1,0 +1,29 @@
+---
+class: standard
+completed: 2027-01-02T11:23:14Z
+created: 2027-01-02T07:32:48Z
+id: 446
+priority: medium
+started: 2027-01-02T11:23:14Z
+status: done
+tags:
+- foundation
+- state
+- stability
+title: 'karr-foundation: a corrupt .karr.state is read as empty without a word, and
+  a JSON array kills every tick'
+updated: 2027-01-02T11:23:14Z
+---
+
+Found in the stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+The state readers answer {} for a file that does not decode (lib/App/karr/Foundation/State.pm:217-223, and likewise at 231 and 246). Cooldown, attempts and on_drained_hash are lost silently, so the on_drained hook runs again and a failing agent is retried at once. A state file that decodes to a JSON array dies on every tick with "Not a HASH reference".
+
+Done when: an unreadable state file is named once on STDERR and treated as empty, a state file that is valid JSON but not an object is treated the same way (no die), and tests pin both.
+
+Fix in Foundation/State.pm (_read_state, used by _state_get/_state_set/_state_del); test t/446-foundation-unreadable-state.t. STDERR, once per file and process: 'karr-foundation: cannot read <repo>/.karr.state: <reason or: not a JSON object> -- treated as empty'. Next write replaces the file with a fresh object (pinned); --dry-run leaves it. Red before: 12/13 subtests, 'Not a HASH reference' / 'Can't use string as a HASH ref' for [], 3, "x"; garbage and null silent. Green: t/446 13/13; t/30 31 33 122 124 168 186 188 202 334 352 440 441 442 443 484: 266 tests PASS. Not committed.
+Proposed subject: karr-foundation: an unreadable .karr.state is named and read as empty (k446)
+Changes: - karr-foundation names an unreadable or non-object .karr.state once and treats it as empty.
+Drift (not changed): Foundation/Agents.pm _read_state takes a corrupt or non-object agents.state as empty without a word (no die); a state object whose values have the wrong type (e.g. attempts as an array) is still not checked.
+
+2027-01-02 11:22 Committed as e55f84c on worktree-stabilitaet-2027-01-02.
