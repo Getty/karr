@@ -1,0 +1,25 @@
+---
+class: standard
+completed: 2027-01-02T13:38:55Z
+created: 2027-01-02T07:32:56Z
+id: 447
+priority: low
+started: 2027-01-02T13:38:55Z
+status: done
+tags:
+- foundation
+- concurrency
+- stability
+title: 'karr-foundation: cooldown and state are written after the board lock is released'
+updated: 2027-01-02T13:38:55Z
+---
+
+Found in the stability round 2027-01-02, derived from code (lines at 8c17d39).
+
+The bookkeeping after a run (cooldown, last_exit, agent failure) is written after _release_lock (lib/App/karr/Foundation.pm:2165-2210). A second tick can take the lock inside that gap and start an agent before the cooldown of the run that just failed is on disk.
+
+Done when: the state that decides whether the next tick may run is written before the lock is released; a test pins the order.
+
+Built, uncommitted, for review. Foundation.pm (_process_repo): what a pass records about its run is written while the board lock is still held: cooldown_level/cooldown_until, the failure or recovery of the agent, the board hash, last_run, last_exit, last_result and the removal of last_error. The block moved unchanged into _record_run, called before _release_lock; an error in it still releases the lock and then propagates. Attempt counters, on_drained state and the auto-block were already under the lock and stay there. Test: t/447-foundation-state-before-release.t wraps _release_lock, reads the state at that moment, and runs a second tick the moment the lock is free (4 of 5 subtests red before: the second tick started the agent again). Targeted runs: 7 files/68 tests, 7 files/105 tests, 3 files/112 tests, 7 files/163 tests, all PASS. Not tested: two real processes racing. Open, filed separately: cooldown and agent availability are checked before the pull and not again under the lock.
+
+2027-01-02 13:38 Committed as ce608fa on worktree-stabilitaet-2027-01-02 (index of the commit: 7 files, 78 tests, PASS). The re-check under the lock is k523. Full suite pending at the hub reviewer on the candidate.
