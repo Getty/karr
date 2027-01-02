@@ -247,7 +247,7 @@ has _state => (
   handles => [qw(
     _lock_held _acquire_lock _release_lock _force_release_lock
     _read_lock_metadata
-    _state_get _state_set _state_del _state_problem
+    _state_get _state_set _state_del _state_problem _state_write_problem
     _cooldown_active _set_cooldown _clear_cooldown
     _bump_attempts _reset_attempts
   )],
@@ -517,6 +517,15 @@ A F<.karr.state> that is there and cannot be read (permissions, an I/O error,
 a directory of that name) skips the board the same way and is left as it is.
 One that reads and does not decode as a JSON object is treated as empty, said
 once on STDERR, and replaced by the next write.
+
+A F<.karr.state> that cannot be written -- it is replaced by a new file, which
+needs the board's directory -- skips the board before an agent is started,
+with C<< karr-foundation: <repo>/.karr.state cannot be written: <errno> --
+board skipped >>: a run that could leave no cooldown and no attempt count
+behind would be started again on every tick. It is found out by writing the
+state back as it is, under the board's lock; where there is no state yet, an
+empty one is written and removed again. C<--status> writes nothing and so
+does not find it out.
 
 A F<.karr.lock> that cannot be written skips the board as well, with
 C<< karr-foundation: <repo>/.karr.lock cannot be written: <errno> -- board
@@ -2262,6 +2271,21 @@ sub _process_repo {
     $self->_say_verbose("skip $repo -- lock contended (another tick holds it)");
     return { outcome => 'skipped', reason => 'the board lock is contended' };
   }
+
+  # Nor does an agent start where its run could not be written down (k527): a
+  # .karr.state that cannot be written keeps no cooldown and counts no
+  # attempt, so the next tick would start the agent again, and every tick
+  # after it. The state is written back as it is, now that the lock says
+  # nobody else writes it; a board where that fails is named and skipped like
+  # the one whose state cannot be read.
+  $problem = $self->_state_write_problem( $repo );
+  if ( defined $problem ) {
+    $self->_warn_broken_karr( $problem );
+    $self->_release_lock( $repo );
+    return { outcome => 'skipped',
+      reason => $self->_karr_problem_to_publish( $repo, $problem ) };
+  }
+
   my $result = try {
     $self->_drain_repo( $repo, $karr, $cmd, $agent, %opt );
   } catch {

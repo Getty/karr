@@ -24,6 +24,12 @@ be read is never written over. A lock file that cannot be written is reported
 as a problem rather than as held; one that cannot be removed on release is
 warned about, and the lock is released all the same.
 
+Whether the state can be written is found out by writing it, under the lock
+and before an agent is started: the file is written back byte for byte, and
+where there is none an empty one is written and removed again. A state that
+cannot be written is reported as a problem of the board, in the shape of the
+one that cannot be read.
+
 =cut
 
 =attr foundation
@@ -353,6 +359,58 @@ sub _state_problem {
   my $error;
   $self->_read_state( $state_file, \$error );
   return defined $error ? "$state_file cannot be read: $error" : undef;
+}
+
+# One line naming a state file that cannot be written, in the same shape, or
+# undef. Asked with the board lock held and before anything is started: a run
+# whose cooldown, attempt and stall counters cannot be written down holds no
+# later tick back, and its agent would be started again on every one (k527).
+#
+# Found out by writing, not from mode bits: the state is written by replacing
+# the file, which needs the directory, and what the directory allows this
+# process is known to the system alone. What is written is what is there, byte
+# for byte and not through the decoder, so a state written by hand or one that
+# does not decode is the same file afterwards. Where there is none yet, an
+# empty one is written and taken away again: nothing is there afterwards, as
+# before. The lock is what makes writing back safe -- every write of the state
+# is made under it.
+#
+# A state that cannot be read at this point has the line of _state_problem.
+# Nothing is written under --dry-run, so nothing is asked.
+sub _state_write_problem {
+  my ( $self, $repo ) = @_;
+  return undef if $self->foundation->dry_run;
+  my $state_file = $self->_state_file( $repo );
+  my $had        = $state_file->exists;
+  my ( $raw, $problem );
+  try {
+    $raw = $had ? $state_file->slurp_raw : json_encode( {} );
+  } catch {
+    $problem = "$state_file cannot be read: " . $self->_system_reason($_);
+  };
+  return $problem if defined $problem;
+  try {
+    $state_file->spew_raw($raw);
+  } catch {
+    $problem = "$state_file cannot be written: " . $self->_system_reason($_);
+  };
+  return $problem if defined $problem;
+  # An empty state that stays is what no state is: not a reason to skip.
+  try { $state_file->remove } unless $had;
+  return undef;
+}
+
+# The system's own words out of what a file operation threw. Path::Tiny puts
+# the $! of a temporary file it could not create at the end of a sentence that
+# names that file; the $! of every other step is all it says. Either way the
+# reason is what follows the last colon, and no path is in it.
+sub _system_reason {
+  my ( $self, $error ) = @_;
+  return "an error that is not the system's"
+    unless blessed($error) && $error->isa('Path::Tiny::Error');
+  my ( $reason ) = $error->{err} =~ /([^:]*)\z/;
+  $reason =~ s/\A\s+|\s+\z//g;
+  return $reason;
 }
 
 sub _state_get {

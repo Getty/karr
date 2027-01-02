@@ -370,7 +370,7 @@ subtest 'tick: a board whose lock cannot be written is skipped and named' => sub
   ok !$s->{lock}->exists, 'and the lock is gone with the run';
 };
 
-subtest 'tick: a lock that cannot be removed does not hide what the run has to say' => sub {
+subtest 'tick: a lock that cannot be removed does not hide what the pass has to say' => sub {
   my $s = scene( '.karr.lock', '.karr.log' );
   my ( $exit, $died, $warned ) = tick($s);
   is $died, '', 'the tick does not die';
@@ -378,10 +378,14 @@ subtest 'tick: a lock that cannot be removed does not hide what the run has to s
   like $warned,
     qr/^karr-foundation: cannot remove \Q$s->{lock}\E: $ERRNO -- the lock is released, the file stays$/m,
     'the terminal is told about the lock file';
-  # The state of the run cannot be written into this directory either, and
-  # that is the error of the pass: the release used to throw over it.
-  like $warned, qr/^karr-foundation: error in \Q$s->{a}\E: .*\.karr\.state/m,
-    'and about the state the run could not record';
+  # The state cannot be written into this directory either, and that is what
+  # the pass has to say: the release used to throw over it. It was the error
+  # of a run that had been started; since k527 it is found out before one is
+  # (t/527-foundation-state-not-writable.t).
+  like $warned,
+    qr/^karr-foundation: \Q$s->{a}\E\/\.karr\.state cannot be written: $ERRNO -- board skipped$/m,
+    'and about the state that cannot be written';
+  is runs_of( $s->{runs_a} ), 0, 'so no agent is started on the board';
   ok !App::karr::Foundation->new( _config_data => {} )->_lock_held( $s->{a} ),
     'nobody holds the board';
   is runs_of( $s->{runs_b} ), 1, 'the sound board ran';
